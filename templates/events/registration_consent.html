@@ -10,7 +10,7 @@
   <section class="journey-surface policy-panel" aria-labelledby="review-requirements-title">
   <h2 id="review-requirements-title">Participation Requirements</h2>
   {% if errors %}<div class="activity-errors" role="alert" tabindex="-1" data-consent-errors><h3>Please Check the Following</h3><ul>{% for field, message in errors.items() %}<li><a href="#{{ field }}">{{ message }}</a></li>{% endfor %}</ul></div>{% endif %}
-  <form method="post" action="{{ url_for('events.register_for_event', event_id=event.id, **listing_query) }}" class="stack" data-no-draft>
+  <form method="post" action="{{ url_for('events.register_for_event', event_id=event.id, **listing_query) }}" class="stack" aria-labelledby="review-requirements-title" data-no-draft>
     {% include 'partials/csrf_field.html' %}
     <h3>{{ agreement.title }}</h3><div class="policy-copy">{{ agreement.body }}</div>
     <label class="check-row" for="accept_agreement"><input id="accept_agreement" type="checkbox" name="accept_agreement" value="yes" required{% if accepted_agreement %} checked{% endif %}{% if errors.get('accept_agreement') %} aria-invalid="true" aria-describedby="accept_agreement-error"{% endif %}><span>I have read and accept this Participation Agreement.</span></label>
@@ -21,7 +21,7 @@
       {% if errors.get('accept_nda') %}<p class="activity-field-error" id="accept_nda-error">{{ errors.accept_nda }}</p>{% endif %}
     {% endif %}
     <p>Your registration is confirmed only after availability is checked. Consent choices are not saved as drafts; select them again after reloading.</p>
-    <div class="form-actions"><a class="button button--secondary" href="{{ url_for('events.opportunity_detail', event_id=event.id, **listing_query) }}">Back to Details</a><button class="button button--primary" type="submit">Agree and Join</button></div>
+    <div class="form-actions"><button class="button button--primary" type="submit">Agree and Join</button></div>
   </form>
   </section>
 </div>

@@ -201,7 +201,8 @@ def drafts(key):
     if request.method == 'DELETE':
         if draft:
             files = draft.payload.get('_files', {})
-            proposal_files = [draft.payload.get('_proposal'), draft.payload.get('_partnership_document'),
+            proposal_files = [None if draft.payload.get('_hub_proposal_id') else draft.payload.get('_proposal'),
+                              draft.payload.get('_partnership_document'),
                               draft.payload.get('_proposal_replacement',{}).get('document')]
             db.session.delete(draft)
             db.session.commit()
@@ -263,6 +264,10 @@ def draft_list():
     for draft in rows:
         draft.resume_url = url_for('workspace.create_activity', step=1) if draft.key == 'activity:new' else draft.key.removeprefix('form:')
         draft.label = 'New Activity' if draft.key == 'activity:new' else 'Unfinished Form'
+        if draft.key == 'activity:new' and draft.payload.get('_hub_proposal_id'):
+            from app.ui import vite_entry
+            if vite_entry('ui/activities/main.tsx'):
+                draft.resume_url = url_for('workspaces.activities', compose=draft.payload['_hub_proposal_id'])
         if draft.key.startswith('form:'):
             try:
                 endpoint, values = current_app.url_map.bind('').match(urlsplit(draft.key[5:]).path, method='GET')
@@ -389,14 +394,25 @@ def open_activity(event_id):
 @roles_required('coordinator', 'director', 'admin')
 def activity(event_id):
     event = owned_event(event_id)
-    counts = dict(db.session.query(Registration.status, func.count(Registration.id)).filter_by(event_id=event.id).group_by(Registration.status).all())
+    from app.ui import vite_entry
+    entry = vite_entry('ui/activities/main.tsx')
+    if entry and request.args.get('legacy') != '1':
+        return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                                record=event.id, view='react', return_to=request.args.get('return_to')))
+    counts = dict(db.session.query(Registration.status, func.count(Registration.id)).filter_by(
+        event_id=event.id).group_by(Registration.status).all())
     from app.services.attendance_state import default_condition
-    unrecorded = db.session.query(Registration).join(Event,Registration.event_id==Event.id).outerjoin(Attendance,Attendance.registration_id==Registration.id).filter(Registration.event_id == event.id,
-        Registration.status != 'cancelled', Attendance.id.is_(None),~default_condition()).count()
-    actual_present = db.session.query(func.count(Attendance.id)).join(Registration,Registration.id == Attendance.registration_id).filter(
-        Registration.event_id == event.id,Registration.status != 'cancelled',Attendance.status == 'present').scalar()
-    return render_template('workspace/activity.html', event=event, counts=counts, unrecorded=unrecorded,
-                           now=local_now(), editable=attendance_open(event),actual_present=actual_present)
+    unrecorded = db.session.query(Registration).join(Event, Registration.event_id == Event.id).outerjoin(
+        Attendance, Attendance.registration_id == Registration.id).filter(
+            Registration.event_id == event.id, Registration.status != 'cancelled',
+            Attendance.id.is_(None), ~default_condition()).count()
+    actual_present = db.session.query(func.count(Attendance.id)).join(
+        Registration, Registration.id == Attendance.registration_id).filter(
+            Registration.event_id == event.id, Registration.status != 'cancelled',
+            Attendance.status == 'present').scalar()
+    return render_template('workspace/activity.html', event=event, counts=counts,
+        unrecorded=unrecorded, now=local_now(), editable=attendance_open(event),
+        actual_present=actual_present)
 
 
 @workspace_bp.route('/activities/<int:event_id>/cancel', methods=['POST'])
@@ -520,7 +536,7 @@ def create_activity(step):
         departments=audience_departments())
 
 
-def publish_draft(payload, validate_only=False):
+def publish_draft(payload, validate_only=False, draft=False):
     form = MultiDict((key, value) for key, values in payload.items() if key in ACTIVITY_FIELDS
                      for value in (values if isinstance(values, list) else [values]))
     from app.routes.coordinator import _activity_categories, _max_event_slots, _parse_event_schedule
@@ -583,6 +599,7 @@ def publish_draft(payload, validate_only=False):
     event = Event(title=form['title'].strip(), description=form['description'].strip(), date=schedule[0],
         end_date=schedule[1], cancellation_deadline=schedule[2], location=form.get('location', ''),
         category=form['category'], slots=slots, target_participants=target,
+        lifecycle_status='draft' if draft else 'approved',
         campus_id=current_user.campus_id, created_by_id=current_user.id, proposal_document=payload['_proposal'],
         conducting_department=form.get('conducting_department', '')[:150], participant_type=form.get('participant_type', '')[:100],
         audience={'departments': form.getlist('departments')},
@@ -648,6 +665,7 @@ def private_document(document):
 def describe_agency(agency, today):
     """Derive MOA status from real agreement dates for campus partner views."""
     agreements = agency.agreements or []
+    active, future = [], []
     if not agreements:
         agency.moa_status, agency.status_label, agency.active_reference = 'none', 'No MOA on file', None
     else:
@@ -662,6 +680,9 @@ def describe_agency(agency, today):
             agency.status_label = 'Upcoming MOA' if future else 'Pending Renewal'
             agency.active_reference = (future or agreements)[-1].reference
     agency.agreement_count = len(agreements)
+    latest = active[0] if active else (future[0] if future else (agreements[-1] if agreements else None))
+    agency.validity = (f'{latest.valid_from:%d %b %Y} – {latest.valid_until:%d %b %Y}'
+                       if latest is not None else None)
     return agency
 
 
@@ -673,6 +694,11 @@ def partners():
         abort(403)
     if request.method == 'POST':
         return partner_new()
+    if not request.args.get('activity_context'):
+        from app.ui import staff_vite_entry
+        return render_template('workspaces/react_staff.html',
+            staff_screen='partners', staff_title='Partners & MOAs',
+            staff_api_url=url_for('api_v1_staff.partners'), vite_entry=staff_vite_entry('ui/staff/main.tsx'))
     today = local_now().date()
     moa_status = request.args.get('moa_status', '').strip()
     if moa_status not in ('', 'active', 'pending', 'none'):
@@ -711,6 +737,12 @@ def partner(agency_id):
     if request.method == 'POST':
         return agreement_new(agency_id)
     agency = partner_agency(agency_id)
+    if not request.args.get('activity_context'):
+        from app.ui import staff_vite_entry
+        return render_template('workspaces/react_staff.html',
+            staff_screen='partners', staff_title='Partners & MOAs',
+            staff_api_url=url_for('api_v1_staff.partners', record=agency_id),
+            vite_entry=staff_vite_entry('ui/staff/main.tsx'))
     today = local_now().date()
     describe_agency(agency, today)
     pagination = db.paginate(PartnerAgreement.query.filter_by(agency_id=agency.id).order_by(
@@ -788,10 +820,14 @@ def partner_new(agency_id=None):
                 setattr(agency, name, value)
             db.session.commit()
             flash('Agency details saved.', 'success')
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(redirect_url=url_for('workspace.partners', record=agency.id))
             if agency_id:
                 from app.ui import back_url
                 return redirect(back_url('workspace.partner', agency_id=agency.id))
             return redirect(partner_url('workspace.partner', agency_id=agency.id))
+        if request.accept_mimetypes.best == 'application/json':
+            return jsonify(errors=errors), 400
     return render_template('workspace/partner_form.html', agency=agency, form_key=key, errors=errors)
 
 
@@ -825,7 +861,11 @@ def agreement_new(agency_id):
             db.session.add(agreement)
             db.session.commit()
             flash('Agreement saved.', 'success')
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(redirect_url=url_for('workspace.partners', record=agency.id))
             return redirect(partner_url('workspace.agreement_detail', agency_id=agency.id, agreement_id=agreement.id))
+        if request.accept_mimetypes.best == 'application/json':
+            return jsonify(errors=errors), 400
     return render_template('workspace/agreement_form.html', agency=agency, errors=errors, form_key=key)
 
 
@@ -894,11 +934,14 @@ def external(event_id):
     event = owned_event(event_id, lock=request.method == 'POST')
     from app.ui import roster_link
     errors = {}
+    agencies = PartnerAgency.query.filter_by(campus_id=event.campus_id).order_by(PartnerAgency.name).all()
     adding = request.form.get('action') != 'attendance' if request.method == 'POST' else request.endpoint == 'workspace.external_new'
-    values = {key:request.form.get(key,'') for key in ('group_name','roster','mark_present')}
+    values = {key:request.form.get(key,'') for key in ('group_name','roster','mark_present','agency_id')}
     def entry_response(code=200, editable=None):
+        if request.method == 'POST' and request.accept_mimetypes.best == 'application/json':
+            return jsonify(errors=errors), code
         allowed = external_registration_open(event) if editable is None else editable
-        return render_template('workspace/external_form.html',event=event,errors=errors,values=values,
+        return render_template('workspace/external_form.html',event=event,errors=errors,values=values,agencies=agencies,
                                editable=allowed,attendance_editable=allowed and attendance_open(event),now=local_now()),code
     if request.method == 'POST':
         if adding and not external_registration_open(event):
@@ -936,8 +979,18 @@ def external(event_id):
                 abort(409)
             db.session.commit()
             flash('External attendance saved.', 'success')
+            if request.form.get('workspace_view') == '1':
+                return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                    record=event.id, detail='attendance', roster='external'))
             return redirect(roster_link('workspace.external', event.id))
         group_name = request.form.get('group_name', '').strip()[:150]
+        agency_id = request.form.get('agency_id', '').strip()
+        agency = None
+        if agency_id:
+            if not agency_id.isdigit() or not any(row.id == int(agency_id) for row in agencies):
+                errors['agency_id'] = 'Choose a listed agency for this campus.'
+                return entry_response(400)
+            agency = next(row for row in agencies if row.id == int(agency_id))
         raw = request.form.get('roster', '')
         upload = request.files.get('roster_file')
         if upload and upload.filename:
@@ -950,7 +1003,8 @@ def external(event_id):
         if not rows or len(rows) > 100 or any(not r or not r[0].strip() or len(r[0]) > 100 for r in rows):
             errors['roster'] = 'Enter 1–100 named people, one per line: name,email (email optional).'
         else:
-            group = ExternalGroup(event_id=event.id, name=group_name or 'Individual volunteers')
+            group = ExternalGroup(event_id=event.id, name=group_name or 'Individual volunteers',
+                                  agency_id=agency.id if agency else None, unaffiliated=agency is None)
             db.session.add(group)
             db.session.flush()
             import uuid
@@ -970,6 +1024,9 @@ def external(event_id):
                 return entry_response(409,editable=False)
             db.session.commit()
             flash('Named external roster saved.', 'success')
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(redirect_url=url_for('workspaces.activities', tab='all', year=event.date.year,
+                    record=event.id, detail='participants'))
             return redirect(roster_link('workspace.external', event.id))
     if adding:
         return entry_response(400 if 'roster_file' in errors else 200)
@@ -988,14 +1045,32 @@ def external(event_id):
     from app.pagination import paginate
     pagination = paginate(query.order_by(ExternalParticipant.name, Registration.id), per_page=25)
     return render_template('workspace/external.html', event=event, groups=groups, registrations=pagination.items,
-                           pagination=pagination, errors=errors, editable=attendance_open(event),
+                           pagination=pagination, errors=errors, editable=attendance_open(event), agencies=agencies,
                            can_register=external_registration_open(event),now=local_now())
+
+
+def external_agency_summary(event_ids):
+    """Count external registrations by the agency on their roster group."""
+    if not event_ids:
+        return []
+    rows = db.session.query(ExternalGroup.agency_id, ExternalGroup.unaffiliated,
+                            PartnerAgency.name, func.count(Registration.id)).join(
+        ExternalParticipant, ExternalParticipant.group_id == ExternalGroup.id).join(
+        Registration, Registration.external_participant_id == ExternalParticipant.id).outerjoin(
+        PartnerAgency, PartnerAgency.id == ExternalGroup.agency_id).filter(
+        Registration.event_id.in_(event_ids), Registration.status != 'cancelled').group_by(
+        ExternalGroup.agency_id, ExternalGroup.unaffiliated, PartnerAgency.name).all()
+    return sorted([dict(label=name if agency_id and name else (
+        'Unaffiliated / Other' if unaffiliated else 'Unassigned'), total=total)
+        for agency_id, unaffiliated, name, total in rows], key=lambda row: row['label'])
 
 
 def report_data(args=None, forced_campus=None):
     from app.services.workspace_reports import workspace_report
-    return workspace_report(scoped_events(), args if args is not None else request.args,
+    data = workspace_report(scoped_events(), args if args is not None else request.args,
                             current_user, local_now(), forced_campus)
+    data['external_agencies'] = external_agency_summary([row['event'].id for row in data['rows']])
+    return data
 
 
 @workspace_bp.route('/overview')
@@ -1177,6 +1252,10 @@ def report_results():
 def activity_report(event_id):
     """Read one authorized activity using the same effective scope as its exports."""
     event = owned_event(event_id)
+    from app.ui import vite_entry
+    if vite_entry('ui/activities/main.tsx'):
+        return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                                record=event.id, detail='results', view='react'))
     args = request.args.copy()
     args.setlist('event_id', [str(event.id)])
     args.setdefault('period', 'all')
@@ -1195,7 +1274,8 @@ def activity_report(event_id):
         roster = db.paginate(query.statement, page=max(1, request.args.get('roster_page', 1, type=int)),
                              per_page=25, error_out=False)
     return render_template('workspace/activity_report.html', **data, row=row, event=event,
-                           roster=roster, export_query=args.to_dict(flat=False))
+                           roster=roster, agency_summary=external_agency_summary([event.id]),
+                           export_query=args.to_dict(flat=False))
 
 
 @workspace_bp.route('/reports/aop')
@@ -1510,6 +1590,10 @@ def activity_documents(event_id):
     from app.pagination import paginate
     from app.services.activity_documents import document_url,legacy_resumes,ANNOUNCEMENT_LABELS
     event=owned_event(event_id)
+    from app.ui import vite_entry
+    if vite_entry('ui/activities/main.tsx'):
+        return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                                record=event.id, detail='documents', view='react'))
     read_only=current_user.role=='director'
     view='announcements' if not read_only and request.args.get('view')=='announcements' else 'documents'
     model=EventAnnouncement if view=='announcements' else Milestone
@@ -1675,13 +1759,10 @@ def registration(registration_id):
 @login_required
 @roles_required('director', 'admin')
 def management():
-    try:
-        db.session.execute(db.text('SELECT 1'))
-        status = 'Connected'
-    except Exception:
-        db.session.rollback()
-        status = 'Unavailable'
-    return render_template('workspace/management.html', database_status=status)
+    from app.ui import staff_vite_entry
+    return render_template('workspaces/react_staff.html', staff_screen='management',
+        staff_title='Management', staff_api_url=url_for('api_v1_staff.management'),
+        vite_entry=staff_vite_entry('ui/staff/main.tsx'))
 
 
 @workspace_bp.route('/categories')
@@ -1732,6 +1813,10 @@ def historical_export(format):
 @roles_required('coordinator', 'director', 'admin')
 def activity_registrations(event_id):
     event = owned_event(event_id)
+    from app.ui import vite_entry
+    if vite_entry('ui/activities/main.tsx'):
+        return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                                record=event.id, detail='participants', view='react'))
     query = Registration.query.filter_by(event_id=event.id)
     search = request.args.get('q', '').strip()[:200]
     if search:

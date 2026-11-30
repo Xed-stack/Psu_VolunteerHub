@@ -1,0 +1,45 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% from 'hub/components.html' import tracking_strip, document_actions with context %}
+{% block title %}Masterlist {{ masterlist.reference }} · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub.masterlists') }}">Back to Masterlists</a>
+  <header class="page-heading"><div><h1>Masterlist {{ masterlist.reference }}</h1><p>Version {{ masterlist.version }} · {{ masterlist.status|capitalize }}</p></div></header>
+  {{ tracking_strip(masterlist.reference, state, actions) }}
+  <section class="panel"><h2>Included Proposals</h2>
+    {% if proposals %}<ul class="hub-list">{% for proposal in proposals %}<li>
+      <a href="{{ url_for('hub.proposal_review',proposal_id=proposal.id) }}">{{ proposal.reference }} · {{ proposal.department_name }}</a>
+      <span>Frozen version {{ items.get(proposal.id, proposal.version) }}{% if records.get(proposal.id) %} · {{ records[proposal.id].approving_authority or 'Authority not recorded' }} · {{ records[proposal.id].approval_identifier or 'Identifier not recorded' }} · {{ records[proposal.id].decision_date.strftime('%d %b %Y') if records[proposal.id].decision_date else 'Date not recorded' }}{% if records[proposal.id].batch_document_id %} · Shared document {{ records[proposal.id].batch_document_id }}{% endif %}{% else %} · No approval evidence{% endif %}</span>
+      {% if coverage_urls.get(proposal.id) %}{{ document_actions(coverage_urls[proposal.id][0],coverage_urls[proposal.id][1],'Approval evidence',compact=true) }}{% endif %}
+    </li>{% endfor %}</ul>{% else %}<p>No proposals are included in this masterlist.</p>{% endif %}
+  </section>
+  {% if coverage.missing %}<section class="panel" role="status"><h2>Coverage Gaps</h2><ul>
+    {% for item, reasons in coverage.missing %}<li>Proposal {{ item.proposal_id }}, version {{ item.proposal_version }}: {{ reasons|join(', ') }}</li>{% endfor %}
+  </ul></section>{% endif %}
+  {% if current_user.role == 'coordinator' and masterlist.status == 'draft' %}<section class="panel"><form method="post" action="{{ url_for('hub.masterlist_endorse',masterlist_id=masterlist.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit">Endorse to Director</button></form></section>{% endif %}
+  {% if current_user.role == 'director' and masterlist.status == 'endorsed' %}
+  <section class="panel"><h2>Record Institutional Approval</h2><p>Extension Services Director records external authorization only. Committee, council, Presidential and Board of Regents decisions happen outside the application. No approval is inferred here.</p>
+    <form method="post" action="{{ url_for('hub.approval_document',masterlist_id=masterlist.id) }}" enctype="multipart/form-data" class="hub-form"><fieldset><legend>Shared approval document</legend>
+      {% include 'partials/csrf_field.html' %}
+      <label class="field"><span>Document reference</span><input name="document_reference" maxlength="120" autocomplete="off" required></label>
+      <label class="field"><span>File (PDF or DOCX)</span><input type="file" name="shared_document" accept=".pdf,.docx" required></label>
+      <button class="btn btn--outline" type="submit">Add Shared Document</button>
+    </fieldset></form>
+    {% for proposal in proposals %}<form method="post" action="{{ url_for('hub.approval_record',masterlist_id=masterlist.id) }}" enctype="multipart/form-data" class="hub-form">
+      {% include 'partials/csrf_field.html' %}<input type="hidden" name="proposal_id" value="{{ proposal.id }}"><input type="hidden" name="covered_revision" value="{{ items.get(proposal.id, proposal.version) }}">
+      <fieldset><legend>{{ proposal.reference }} · {{ proposal.department_name }}</legend>
+        <label class="field"><span>Approving authority</span><input name="approving_authority" maxlength="120" autocomplete="off" required value="{{ records[proposal.id].approving_authority if records.get(proposal.id) else '' }}"></label>
+        <label class="field"><span>Approval identifier</span><input name="approval_identifier" maxlength="120" autocomplete="off" required value="{{ records[proposal.id].approval_identifier if records.get(proposal.id) else '' }}"></label>
+        <label class="field"><span>Decision date</span><input type="date" name="decision_date" required value="{{ records[proposal.id].decision_date.isoformat() if records.get(proposal.id) and records[proposal.id].decision_date else '' }}"></label>
+        <label class="field"><span>Shared document</span><select name="batch_document_id"><option value="">No shared document</option>{% for doc in approval_documents %}<option value="{{ doc.id }}" {{ 'selected' if records.get(proposal.id) and records[proposal.id].batch_document_id == doc.id }}>{{ doc.reference }}</option>{% endfor %}</select></label>
+        <label class="field"><span>Individual supporting document (PDF or DOCX)</span><input type="file" name="supporting_document" accept=".pdf,.docx"></label>
+        <p role="status">Covered revision {{ items.get(proposal.id, proposal.version) }} is required for this batch.</p>
+        <button class="btn btn--outline" type="submit">Save Evidence</button>
+      </fieldset></form>{% endfor %}
+    <p>Approval coverage: {{ coverage.covered }} of {{ coverage.total }} proposals.</p>
+    {% if coverage.complete %}<form method="post" action="{{ url_for('hub.confirm_approval',masterlist_id=masterlist.id) }}">{% include 'partials/csrf_field.html' %}<label class="field"><span>Confirmation reference</span><input name="confirmation_reference" required maxlength="120"></label><button class="btn btn--primary" type="submit">Confirm Institutional Approval</button></form>
+    {% else %}<p role="status">Confirmation is unavailable until every included revision has authority, identifier, date, supporting document and the exact covered revision.</p>{% endif %}
+    <form method="post" action="{{ url_for('hub.masterlist_return',masterlist_id=masterlist.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}<label class="field"><span>Return reason</span><textarea name="note" rows="2" required minlength="3" maxlength="2000"></textarea></label><button class="btn btn--outline" type="submit">Return Masterlist for Correction</button></form>
+  </section>{% endif %}
+  {% if current_user.role == 'coordinator' and masterlist.status == 'returned' %}<section class="panel"><p>Return reason: {{ masterlist.return_note }}</p><form method="post" action="{{ url_for('hub.masterlist_revise',masterlist_id=masterlist.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit">Open Revised Version</button></form></section>{% endif %}
+  {% if masterlist.confirmation_reference %}<section class="panel"><h2>Confirmation</h2><p>{{ masterlist.confirmation_reference }} · {{ masterlist.confirmed_at.strftime('%d %b %Y, %I:%M %p') }}</p></section>{% endif %}
+</div>{% endblock %}

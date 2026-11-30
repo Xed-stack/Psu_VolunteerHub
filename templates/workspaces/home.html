@@ -1,0 +1,198 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Home · PSU Volunteer Hub{% endblock %}
+{% block content %}
+  {% set period_label = 'Q4 2026 (Oct–Dec)' if quarter == 4 else 'Q3 2026 (Jul–Sep)' if quarter == 3 else '2026 annual cycle' %}
+  {% set visible_rows = campus_rows if not (is_director and campus_id) else campus_rows|selectattr('campus', 'equalto', campus_name)|list %}
+  {% set coverage = namespace(endorsed=0, draft=0, missing=0) %}
+  {% for row in campus_rows %}
+    {% if 'Endorsed' in row.reporting %}{% set coverage.endorsed = coverage.endorsed + 1 %}
+    {% elif 'Draft' in row.reporting %}{% set coverage.draft = coverage.draft + 1 %}
+    {% else %}{% set coverage.missing = coverage.missing + 1 %}{% endif %}
+  {% endfor %}
+  {% set annual_tasks = namespace(items=[]) %}
+  {% for row in visible_rows %}
+    {% if 'Draft' in row.reporting or row.masterlist != 'Not recorded' %}{% set annual_tasks.items = annual_tasks.items + [row] %}{% endif %}
+  {% endfor %}
+
+  <div class="compact-home">
+    <header class="ch-pagehead">
+      <div>
+        <div class="ch-eyebrow"><span class="ch-mono">{{ campus_name }} · {{ year }}</span></div>
+        <h1>{{ 'Extension Services Director overview' if is_director else 'Coordinator overview' }}</h1>
+        <p class="ch-lede">How {{ campus_name if is_director else current_user.campus.name }} is performing in {{ period_label }} and which records need attention.</p>
+      </div>
+      <form class="ch-filter" method="get" aria-label="Home filters">
+        <label for="home-period">Period</label>
+        <select id="home-period" name="quarter">
+          <option value="4"{{ ' selected' if quarter == 4 }}>Q4 2026 (Oct–Dec)</option>
+          <option value="3"{{ ' selected' if quarter == 3 }}>Q3 2026 (Jul–Sep)</option>
+          <option value="0"{{ ' selected' if quarter == 0 }}>2026 annual cycle</option>
+        </select>
+        {% if is_director %}
+          <label for="home-campus">Campus</label>
+          <select id="home-campus" name="campus_id">
+            <option value="">All campuses ({{ campuses|length }})</option>
+            {% for c in campuses %}<option value="{{ c.id }}"{{ ' selected' if campus_id == c.id }}>{{ c.name }}</option>{% endfor %}
+          </select>
+        {% else %}<input type="hidden" name="campus_id" value="{{ campus_id or '' }}">{% endif %}
+        <button type="submit">Apply</button>
+      </form>
+    </header>
+
+    <section class="ch-section" aria-labelledby="summary-title">
+      <div class="ch-section-head">
+        <h2 id="summary-title">{{ 'University summary' if is_director else 'Campus summary' }}</h2>
+        <span class="ch-hint">Select any measure to view its contributing records.</span>
+      </div>
+      <div class="ch-metrics">
+        <a class="ch-metric" href="{{ comparison.accomplishment.url }}">
+          <span class="ch-metric-top"><span class="ch-metric-label">Q4 endorsed accomplishments</span><span class="ch-badge badge-success">Endorsed</span></span>
+          <span class="ch-metric-value">{{ comparison.accomplishment.value if comparison.accomplishment.value is not none else 'Not recorded' }}</span>
+          <span class="ch-metric-src">{{ period_label }} · {{ comparison.accomplishment.note }}</span>
+        </a>
+        <a class="ch-metric" href="{{ url_for('workspaces.reports') }}">
+          <span class="ch-metric-top"><span class="ch-metric-label">Endorsed Q4 reports</span><span class="ch-badge badge-success">Endorsed</span></span>
+          <span class="ch-metric-value">{{ coverage.endorsed }} / {{ campus_rows|length }}</span>
+          <span class="ch-metric-src">{{ period_label }} · Source: campus report directory</span>
+        </a>
+        <a class="ch-metric" href="{{ url_for('workspaces.activities') }}">
+          <span class="ch-metric-top"><span class="ch-metric-label">Ended incomplete records</span><span class="ch-badge badge-warning">Live records</span></span>
+          <span class="ch-metric-value">Not recorded</span>
+          <span class="ch-metric-src">{{ period_label }} · Source: campus activity logs</span>
+        </a>
+        <a class="ch-metric" href="{{ comparison.target.url }}">
+          <span class="ch-metric-top"><span class="ch-metric-label">Annual target progress</span><span class="ch-badge badge-gold">2026 annual</span></span>
+          <span class="ch-metric-value">{% if comparison.accomplishment.value is not none and comparison.target.value is not none %}{{ comparison.accomplishment.value }} / {{ comparison.target.value }}{% else %}Not recorded{% endif %}</span>
+          <span class="ch-metric-src">Endorsed annual reports vs. university activity target.</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="ch-section" aria-labelledby="next-title">
+      <div class="ch-section-head"><div>
+        <h2 id="next-title">Your next actions ({{ period_label }})</h2>
+        <p class="ch-hint">Items belonging to the selected quarter. Records may be at different stages.</p>
+      </div><span class="ch-badge badge-info">{{ queues|length }} open</span></div>
+      <div class="ch-card">
+        {% if queues %}
+          <div class="ch-table-wrap" tabindex="0" role="region" aria-label="Next actions">
+            <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">Required task</th><th scope="col">Reason</th><th scope="col" class="actions">Action</th></tr></thead><tbody>
+              {% for item in queues %}<tr>
+                <th scope="row"><span class="ch-row-title">{{ item.reference }}</span><span class="ch-row-meta">{{ item.kind }}</span></th>
+                <td>{{ item.state.next_action }}</td><td>{{ item.state.stage }}</td>
+                <td class="actions"><a href="{{ item.url }}">Open</a></td>
+              </tr>{% endfor %}
+            </tbody></table>
+          </div>
+        {% else %}
+          <div class="ch-empty"><strong>No pending records in scope.</strong><p>New submissions and reviews appear here automatically.</p></div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="ch-section" aria-labelledby="annual-title">
+      <div class="ch-section-head"><div>
+        <h2 id="annual-title">Annual-cycle tasks — unresolved tasks from other periods (2026 annual cycle)</h2>
+        <p class="ch-hint">Annual proposal and masterlist items outside the {{ period_label }} reporting quarter.</p>
+      </div></div>
+      <div class="ch-card">
+        {% if annual_tasks.items %}
+          <div class="ch-table-wrap" tabindex="0" role="region" aria-label="Annual-cycle tasks">
+            <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">State</th><th scope="col">Next action</th></tr></thead><tbody>
+              {% for row in annual_tasks.items %}<tr>
+                <th scope="row"><span class="ch-row-title">{{ row.campus }}</span><span class="ch-row-meta mono">2026 annual cycle</span></th>
+                <td>{{ row.masterlist }}</td><td>{{ row.next_action }}</td>
+              </tr>{% endfor %}
+            </tbody></table>
+          </div>
+        {% else %}
+          <div class="ch-empty"><strong>No unresolved annual-cycle tasks.</strong><p>Annual proposals and masterlists are up to date.</p></div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="ch-target" aria-label="University target progress">
+      <div><p class="ch-target-kicker">2026 ANNUAL CYCLE · {{ campus_name|upper }}</p>
+        <h2>University target progress</h2><p>Endorsed annual reports vs. university activity target.</p></div>
+      <div class="ch-target-side">
+        <strong class="ch-target-value">{% if comparison.accomplishment.value is not none and comparison.target.value is not none %}{{ comparison.accomplishment.value }} / {{ comparison.target.value }}{% else %}Not recorded{% endif %}</strong>
+        <span class="ch-target-note">{{ comparison.target.note }}</span>
+      </div>
+    </section>
+
+    <section class="ch-section" aria-labelledby="campus-title">
+      <div class="ch-section-head"><div>
+        <h2 id="campus-title">Campus progress (2026 annual cycle &amp; Q4 reporting)</h2>
+        <p class="ch-hint">Select any campus row to inspect its summary without losing university filters.</p>
+      </div></div>
+      <div class="ch-card ch-table-wrap" tabindex="0" role="region" aria-label="Campus progress">
+        <table class="ch-table"><thead><tr>
+          <th scope="col">Campus</th><th scope="col">Annual commitment</th><th scope="col">Annual accomplishment</th>
+          <th scope="col">Q4 report</th><th scope="col">Next action</th>
+        </tr></thead><tbody>
+          {% for row in visible_rows %}
+            {% set annual = comparison.campus_rows|selectattr('campus', 'equalto', row.campus)|first %}
+            <tr>
+              <th scope="row">{{ row.campus }}</th>
+              <td>{{ annual.commitment if annual and annual.commitment is not none else 'Not recorded' }}</td>
+              <td>{{ annual.accomplishment if annual and annual.accomplishment is not none else 'Not recorded' }}</td>
+              <td><span class="ch-badge badge-success">{{ row.reporting }}</span></td>
+              <td>{{ row.next_action }}</td>
+            </tr>
+          {% endfor %}
+        </tbody></table>
+      </div>
+      <p class="ch-notice">Alphabetical order; no rankings. Reporting deadline not configured.</p>
+    </section>
+
+    <div class="ch-grid-2">
+      <section class="ch-card" aria-labelledby="category-title">
+        <h2 id="category-title">Q4 category breakdown</h2>
+        <p class="ch-hint">Endorsed activities by confirmed indicator category.</p>
+        <div class="ch-empty"><strong>Category breakdown not recorded.</strong><p>Endorsed Q4 report items are required before categories can be shown.</p></div>
+      </section>
+      <section class="ch-card" aria-labelledby="coverage-title">
+        <h2 id="coverage-title">Reporting coverage</h2>
+        <p class="ch-hint">Campuses with an endorsed Q4 report, out of nine.</p>
+        <ul class="ch-kv">
+          <li><span>Endorsed</span><strong>{{ coverage.endorsed }}</strong></li>
+          <li><span>Draft</span><strong>{{ coverage.draft }}</strong></li>
+          <li><span>Not created</span><strong>{{ coverage.missing }}</strong></li>
+        </ul>
+        <p class="ch-hint">Campus-private drafts are excluded from the university package until endorsed.</p>
+      </section>
+    </div>
+
+    <section class="ch-section" aria-labelledby="movement-title">
+      <div class="ch-section-head"><div>
+        <h2 id="movement-title">Document movement</h2>
+        <p class="ch-hint">Records waiting on a decision, with the responsible role. Opened does not mean reviewed.</p>
+      </div></div>
+      <div class="ch-card">
+        {% if queues %}
+          <div class="ch-table-wrap" tabindex="0" role="region" aria-label="Document movement">
+            <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">Stage</th><th scope="col">Responsible</th><th scope="col">Waiting since</th><th scope="col">Next action</th></tr></thead><tbody>
+              {% for item in queues %}<tr>
+                <th scope="row">{{ item.reference }}</th><td>{{ item.state.stage }}</td>
+                <td>{{ item.state.get('responsible', 'Not recorded') }}</td>
+                <td>{{ item.state.get('waiting_since', 'Not recorded') }}</td>
+                <td><a href="{{ item.url }}">Open package</a></td>
+              </tr>{% endfor %}
+            </tbody></table>
+          </div>
+        {% else %}
+          <div class="ch-empty"><strong>No records are waiting on a decision.</strong><p>New submissions and reviews appear here automatically.</p></div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="ch-section" aria-labelledby="workspace-title">
+      <div class="ch-section-head"><h2 id="workspace-title">Open a workspace</h2></div>
+      <div class="ch-actions">
+        <a href="{{ url_for('workspaces.annual') }}">Annual Proposals</a>
+        <a class="secondary" href="{{ url_for('workspaces.activities') }}">Activities</a>
+        <a class="secondary" href="{{ url_for('workspaces.reports') }}">Reports &amp; Analytics</a>
+      </div>
+    </section>
+  </div>
+{% endblock %}

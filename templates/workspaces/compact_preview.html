@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Overview · PSU Volunteer Hub</title>
+  <link rel="icon" href="{{ url_for('static', filename='assets/PSU-logo.png') }}" type="image/png">
+  {% for stylesheet in vite_entry.get('css', []) %}<link rel="stylesheet" href="{{ url_for('static', filename='build/' ~ stylesheet) }}">{% endfor %}
+</head>
+<body>
+  <div id="compact-root" data-session-url="{{ url_for('auth.session_activity') }}" data-overview-url="{{ url_for('api_v1.workspace_overview') }}"></div>
+  <noscript><p>Enable JavaScript to use the PSU Volunteer Hub.</p></noscript>
+  <script type="module" src="{{ url_for('static', filename='build/' ~ vite_entry['file']) }}"></script>
+</body>
+</html>

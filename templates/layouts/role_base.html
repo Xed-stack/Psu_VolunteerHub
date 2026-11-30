@@ -1,4 +1,9 @@
 {% set reporting_page = request.endpoint in ['coordinator.coordinator_dash', 'coordinator.analytics', 'director.director_dash', 'director.analytics'] %}
+{% set compact_home_page = request.endpoint == 'workspaces.home' %}
+{% set compact_proposals_page = request.endpoint == 'workspaces.annual' %}
+{% set compact_workspace_page = request.endpoint and (request.endpoint.startswith(('workspaces.', 'calendar_workspace.', 'goals.', 'workspace.', 'coordinator.', 'director.', 'events.', 'volunteer.')) or compact_home_page or compact_proposals_page) %}
+{% set compact_attention_page = request.endpoint == 'workspace.follow_up' %}
+{% set compact_volunteer_page = request.endpoint in ('events.volunteer_dash', 'events.opportunities', 'workspace.registrations', 'volunteer.profile_page') %}
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -22,9 +27,12 @@
     >
     {% block styles %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='styles/app.css') }}">
+  {% if compact_workspace_page %}<link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-home.css') }}">{% endif %}
+  {% if compact_attention_page %}<link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-attention.css') }}">{% endif %}
+  {% if compact_volunteer_page %}<link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-volunteer.css') }}">{% endif %}
   </head>
   <body
-    class="role-page role-page--{{ current_user.role }}{{ ' reporting-page' if reporting_page }}"
+    class="role-page role-page--{{ current_user.role }}{{ ' reporting-page' if reporting_page }}{{ ' compact-home-page' if compact_workspace_page }}{{ ' compact-proposals-page' if compact_proposals_page }}{{ ' compact-attention-page' if compact_attention_page }}{{ ' compact-volunteer-page' if compact_volunteer_page }}"
     data-tour-role="{{ current_user.role }}"
     data-tour-dismiss-url="{{ url_for('events.dismiss_first_use_guide') }}"
     data-tour-first-use="{{ 'true' if tour_page|default(false) and current_user.first_use_guide_dismissed_at is none else 'false' }}"

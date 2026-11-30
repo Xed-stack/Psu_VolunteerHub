@@ -1,0 +1,9 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Ended but Incomplete · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub_reports.index') }}">Back to Reports</a>
+  <header class="page-heading"><div><h1>Ended but Incomplete</h1><p>Ended, published activities that still need attendance or required evidence before they can appear in a report.</p></div></header>
+  {% if rows %}<section class="panel"><ul class="hub-list">{% for row in rows %}<li><div><strong><a href="{{ url_for('workspace.activity',event_id=row.event.id) }}">{{ row.event.title }}</a></strong>
+    <span class="hub-kind">{% for reason in row.reasons %}{{ reason }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div></li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>Nothing Incomplete</h2><p role="status">No ended activity in this scope is missing attendance or required evidence.</p></section>{% endif %}
+</div>{% endblock %}

@@ -1,0 +1,12 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Create Activity From Proposal · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub.activities') }}">Back to Activities</a>
+  <header class="page-heading"><div><h1>Create Activity From Proposal</h1><p>Available proposal details are copied into the existing posting form. Several activities may use the same proposal.</p></div></header>
+  <section class="panel"><h2>Carried Forward</h2><p>Campus, implementing unit, annual cycle and planning alignment come from the confirmed proposal. Approval does not publish the activity; publishing stays a separate Coordinator action.</p></section>
+  {% if proposals %}<section class="panel"><ul class="hub-list">{% for proposal in proposals %}<li>
+    <div><strong>{{ proposal.department_name }}</strong><span class="hub-kind">{{ proposal.reference }} · Version {{ proposal.version }} · Confirmed</span></div>
+    <form method="post" action="{{ url_for('hub.activity_start') }}">{% include 'partials/csrf_field.html' %}<input type="hidden" name="proposal_id" value="{{ proposal.id }}"><button class="btn btn--primary" type="submit">Use This Proposal</button></form>
+  </li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>No Approved Proposals Available</h2><p>An endorsed masterlist with confirmed institutional approval is needed before an activity can be created.</p></section>{% endif %}
+</div>{% endblock %}

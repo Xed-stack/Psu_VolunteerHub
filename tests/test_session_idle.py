@@ -21,8 +21,8 @@ def clock(monkeypatch):
     return now
 
 
-def sign_in(app, client, clock, role='volunteer'):
-    uid = _create_user(app, role=role)
+def sign_in(app, client, clock, role='volunteer', campus_id=None):
+    uid = _create_user(app, role=role, campus_id=campus_id)
     _login_as(client, uid)
     with client.session_transaction() as session:
         session['last_activity_at'] = clock[0]
@@ -143,6 +143,47 @@ def test_active_session_renews_csrf_token_without_weakening_protection(app, clie
         token = response.json['csrf_token']
     assert client.post('/auth/session', headers={'X-CSRFToken': original}).status_code == 400
     assert client.post('/auth/session', headers={'X-CSRFToken': token}).status_code == 200
+
+
+@pytest.mark.parametrize('role,allowed,forbidden', [
+    ('volunteer', 'registrations', 'administrator'),
+    ('coordinator', 'prepare_activity', 'consolidation'),
+    ('director', 'administrator', 'registrations'),
+    ('admin', 'administrator', 'confirm_approval'),
+])
+def test_session_identity_drives_role_aware_navigation(app, client, clock,
+                                                      role, allowed, forbidden):
+    uid = sign_in(app, client, clock, role, campus_id=1 if role == 'coordinator' else None)
+    response = client.get('/auth/session')
+    assert response.status_code == 200
+    assert response.headers['Cache-Control'] == 'no-store'
+    identity = response.json['identity']
+    assert identity['id'] == uid and identity['role'] == role
+    assert allowed in identity['permissions']
+    assert forbidden not in identity['permissions']
+
+
+def test_unassigned_coordinator_has_no_campus_capabilities(app, client, clock):
+    sign_in(app, client, clock, 'coordinator')
+    response = client.get('/auth/session')
+    assert response.status_code == 200
+    assert response.json['identity']['campus_id'] is None
+    assert response.json['identity']['permissions'] == []
+
+
+@pytest.mark.parametrize('role,status', [
+    ('volunteer', 403),
+    ('coordinator', 200),
+    ('director', 200),
+    ('admin', 200),
+])
+def test_compact_preview_requires_staff_identity(app, client, clock, role, status):
+    sign_in(app, client, clock, role, campus_id=1 if role == 'coordinator' else None)
+    response = client.get('/workspaces/compact-preview')
+    assert response.status_code == status
+    if status == 200:
+        assert b'id="compact-root"' in response.data
+        assert b'data-session-url="/auth/session"' in response.data
 
 
 def test_password_reset_invalidation_not_bypassed_by_session_endpoint(app, client, clock):

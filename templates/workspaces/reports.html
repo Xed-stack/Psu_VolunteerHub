@@ -1,0 +1,23 @@
+{% extends 'layouts/role_base.html' %}
+{% macro tab_link(key, label) %}<a href="{{ url_for('workspaces.reports', tab=key, **state_params) }}"{{ ' aria-current="page"' if tab == key else '' }}>{{ label }}</a>{% endmacro %}
+{% block title %}Reports &amp; Analytics · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page workspace-shell">
+  <header class="page-heading"><div><p class="scope-note">Review quarterly and annual reports. PDF and Excel use the selected report version.</p></div>
+    <a class="btn btn--outline" href="{{ url_for('workspaces.home') }}">Back to Home</a>
+  </header>
+  <nav class="workspace-tabs" aria-label="Reports and Analytics sections">{{ tab_link('reports','Reports') }}{{ tab_link('analytics','Analytics') }}</nav>
+
+  {% if tab == 'reports' %}
+    {% if record %}{% with report=report, form_urls=form_urls, form_kinds=form_kinds, form_labels=form_labels, categories=categories, items=items, state=state, actions=actions, frozen=frozen, deadline=deadline, receipt=receipt, workspace_shell=workspace_shell %}{% include 'hub/reports/detail.html' %}{% endwith %}{% else %}{% with reports=reports, now=now, tracking_items=tracking_items, deadline=deadline, consolidation_candidates=consolidation_candidates, consolidations=consolidations, incomplete=incomplete, workspace_shell=workspace_shell %}{% include 'hub/reports/index.html' %}{% endwith %}{% endif %}
+    <aside class="panel workspace-context" aria-label="Report context"><h2>Report sections</h2>
+      {% if record %}<div class="hub-actions"><a class="btn btn--outline" href="#summary">Summary</a><a class="btn btn--outline" href="#activities">Activities and Evidence</a><a class="btn btn--outline" href="#history">History</a><a class="btn btn--outline" href="{{ url_for('workspaces.reports', tab='reports') }}">Back to reports</a></div>
+      {% else %}<p class="scope-note">Select a report to freeze totals, correct a returned version, export, consolidate or record OVPREI submission in place.</p>{% endif %}
+    </aside>
+  {% else %}
+    {% with live=live, endorsed=endorsed, views=views, filters=filters, campuses=campuses, now=now, view_url=view_url %}{% include 'hub/analytics.html' %}{% endwith %}
+    <aside class="panel workspace-context" aria-label="Analytics context"><h2>Analytics context</h2>
+      <p class="scope-note">Every total links to its authorized source. Live results and endorsed accomplishments are never added together.</p>
+      <div class="hub-actions"><a class="btn btn--outline" href="{{ url_for('workspaces.reports', tab='reports') }}">Open Reports</a></div>
+    </aside>
+  {% endif %}
+</div>{% endblock %}

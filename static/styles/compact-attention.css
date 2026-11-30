@@ -1,0 +1,39 @@
+/* Needs Attention — compact clone on the legacy queue flow. */
+body.compact-attention-page { background: #f9f9ff; }
+.na-board { max-width: 1440px; margin: 0 auto; font-family: Inter, sans-serif; color: #111c2c; }
+.na-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding-bottom: 16px; border-bottom: 1px solid #dee2f0; margin-bottom: 24px; }
+.na-eyebrow { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; color: #424752; font: 600 12px/16px Inter, sans-serif; }
+.na-demo { padding: 2px 8px; border-radius: 4px; background: #ffefd2; color: #3f2e00; }
+.na-head h1 { margin: 0 0 4px; font: 700 32px/40px Inter, sans-serif; letter-spacing: -.5px; }
+.na-head p { margin: 0; max-width: 68ch; color: #424752; font: 400 14px/20px Inter, sans-serif; }
+.na-button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid #c2c6d4; border-radius: 8px; background: #fff; color: #00408b; font: 600 13px/20px Inter, sans-serif; text-decoration: none; white-space: nowrap; }
+.na-tiles { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+.na-tile { display: grid; align-content: start; gap: 8px; min-height: 130px; padding: 16px; background: #fff; border: 1px solid #dee2f0; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,26,65,.06); }
+.na-tile-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #424752; font: 600 13px/20px Inter, sans-serif; }
+.na-tile strong { font: 700 32px/40px Inter, sans-serif; color: #001a41; }
+.na-src { color: #424752; font: 400 12px/16px Inter, sans-serif; }
+.na-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font: 600 11px/16px Inter, sans-serif; white-space: nowrap; }
+.na-badge--warning { background: #ffeee0; color: #2c1600; }
+.na-badge--info { background: #d8e2ff; color: #001a41; }
+.na-badge--success { background: #c6ffc6; color: #002108; }
+.na-policy { display: flex; gap: 10px; padding: 12px; margin-bottom: 24px; border: 1px solid #f6bf22; border-radius: 8px; background: #ffefd2; color: #3f2e00; font: 400 14px/20px Inter, sans-serif; }
+.na-policy p { margin: 0; }
+.na-card { padding: 16px; background: #fff; border: 1px solid #dee2f0; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,26,65,.06); }
+.na-card-head h2 { margin: 0 0 12px; color: #001a41; font: 600 20px/28px Inter, sans-serif; }
+.na-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #dee2f0; margin-bottom: 12px; }
+.na-tabs a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-bottom: 2px solid transparent; color: #424752; font: 600 13px/20px Inter, sans-serif; text-decoration: none; }
+.na-tabs a[aria-current="page"] { border-bottom-color: #00408b; color: #001a41; }
+.na-tabs span { padding: 1px 6px; border-radius: 999px; background: #edf0ff; color: #001a41; font-size: 11px; }
+.na-search input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid #c2c6d4; border-radius: 8px; font: 400 14px/20px Inter, sans-serif; }
+.na-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid #dee2f0; border-radius: 8px; margin-top: 12px; }
+.na-table-wrap table { width: 100%; min-width: 820px; border-collapse: collapse; text-align: left; }
+.na-table-wrap th, .na-table-wrap td { padding: 11px 12px; border-bottom: 1px solid #dee2f0; font: 400 13px/20px Inter, sans-serif; vertical-align: top; }
+.na-table-wrap thead { background: #edf0ff; color: #424752; font-size: 12px; font-weight: 600; }
+.na-table-wrap tbody th { font-weight: 600; color: #001a41; }
+.na-meta { display: block; margin-top: 2px; color: #424752; font-size: 12px; font-weight: 400; }
+.na-action { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border: 1px solid #c2c6d4; border-radius: 8px; color: #00408b; font: 600 12px/16px Inter, sans-serif; text-decoration: none; }
+.na-action:hover { border-color: #00408b; }
+.na-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: #424752; font: 400 12px/16px Inter, sans-serif; }
+.na-pages { display: flex; align-items: center; gap: 8px; }
+.na-pages a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border: 1px solid #c2c6d4; border-radius: 8px; color: #00408b; text-decoration: none; font-weight: 600; }
+@media (max-width: 760px) { .na-head { flex-direction: column; align-items: stretch; } .na-tiles { grid-template-columns: 1fr; } .na-foot { flex-direction: column; align-items: flex-start; } }

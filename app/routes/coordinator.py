@@ -9,7 +9,7 @@ import zipfile
 from calendar import Calendar, monthrange
 from PIL import Image, UnidentifiedImageError
 from werkzeug.utils import secure_filename
-from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, Response, abort, send_from_directory
+from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, Response, abort, send_from_directory, jsonify
 from flask_login import login_required, current_user
 from sqlalchemy.orm import selectinload, joinedload
 from sqlalchemy import insert, update, case, or_
@@ -261,6 +261,9 @@ def _campus_calendar(campus_id, year=None, month=None, dashboard=False, day=None
 @login_required
 @role_required('coordinator')
 def coordinator_dash():
+    from app.ui import vite_entry
+    if not request.args and vite_entry('ui/overview/main.tsx'):
+        return redirect(url_for('workspaces.home'))
     from app.services.workspace_reports import legacy_report_url
     return redirect(legacy_report_url(dashboard=True))
 
@@ -320,6 +323,13 @@ def edit_activity(event_id):
     from app.catalogue import category_choices, skill_choices
     categories = category_choices(event.category)
 
+    def edit_error(message):
+        if request.accept_mimetypes.best == 'application/json':
+            db.session.rollback()
+            return jsonify(error=message), 400
+        flash(message, 'error')
+        return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
+
     if request.method == 'POST':
         title = request.form.get('title', '').strip()
         description = request.form.get('description', '').strip()
@@ -327,8 +337,7 @@ def edit_activity(event_id):
         location = request.form.get('location', '').strip()
         available_skills = {skill.name: skill for skill in skill_choices(event.required_skills_rel)}
         if not set(request.form.getlist('required_skills')) <= available_skills.keys():
-            flash('Select available skills from the list.', 'error')
-            return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
+            return edit_error('Select available skills from the list.')
         category = request.form.get('category', 'General').strip()
         slots = request.form.get('slots', 0, type=int)
         target_participants = request.form.get('target_participants', type=int)
@@ -342,55 +351,39 @@ def edit_activity(event_id):
         except ValueError as exc:
             department_problem=str(exc)
         if department_problem:
-            flash(department_problem,'error')
-            return render_template('coordinator/edit_activity.html',event=event,**_activity_form_context(event=event))
+            return edit_error(department_problem)
         max_slots = _max_event_slots()
 
         if category not in categories:
-            flash('Select a valid activity category.', 'error')
-            return render_template('coordinator/edit_activity.html', event=event,
-                                   **_activity_form_context(event=event))
+            return edit_error('Select a valid activity category.')
         sdgs = _selected_sdgs(request.form)
         if len(sdgs) != len(set(request.form.getlist('sdg_ids'))):
-            flash('Select available Sustainable Development Goals from the list.', 'error')
-            return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
+            return edit_error('Select available Sustainable Development Goals from the list.')
         if SdgGoal.query.count() and not sdgs:
-            flash('Select at least one Sustainable Development Goal.', 'error')
-            return render_template('coordinator/edit_activity.html', event=event,
-                                   **_activity_form_context(event=event))
+            return edit_error('Select at least one Sustainable Development Goal.')
         if not title or not description or not date_str:
-            flash('Title, description, and date are required.', 'error')
-            return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
+            return edit_error('Title, description, and date are required.')
         schedule, error = _parse_event_schedule(request.form)
         if error:
-            flash(error, 'error')
-            return render_template('coordinator/edit_activity.html', event=event,
-                                   **_activity_form_context(event=event))
+            return edit_error(error)
         date, end_date, cancellation_deadline = schedule
         if slots < 1 or slots > max_slots:
-            flash(f'Volunteer slots must be between 1 and {max_slots}.', 'error')
-            return render_template('coordinator/edit_activity.html', event=event,
-                                   **_activity_form_context(event=event))
+            return edit_error(f'Volunteer slots must be between 1 and {max_slots}.')
         if request.form.get('target_participants') and (target_participants is None or target_participants < 1):
-            flash('Total Participant Target must be a positive whole number when provided.', 'error')
-            return render_template('coordinator/edit_activity.html', event=event,
-                                   **_activity_form_context(event=event))
+            return edit_error('Total Participant Target must be a positive whole number when provided.')
 
         # Registration-sensitive: do not reduce capacity below existing
         # registrations (PSU + external). This preserves all participation.
         existing = Registration.query.filter_by(event_id=event.id).count()
         if slots < existing:
-            flash(f'Cannot reduce slots below existing registrations ({existing}).',
-                  'error')
-            return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
+            return edit_error(f'Cannot reduce slots below existing registrations ({existing}).')
 
         from app.services.aop_goals import validate_links, sync_links, linked_goal_ids
         selected_goals = request.form.getlist('aop_goal_ids') if 'aop_goals_present' in request.form else linked_goal_ids(event)
         try:
             validate_links(selected_goals, event.campus_id, date, end_date, existing=linked_goal_ids(event))
         except ValueError as exc:
-            flash(str(exc), 'error')
-            return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
+            return edit_error(str(exc))
         previous_schedule = dict(start=str(event.date), end=str(event.end_date))
         event.title = title
         event.description = description
@@ -415,9 +408,7 @@ def edit_activity(event_id):
         try:
             cover = _save_event_cover(request.files.get('cover_image'))
         except ValueError as exc:
-            flash(str(exc), 'error')
-            return render_template('coordinator/edit_activity.html', event=event,
-                                   **_activity_form_context(event=event))
+            return edit_error(str(exc))
         if cover:
             event.cover_image_path = cover['path']
             event.cover_image_name = cover['original_name']
@@ -428,8 +419,7 @@ def edit_activity(event_id):
             sync_links(event, selected_goals)
         except ValueError as exc:
             db.session.rollback()
-            flash(str(exc), 'error')
-            return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
+            return edit_error(str(exc))
         log_activity('activity_updated', event, dict(previous_schedule=previous_schedule,
             schedule=dict(start=str(event.date),end=str(event.end_date)), aop_goal_ids=selected_goals))
         db.session.commit()
@@ -438,10 +428,13 @@ def edit_activity(event_id):
             if os.path.isfile(old_path):
                 os.remove(old_path)
         flash('Activity updated successfully!', 'success')
+        if request.accept_mimetypes.best == 'application/json':
+            return jsonify(redirect_url=url_for('workspaces.activities', year=event.date.year, record=event.id))
         return redirect(url_for('workspace.activity',event_id=event.id))
 
-    return render_template('coordinator/edit_activity.html', event=event,
-                           **_activity_form_context(event=event))
+    if not request.args.get('resume'):
+        return redirect(url_for('workspaces.activities', year=event.date.year, record=event.id, edit=1))
+    return render_template('coordinator/edit_activity.html', event=event, **_activity_form_context(event=event))
 
 
 @coordinator_bp.route('/coordinator/events/<int:event_id>/delete', methods=['POST'])
@@ -467,7 +460,7 @@ def publish_announcement(event_id):
         abort(404)
     if event.campus_id != current_user.campus_id:
         abort(403)
-    from app.services.activity_documents import form_context,form_failure,consume_draft,document_url
+    from app.services.activity_documents import form_context,form_failure,consume_draft,form_success
     form_context(event,'announcement')
     announcement_type = request.form.get('announcement_type', '').strip()
     message = request.form.get('message', '').strip()
@@ -505,9 +498,8 @@ def publish_announcement(event_id):
         db.session.rollback()
         current_app.logger.error('Activity announcement transaction failed for event %s.',event.id)
         return form_failure(event,'announcement',{'message':'The announcement could not be published. No notifications were saved. Your entered message is shown below. Try again.'},500)
-    flash(f'Announcement published to {len(registrations)} volunteer(s).',
-          'success')
-    return redirect(document_url(event.id,view='announcements',page=1,anchor='announcement-'+str(announcement.id)))
+    return form_success(event, 'announcements', f'Announcement published to {len(registrations)} volunteer(s).',
+                        f'announcement-{announcement.id}')
 
 
 @coordinator_bp.route('/attendance', methods=['GET', 'POST'])
@@ -522,6 +514,16 @@ def attendance():
     is derived from recorded presence after the event; no post-event editing.
     """
     now = local_now()
+    selected_event_id = request.args.get('event_id', type=int)
+    if request.method == 'GET' and selected_event_id:
+        selected = Event.query.filter_by(id=selected_event_id,
+            campus_id=current_user.campus_id).first()
+        if selected is None:
+            abort(403)
+        from app.ui import vite_entry
+        if vite_entry('ui/activities/main.tsx'):
+            return redirect(url_for('workspaces.activities', tab='all', year=selected.date.year,
+                record=selected.id, detail='attendance', view='react'))
     volunteer_search = request.args.get('volunteer_search', '').strip()
     attendance_filter = request.args.get('attendance_status', '')
     if attendance_filter not in ('', 'present', 'absent', 'excused', 'unmarked'):
@@ -539,7 +541,6 @@ def attendance():
         {'event': event, 'state': _attendance_state(event, now)}
         for event in [*today_events, *future_events]
     ]
-    selected_event_id = request.args.get('event_id', type=int)
     selected_event = None
     registrations = []
     pagination = None
@@ -633,6 +634,10 @@ def attendance():
             abort(409, description='The activity ended before attendance was saved.')
         db.session.commit()
         flash('Attendance saved. Recorded presence confirms participation when the activity ends.', 'success')
+        from app.ui import vite_entry
+        if vite_entry('ui/activities/main.tsx'):
+            return redirect(url_for('workspaces.activities', tab='all', year=selected_event.date.year,
+                record=event_id, detail='attendance', view='react'))
         from app.ui import roster_link
         return redirect(roster_link('coordinator.attendance', event_id, activity_search=search))
     attendance_opens_at = selected_event.date if selected_event else None
@@ -670,7 +675,7 @@ def upload_milestone(event_id):
         abort(404)
     if event.campus_id != current_user.campus_id:
         abort(403)
-    from app.services.activity_documents import form_context,form_failure,consume_draft,document_url
+    from app.services.activity_documents import form_context,form_failure,consume_draft,form_success
     form_context(event,'upload')
     if 'file' not in request.files:
         return form_failure(event,'upload',{'file':'Select a supporting evidence file.'})
@@ -708,8 +713,7 @@ def upload_milestone(event_id):
         return form_failure(event,'upload',{'file':'The evidence could not be uploaded. Retry with the saved attachment shown below, or select the file again.'},500)
     from app.routes.workspace import remove_staged_files
     remove_staged_files(consumed)
-    flash('Milestone uploaded successfully!', 'success')
-    return redirect(document_url(event.id,view='documents',page=1,anchor='document-'+str(milestone.id)))
+    return form_success(event, 'documents', 'Evidence uploaded.', f'document-{milestone.id}')
 
 
 @coordinator_bp.route('/milestones/<int:milestone_id>/download')

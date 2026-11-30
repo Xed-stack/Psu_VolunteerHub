@@ -1,0 +1,39 @@
+/* Volunteer and public screens — compact design tokens. */
+body.compact-volunteer-page,
+body.public-page { background: #f9f9ff; }
+.vb-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; color: #424752; font: 600 12px/16px Inter, sans-serif; }
+.vb-demo { padding: 2px 8px; border-radius: 4px; background: #ffefd2; color: #3f2e00; }
+.journey-heading h1, .page-heading h1, .profile-heading h1 {
+  margin: 0 0 4px; color: #001a41; font: 700 32px/40px Inter, sans-serif; letter-spacing: -.5px;
+}
+.journey-heading p, .page-heading p, .profile-heading p, .scope-note {
+  color: #424752; font: 400 14px/20px Inter, sans-serif;
+}
+.journey-surface, .panel, .profile-identity, .profile-content section, .opportunities-page .journey-discovery {
+  background: #fff; border: 1px solid #dee2f0; border-radius: 12px; padding: 16px;
+  box-shadow: 0 8px 24px rgba(0, 26, 65, .06);
+}
+.workspace-tabs, .profile-section-nav, .public-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #dee2f0; }
+.workspace-tabs a, .profile-section-nav a, .public-tabs a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px;
+  border-bottom: 2px solid transparent; color: #424752; font: 600 13px/20px Inter, sans-serif; text-decoration: none;
+}
+.workspace-tabs a[aria-current="page"], .profile-section-nav a[aria-current="page"],
+.public-tabs a[aria-current="page"] { border-bottom-color: #00408b; color: #001a41; }
+.journey-page .btn, .opportunities-page .btn, .profile-workspace .btn,
+.journey-page .button, .opportunities-page .button, .profile-workspace .button,
+.filter-form button, .form-actions button {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px;
+  border-radius: 8px; font: 600 13px/20px Inter, sans-serif;
+}
+.filter-form input, .filter-form select, .select, .input {
+  min-height: 44px; border: 1px solid #c2c6d4; border-radius: 8px; padding: 0 10px;
+  background: #fff; color: #111c2c; font: 400 14px/20px Inter, sans-serif;
+}
+.activity-list li, .schedule-list li, .journey-recent-list li, .divide-y > li { padding: 12px 0; border-bottom: 1px solid #dee2f0; }
+.activity-list h3, .schedule-list h3 { color: #001a41; font: 600 16px/24px Inter, sans-serif; }
+.text-link { color: #00408b; font-weight: 600; }
+.badge { border-radius: 999px; padding: 2px 8px; font: 600 11px/16px Inter, sans-serif; }
+@media (max-width: 719px) {
+  .journey-heading h1, .page-heading h1, .profile-heading h1 { font-size: 24px; line-height: 32px; }
+}

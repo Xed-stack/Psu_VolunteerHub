@@ -4,6 +4,7 @@
 {% block title %}Your Dashboard · PSU Volunteer Hub{% endblock %}
 {% block content %}
 <div class="journey-page volunteer-workspace">
+  <p class="vb-eyebrow"><span>{{ current_user.campus.name if current_user.campus else 'University-Wide' }} · Volunteer</span></p>
   <header class="journey-heading">
     <div><h1>Your Dashboard</h1><p>{{ current_user.campus.name if current_user.campus else 'Choose a preferred campus in your profile' }} · Find your next activity and keep your commitments in view.</p></div>
     <div class="form-actions"><a class="btn btn--gold" data-tour-id="opportunities" href="{{ url_for('events.opportunities') }}">Find an Activity</a><a class="text-link" data-guide-replay href="{{ query_url(tour='1') }}">Show Dashboard Guide</a></div>

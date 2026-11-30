@@ -1,0 +1,353 @@
+"""Read-only proposal workspace DTOs; existing Flask routes own every mutation."""
+from flask import Blueprint, jsonify, request, url_for
+from flask_login import current_user
+
+from app.models import db
+from app.models.event import Campus
+from app.models.simple_hub import (ApprovalDocument, ApprovalRecord, CallMemorandum, DepartmentProposal,
+    HubActivityLink, ProposalCall, ProposalMasterlist)
+from app.services import hub_documents as docs
+from app.services import hub_tracking as tracking
+from app.services.activity_workflow import local_now
+
+api_v1_proposals_bp = Blueprint('api_v1_proposals', __name__, url_prefix='/api/v1')
+
+
+def _error(message, status):
+    response = jsonify(error=message,
+        sign_in_url=url_for('auth.login') if status == 401 else None)
+    response.status_code = status
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def _scope_query(endpoint, tab, year, campus_id, call_id=None):
+    values = {'tab': tab, 'year': year}
+    if campus_id:
+        values['campus_id'] = campus_id
+    if call_id:
+        values['call_id'] = call_id
+    return url_for(endpoint, **values)
+
+
+def _record_url(endpoint, key, identity, tab, year, campus_id, call_id=None):
+    values = {key: identity, 'tab': tab, 'year': year}
+    if campus_id:
+        values['campus_id'] = campus_id
+    if call_id:
+        values['call_id'] = call_id
+    return url_for(endpoint, **values)
+
+
+@api_v1_proposals_bp.get('/workspaces/proposals')
+def workspace_proposals():
+    if not current_user.is_authenticated:
+        return _error('Sign in to view this workspace.', 401)
+    if current_user.role not in ('coordinator', 'director', 'admin'):
+        return _error('This workspace is not available for this account.', 403)
+
+    now = local_now()
+    try:
+        year = int(request.args.get('year') or now.year)
+    except (TypeError, ValueError):
+        return _error('Choose a valid year.', 400)
+    if not 2000 <= year <= 9998:
+        return _error('Choose a valid year.', 400)
+    tab = request.args.get('tab', 'submissions' if current_user.role == 'coordinator' else 'call')
+    if tab not in ('call', 'submissions', 'masterlist'):
+        return _error('Choose a listed proposal workspace.', 400)
+
+    campus_id = current_user.campus_id if current_user.role == 'coordinator' else None
+    if current_user.role == 'coordinator' and not campus_id:
+        return _error('Your account is not assigned to a campus.', 403)
+    if current_user.role != 'coordinator' and request.args.get('campus_id'):
+        try:
+            campus_id = int(request.args['campus_id'])
+        except (TypeError, ValueError):
+            return _error('Choose a valid campus.', 400)
+        if not Campus.query.filter_by(id=campus_id).with_entities(Campus.id).scalar():
+            return _error('Choose a valid campus.', 400)
+
+    call_id = request.args.get('call_id', type=int)
+    record_id = request.args.get('record', type=int)
+    if request.args.get('call_id') and not call_id:
+        return _error('Choose a valid call.', 400)
+    if request.args.get('record') and not record_id:
+        return _error('Choose a valid record.', 400)
+
+    campuses = ([dict(id=row.id, name=row.name)
+                 for row in Campus.query.order_by(Campus.name).all()]
+                if current_user.role in ('director', 'admin') else [])
+    campus_names = {row.id: row.name for row in Campus.query.all()}
+    call_query = ProposalCall.query.filter(
+        db.or_(ProposalCall.year == year,
+               db.and_(ProposalCall.year.is_(None),
+                       ProposalCall.memorandum.has(CallMemorandum.year == year))))
+    if campus_id:
+        call_query = call_query.filter_by(campus_id=campus_id)
+    call_options = [dict(id=row.id,
+        label=f"{row.memorandum.title if row.memorandum else row.reference} · {campus_names.get(row.campus_id, 'Unassigned')}",
+        status='Open' if row.is_open else 'Closed')
+        for row in call_query.order_by(ProposalCall.id.desc()).all()]
+    rows, selected = [], None
+    call_form = None
+    masterlist_options = []
+    memo_year = db.func.coalesce(CallMemorandum.year,
+        db.extract('year', CallMemorandum.released_at), db.extract('year', CallMemorandum.created_at))
+    related_memo_year = db.select(memo_year).where(
+        CallMemorandum.id == ProposalCall.memorandum_id).scalar_subquery()
+    call_year = db.func.coalesce(ProposalCall.year, related_memo_year,
+        db.extract('year', ProposalCall.opens_at), db.extract('year', ProposalCall.created_at))
+
+    if tab == 'call':
+        memos = CallMemorandum.query.filter(memo_year == year).order_by(
+            CallMemorandum.id.desc()).all()
+        if current_user.role == 'director' and not memos:
+            call_form = url_for('hub.call_new')
+        for memo in memos:
+            targets = {int(value) for value in (memo.target_campuses or [])
+                       if str(value).isdigit()}
+            if campus_id and targets and campus_id not in targets:
+                continue
+            calls = ProposalCall.query.filter_by(memorandum_id=memo.id)
+            if campus_id:
+                calls = calls.filter_by(campus_id=campus_id)
+            calls = calls.order_by(ProposalCall.id.desc()).all()
+            rows.append(dict(id=memo.id, reference=memo.reference, version=memo.version,
+                title=memo.title, year=memo.year, target_campuses=sorted(targets),
+                call_count=len(calls), open_count=sum(bool(row.is_open) for row in calls),
+                deadline=(calls[0].deadline_at.isoformat() if calls and calls[0].deadline_at else None),
+                url=_record_url('hub.call_detail', 'call_id', memo.id, tab, year, campus_id)))
+        if record_id:
+            memo = CallMemorandum.query.filter(CallMemorandum.id == record_id, memo_year == year).first()
+            targets = {int(value) for value in (memo.target_campuses or [])
+                       if str(value).isdigit()} if memo else set()
+            if memo is None or (campus_id and targets and campus_id not in targets):
+                return _error('Call not found in this workspace.', 404)
+            target_ids = [int(value) for value in (memo.target_campuses or []) if str(value).isdigit()]
+            selected_calls = ProposalCall.query.filter_by(memorandum_id=memo.id)
+            if campus_id:
+                selected_calls = selected_calls.filter_by(campus_id=campus_id)
+            periods = selected_calls.order_by(ProposalCall.campus_id).all()
+            campus_call = periods[0] if campus_id and periods else None
+            call_rows = DepartmentProposal.query.filter_by(
+                call_id=campus_call.id, campus_id=campus_id).all() if campus_call else []
+            statuses = [row.status for row in call_rows]
+            submission_summary = dict(
+                total=len(statuses),
+                pending=sum(status in ('draft', 'submitted') for status in statuses),
+                accepted=sum(status == 'accepted' for status in statuses),
+                confirmed=sum(status == 'confirmed' for status in statuses),
+                returned=sum(status == 'returned' for status in statuses),
+                rejected=sum(status == 'rejected' for status in statuses))
+            call_actions = {}
+            if current_user.role == 'director':
+                call_actions['edit'] = url_for('hub.call_edit', call_id=memo.id)
+                if memo.status == 'draft':
+                    call_actions['release'] = url_for('hub.call_release', call_id=memo.id)
+            elif current_user.role == 'coordinator' and memo.status == 'released':
+                call_actions['open'] = url_for('hub.call_open', call_id=memo.id)
+                if campus_call:
+                    call_actions['commitment'] = url_for('hub.call_commitment', call_id=memo.id)
+                    call_actions['submissions'] = url_for('workspaces.annual', tab='submissions',
+                        year=year, call_id=campus_call.id)
+                    if campus_call.is_open:
+                        call_actions['close'] = url_for('hub.call_close', call_id=memo.id)
+                        call_actions['public'] = url_for('public.submit', token=campus_call.public_token)
+            document = None
+            if memo.document:
+                token = docs.make_token('memorandum', memo)
+                document = dict(
+                    view_url=docs.viewer_url(token, url_for('workspaces.annual',
+                        tab='call', year=year, record=memo.id, view='react')),
+                    download_url=url_for('hub.document_download', token=token))
+            selected = dict(kind='call', id=memo.id, reference=memo.reference,
+                version=memo.version, title=memo.title, year=memo.year,
+                status_label=memo.status.replace('_', ' ').title(),
+                target_campuses=[campus_names.get(identity, 'Campus unavailable') for identity in target_ids],
+                target_campus_ids=target_ids, call_actions=call_actions,
+                received_memorandum=bool(campus_call and campus_call.received_memorandum),
+                priority_summary=memo.priority_summary,
+                planning_reference_title=memo.planning_reference_title,
+                planning_reference_identifier=memo.planning_reference_identifier,
+                university_target=memo.university_target,
+                submission_summary=submission_summary,
+                planning_verified=bool(memo.planning_verified),
+                released_at=memo.released_at.isoformat() if memo.released_at else None,
+                periods=[dict(campus=campus_names.get(row.campus_id, 'Campus unavailable'),
+                    is_open=bool(row.is_open), opens_at=row.opens_at.isoformat() if row.opens_at else None,
+                    deadline_at=row.deadline_at.isoformat() if row.deadline_at else None,
+                    commitment=row.campus_commitment, commitment_submitted_at=(
+                        row.commitment_submitted_at.isoformat() if row.commitment_submitted_at else None))
+                    for row in periods],
+                document=document,
+                url=_record_url('hub.call_detail', 'call_id', memo.id, tab, year, campus_id))
+
+    elif tab == 'submissions':
+        proposals = DepartmentProposal.query.join(ProposalCall).filter(call_year == year)
+        if campus_id:
+            proposals = proposals.filter(DepartmentProposal.campus_id == campus_id)
+        if current_user.role in ('director', 'admin'):
+            proposals = proposals.filter(DepartmentProposal.status.in_(('endorsed', 'confirmed')))
+        if call_id:
+            proposals = proposals.filter(DepartmentProposal.call_id == call_id)
+        proposals = proposals.order_by(DepartmentProposal.id.desc()).all()
+        rows = [dict(id=row.id, reference=row.reference, version=row.version,
+            title=row.title or row.department_name, department=row.department_name,
+            campus=campus_names.get(row.campus_id, 'Unassigned'),
+            status=row.status.replace('_', ' ').title(), submitted_at=row.submitted_at.isoformat(),
+            call_id=row.call_id, url=_record_url('hub.proposal_review', 'proposal_id',
+                row.id, tab, year, campus_id, call_id),
+            workspace_url=url_for('workspaces.annual', record=row.id, tab=tab,
+                year=year, campus_id=campus_id, call_id=call_id, view='react')) for row in proposals]
+        if record_id:
+            proposal = next((row for row in proposals if row.id == record_id), None)
+            if proposal is None:
+                return _error('Proposal not found in this workspace.', 404)
+            workflow_url = _record_url('hub.proposal_review', 'proposal_id', proposal.id,
+                tab, year, campus_id, call_id)
+            document = None
+            if proposal.document:
+                token = docs.make_token('proposal', proposal)
+                document = dict(
+                    view_url=docs.viewer_url(token, workflow_url),
+                    download_url=url_for('hub.document_download', token=token))
+            state = tracking.tracking_state(proposal, now)
+            newer = tracking.newer_proposal_revision(proposal) if current_user.role == 'coordinator' else None
+            editable_findings = (current_user.role == 'coordinator' and newer is None
+                                 and proposal.status in ('submitted', 'returned', 'accepted'))
+            editable_decision = editable_findings and proposal.status != 'accepted'
+            review = {}
+            if editable_findings:
+                review['findings'] = url_for('hub.proposal_findings', proposal_id=proposal.id)
+            if editable_decision:
+                for action in ('accept', 'return', 'reject'):
+                    review[action] = url_for(f'hub.proposal_{action}', proposal_id=proposal.id)
+            findings = proposal.review_findings or {}
+            prepare_activity = None
+            activity_url = None
+            if (current_user.role == 'coordinator' and proposal.status == 'confirmed'
+                    and proposal.campus_id == campus_id):
+                prepare_activity = url_for('hub.activity_start')
+                link = HubActivityLink.query.filter_by(proposal_id=proposal.id).order_by(
+                    HubActivityLink.id.desc()).first()
+                if link is not None:
+                    activity_url = url_for('workspaces.activities', year=year, record=link.event_id,
+                                           view='react')
+            selected = dict(kind='proposal', id=proposal.id, reference=proposal.reference,
+                version=proposal.version, title=proposal.title or proposal.department_name,
+                department=proposal.department_name, college=proposal.college,
+                campus=campus_names.get(proposal.campus_id, 'Unassigned'),
+                submitted_at=proposal.submitted_at.isoformat(), status=proposal.status,
+                status_label=proposal.status.replace('_', ' ').title(),
+                unit_verified=bool(proposal.unit_verified), document=document,
+                return_deadline=(proposal.return_deadline.isoformat() if proposal.return_deadline else None),
+                requires_new_pdf=bool(proposal.requires_new_pdf),
+                review=review,
+                newer_revision_url=(url_for('workspaces.annual', record=newer.id, tab=tab, year=year,
+                    call_id=call_id, view='react') if newer else None),
+                findings={field: findings.get(field) for field in
+                          ('campus_owned', 'complete', 'aligned', 'notes')} if findings else None,
+                decision_note=proposal.decision_note, rejection_reason=proposal.rejection_reason,
+                workflow=dict(stage=state['stage'], responsible=state['responsible'],
+                    waiting_since=state['waiting_since'].isoformat() if state['waiting_since'] else None,
+                    next_action=state['next_action'], overdue=state['overdue'],
+                    history=[dict(action=item['action'], actor_label=item['actor_label'],
+                        created_at=item['created_at'].isoformat() if item['created_at'] else None,
+                        version=item['version'], stage=item['stage'], reason=item['reason'])
+                        for item in state['history']]),
+                prepare_activity=prepare_activity, activity_url=activity_url,
+                url=workflow_url)
+
+    else:
+        masterlists = ProposalMasterlist.query.join(ProposalCall).filter(call_year == year)
+        if current_user.role == 'coordinator':
+            from app.routes.simple_hub import _current_revisions
+            accepted = DepartmentProposal.query.join(ProposalCall).filter(
+                DepartmentProposal.campus_id == campus_id, DepartmentProposal.status == 'accepted',
+                call_year == year)
+            if call_id:
+                accepted = accepted.filter(DepartmentProposal.call_id == call_id)
+            masterlist_options = [dict(id=row.id, call_id=row.call_id, reference=row.reference,
+                title=row.title or row.department_name)
+                for row in _current_revisions(accepted.order_by(DepartmentProposal.id.desc()).all())]
+        if campus_id:
+            masterlists = masterlists.filter(ProposalMasterlist.campus_id == campus_id)
+        if current_user.role in ('director', 'admin'):
+            masterlists = masterlists.filter(ProposalMasterlist.status.in_(('endorsed', 'confirmed')))
+        if call_id:
+            masterlists = masterlists.filter(ProposalMasterlist.call_id == call_id)
+        masterlists = masterlists.order_by(ProposalMasterlist.id.desc()).all()
+        rows = [dict(id=row.id, reference=row.reference, version=row.version,
+            campus=campus_names.get(row.campus_id, 'Unassigned'),
+            status=row.status.replace('_', ' ').title(), item_count=len(row.items),
+            call_id=row.call_id, url=_record_url('hub.masterlist_detail', 'masterlist_id',
+                row.id, tab, year, campus_id, call_id)) for row in masterlists]
+        if record_id:
+            masterlist = next((row for row in masterlists if row.id == record_id), None)
+            if masterlist is None:
+                return _error('Masterlist not found in this workspace.', 404)
+            reviewing = current_user.role == 'director' and masterlist.status == 'endorsed'
+            coverage = tracking.coverage(masterlist, strict=True)
+            missing_ids = {item.proposal_id for item in coverage['missing']}
+            back = url_for('workspaces.annual', tab=tab, year=year, record=masterlist.id, call_id=call_id)
+            approvals = {item.proposal_id: item for item in
+                ApprovalRecord.query.filter_by(masterlist_id=masterlist.id)}
+            proposal_items = []
+            for item in masterlist.items:
+                proposal = item.proposal
+                approval = approvals.get(item.proposal_id)
+                document_url = (docs.viewer_url(docs.make_token('coverage', approval), back)
+                    if approval and (approval.document or approval.batch_document_id) else None)
+                proposal_items.append(dict(proposal_id=item.proposal_id,
+                    reference=proposal.reference if proposal else 'Unavailable',
+                    version=item.proposal_version,
+                    title=(proposal.title or proposal.department_name) if proposal else 'Proposal unavailable',
+                    department=proposal.department_name if proposal else '',
+                    status=proposal.status.replace('_', ' ').title() if proposal else 'Unavailable',
+                    approval_authority=approval.approving_authority if approval else None,
+                    approval_identifier=approval.approval_identifier if approval else None,
+                    decision_date=approval.decision_date.isoformat() if approval and approval.decision_date else None,
+                    covered_revision=approval.covered_revision if approval else None,
+                    batch_document_id=approval.batch_document_id if approval else None,
+                    evidence_url=document_url, covered=item.proposal_id not in missing_ids))
+            selected = dict(kind='masterlist', id=masterlist.id,
+                reference=masterlist.reference, version=masterlist.version,
+                campus=campus_names.get(masterlist.campus_id, 'Unassigned'),
+                status=masterlist.status.replace('_', ' ').title(),
+                return_note=masterlist.return_note, confirmation_reference=masterlist.confirmation_reference,
+                items=proposal_items,
+                coverage=dict(covered=coverage['covered'], total=coverage['total']),
+                shared_documents=[dict(id=row.id, reference=row.reference) for row in
+                    ApprovalDocument.query.order_by(ApprovalDocument.id.desc())] if reviewing else [],
+                masterlist_actions=dict(
+                    endorse=(url_for('hub.masterlist_endorse', masterlist_id=masterlist.id)
+                        if current_user.role == 'coordinator' and masterlist.status == 'draft' else None),
+                    revise=(url_for('hub.masterlist_revise', masterlist_id=masterlist.id)
+                        if current_user.role == 'coordinator' and masterlist.status == 'returned' else None),
+                    return_masterlist=(url_for('hub.masterlist_return', masterlist_id=masterlist.id)
+                        if reviewing else None),
+                    confirm=(url_for('hub.confirm_approval', masterlist_id=masterlist.id)
+                        if reviewing and coverage['complete'] else None),
+                    shared_document=(url_for('hub.approval_document', masterlist_id=masterlist.id)
+                        if reviewing else None),
+                    record_approval=(url_for('hub.approval_record', masterlist_id=masterlist.id)
+                        if reviewing else None)),
+                url=_record_url('hub.masterlist_detail', 'masterlist_id', masterlist.id,
+                    tab, year, campus_id, call_id))
+
+    response = jsonify(role=current_user.role,
+        scope=dict(campus_id=campus_id,
+            campus_name=(Campus.query.filter_by(id=campus_id).with_entities(Campus.name).scalar()
+                         if campus_id else None)),
+        year=year, tab=tab, call_id=call_id, record=record_id,
+        rows=rows, selected=selected, campuses=campuses, call_options=call_options,
+        masterlist_options=masterlist_options,
+        actions=dict(new_call=call_form,
+            create_masterlist=url_for('hub.masterlists') if current_user.role == 'coordinator' else None,
+            submissions=_scope_query('workspaces.annual', 'submissions', year, campus_id),
+            masterlists=_scope_query('workspaces.annual', 'masterlist', year, campus_id),
+            calls=_scope_query('workspaces.annual', 'call', year, campus_id)))
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Vary'] = 'Cookie'
+    return response

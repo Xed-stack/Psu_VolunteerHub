@@ -1,0 +1,12 @@
+<div class="auth-proto-bar">
+  <div class="auth-proto-group">
+    <span class="auth-proto-label">Flow</span>
+    <nav class="auth-proto-flows" aria-label="Account flows">
+      <a class="auth-flow-btn{{ ' is-active' if request.endpoint == 'auth.login' }}" href="{{ url_for('auth.login') }}">Sign In</a>
+      <a class="auth-flow-btn{{ ' is-active' if request.endpoint in ['auth.interests', 'auth.register'] }}" href="{{ url_for('auth.interests') }}">Volunteer Sign-Up</a>
+      <a class="auth-flow-btn{{ ' is-active' if request.endpoint == 'auth.forgot_password' }}" href="{{ url_for('auth.forgot_password') }}">Forgot Password</a>
+      <a class="auth-flow-btn{{ ' is-active' if request.endpoint == 'auth.reset_password' }}" href="{{ url_for('auth.reset_password') }}">Reset Password</a>
+      <a class="auth-flow-btn{{ ' is-active' if request.endpoint in ['auth.accept_terms', 'auth.accept_privacy', 'auth.complete_sex'] }}" href="{{ url_for('auth.accept_terms') }}">Required Acceptance</a>
+    </nav>
+  </div>
+</div>

@@ -272,7 +272,8 @@ def opportunity_detail(event_id):
 
     Public read access; authenticated registration remains a separate route.
     """
-    event = capacity_query(Event.query).options(joinedload(Event.campus)).filter_by(id=event_id).first()
+    event = capacity_query(Event.query).options(joinedload(Event.campus)).filter(
+        Event.id == event_id, Event.lifecycle_status.in_(('approved', 'cancelled'))).first()
     if event is None:
         abort(404)
     registration = None

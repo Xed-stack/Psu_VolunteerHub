@@ -1,0 +1,15 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Reports · PSU Volunteer Hub{% endblock %}
+{% block header_title %}Reports{% endblock %}
+{% block styles %}
+  {% for stylesheet in vite_entry.get('css', []) %}<link rel="stylesheet" href="{{ url_for('static', filename='build/' ~ stylesheet) }}">{% endfor %}
+{% endblock %}
+{% block content %}
+<div id="reports-root" data-api-url="{{ url_for('api_v1_reports.workspace_reports') }}"
+     data-session-url="{{ url_for('auth.session_activity') }}"
+     data-role="{{ current_user.role }}" data-year="{{ year }}" data-quarter="{{ quarter }}">
+  <p class="reports-loading" role="status">Loading Reports…</p>
+</div>
+<noscript><p>Enable JavaScript to use Reports.</p></noscript>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ url_for('static', filename='build/' ~ vite_entry['file']) }}"></script>{% endblock %}

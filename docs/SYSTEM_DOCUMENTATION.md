@@ -214,6 +214,28 @@ flowchart LR
 5. The template renders HTML; optional JavaScript enhances charts and dependent controls.
 6. Mutations commit through SQLAlchemy and create audit/notification records where applicable.
 
+### UI presentation layer (30 November 2026)
+
+The delivery UI is the legacy Flask route rendered with compact, prototype-derived
+styling. The static prototype SPA is **not** in the request path, and
+`COMPACT_UI_ENABLED` defaults to `false`; the legacy routes remain authoritative
+for forms, redirects, CSRF, role scope and database writes.
+
+- Fully cloned on legacy routes: Home, Proposals, Activities, Reports, Analytics,
+  Calendar, Needs Attention and Partners.
+- Compact styling applied: public landing, Opportunities, Volunteer Dashboard,
+  Registration History, Volunteer Profile and auth companion pages.
+- Scoped stylesheets live in `static/styles/compact-*.css`; React workspace
+  styling is compiled into `static/build/` with `npm run build:react`.
+- AOP Goals was removed from navigation; the underlying routes and records remain.
+- Director/Admin tracking links for a call are routed to
+  `/workspaces/annual?tab=submissions&call_id=...` because `/hub/proposals?call_id=...`
+  is Coordinator-only.
+
+Verification: 43/43 wire checks passed, and a link crawl reached 121 pages per
+staff role and 81 public pages with zero broken links. See `HANDOFF.md` for the
+full record and backup locations.
+
 ### Request lifecycle
 
 1. Flask creates or reuses the application context.

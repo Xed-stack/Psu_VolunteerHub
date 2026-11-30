@@ -1,0 +1,1011 @@
+"""Staff routes for proposal intake, masterlists and approval confirmation."""
+from datetime import date, datetime
+from functools import wraps
+from pathlib import Path
+
+from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
+                   request, url_for)
+from flask_login import current_user, login_required
+from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import BadRequest, Conflict
+
+from app.models import db
+from app.models.event import Attendance, Campus, Event, Registration
+from app.models.notification import notify_campus_coordinators
+from app.models.simple_hub import (ActivityEvidenceDecision, ApprovalDocument, CallMemorandum,
+                                   ProposalCall, DepartmentProposal, ProposalMasterlist,
+                                   ProposalMasterlistItem, ProposalUnitReview, ApprovalRecord,
+                                   HubActivityLink)
+from app.services import hub_activity
+from app.services import hub_documents as docs
+from app.services import hub_tracking as tracking
+from app.services.activity_workflow import local_now
+from app.services.activity_workflow import save_document
+from app.utils.decorators import role_required, roles_required
+
+hub_bp = Blueprint('hub', __name__, url_prefix='/hub')
+
+
+def _campus_scope():
+    if current_user.role == 'coordinator':
+        if not current_user.campus_id:
+            abort(403)
+        return current_user.campus_id
+    if current_user.role in ('director', 'admin'):
+        return None
+    abort(403)
+
+
+def _owned(model, record_id, campus_field='campus_id'):
+    row = db.session.get(model, record_id)
+    if row is None:
+        abort(404)
+    campus_id = _campus_scope()
+    if campus_id is not None:
+        if isinstance(row, CallMemorandum):
+            if row.target_campuses and campus_id not in row.target_campuses:
+                abort(403)
+        elif getattr(row, campus_field, None) != campus_id:
+            abort(403)
+    return row
+
+
+def _reference(model, prefix):
+    return tracking.next_reference(model, prefix)
+
+
+def _parse_datetime(value, field):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        abort(400, description=f'Enter a valid {field}.')
+
+
+def _parse_date(value, field):
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        abort(400, description=f'Enter a valid {field} in YYYY-MM-DD format.')
+
+
+def _positive_int(value, field):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        abort(400, description=f'Enter a positive whole number for {field}.')
+    if number < 1:
+        abort(400, description=f'Enter a positive whole number for {field}.')
+    return number
+
+
+def _planning_state(memo):
+    """Display-only comparison. Neither the target nor a commitment is changed here."""
+    calls = ProposalCall.query.filter_by(memorandum_id=memo.id).all()
+    recorded = [row.campus_commitment for row in calls
+                if row.campus_commitment is not None and row.campus_commitment > 0]
+    total = sum(recorded)
+    target = memo.university_target if memo.university_target and memo.university_target > 0 else None
+    unrecorded = []
+    for row in calls:
+        if row.campus_commitment is not None and row.campus_commitment > 0:
+            continue
+        campus = db.session.get(Campus, row.campus_id)
+        unrecorded.append(campus.name if campus else f'Campus {row.campus_id}')
+    return dict(year=memo.year, target=target, total=total, unrecorded=unrecorded,
+                remaining=(target - total) if target is not None else None,
+                overachievement=(total - target) if target is not None and total > target else 0,
+                reference_configured=bool(memo.planning_reference_id
+                                          and memo.planning_reference_document))
+
+
+def _approval_coverage(masterlist):
+    """Every included revision needs authority, identifier, date, document and revision."""
+    items = masterlist.items or []
+    records = {row.proposal_id: row for row in ApprovalRecord.query.filter_by(
+        masterlist_id=masterlist.id).all()}
+    missing = []
+    for item in items:
+        record = records.get(item.proposal_id)
+        reasons = []
+        if record is None:
+            missing.append((item, ['Approval evidence']))
+            continue
+        if not record.approving_authority:
+            reasons.append('Approving authority')
+        if not record.approval_identifier:
+            reasons.append('Approval identifier')
+        if not record.decision_date:
+            reasons.append('Decision date')
+        if not (record.document or record.batch_document_id):
+            reasons.append('Supporting document')
+        if record.covered_revision != item.proposal_version:
+            reasons.append('Covered revision')
+        if reasons:
+            missing.append((item, reasons))
+    return dict(total=len(items), covered=len(items) - len(missing),
+                complete=bool(items) and not missing, missing=missing)
+
+
+def _current_revisions(proposals):
+    """A superseded revision cannot be selected for a masterlist."""
+    latest = {}
+    for proposal in proposals:
+        current = latest.get(proposal.receipt_token)
+        if current is None or proposal.version > current.version:
+            latest[proposal.receipt_token] = proposal
+    return [row for row in proposals if latest[row.receipt_token] is row]
+
+
+def _tri_state(value):
+    return True if value == 'yes' else (False if value == 'no' else None)
+
+
+def _record_findings(proposal, form):
+    """Persist the Coordinator's campus-ownership, completeness and alignment decision."""
+    fields = ('campus_owned', 'complete', 'aligned')
+    if not any(form.get('finding_' + key) for key in fields):
+        return
+    values = {key: _tri_state(form.get('finding_' + key)) for key in fields}
+    if any(value is None for value in values.values()):
+        abort(400, description='Record campus ownership, completeness and alignment findings.')
+    if not proposal.unit_id:
+        proposal.uncatalogued = True
+    verified_unit_id = proposal.unit_id if values['campus_owned'] and values['complete'] else None
+    proposal.review_findings = dict(values, notes=(form.get('finding_notes') or '').strip()[:2000])
+    proposal.unit_verified = bool(verified_unit_id)
+    review = ProposalUnitReview.query.filter_by(proposal_id=proposal.id).first()
+    if review is None:
+        review = ProposalUnitReview(proposal_id=proposal.id, reviewer_id=current_user.id)
+        db.session.add(review)
+    review.campus_owned = values['campus_owned']
+    review.complete = values['complete']
+    review.aligned = values['aligned']
+    review.notes = proposal.review_findings['notes'] or None
+    review.verified_unit_id = verified_unit_id
+    review.uncatalogued_unverified = bool(proposal.uncatalogued or not verified_unit_id)
+
+
+def _create_masterlist_revision(previous):
+    """Create the replacement batch before it can be endorsed again."""
+    existing = ProposalMasterlist.query.filter_by(reference=previous.reference,
+                                                  version=previous.version + 1).first()
+    if existing:
+        return existing
+    revised = ProposalMasterlist(reference=previous.reference, version=previous.version + 1,
+                                 call_id=previous.call_id, campus_id=previous.campus_id,
+                                 replaces_id=previous.id)
+    db.session.add(revised)
+    db.session.flush()
+    for item in previous.items:
+        db.session.add(ProposalMasterlistItem(masterlist_id=revised.id,
+                                              proposal_id=item.proposal_id,
+                                              proposal_version=item.proposal_version))
+    tracking.record_action(revised.reference, revised.version, 'draft',
+                           'Created revised masterlist', reason=previous.return_note,
+                           actor_id=current_user.id)
+    return revised
+
+
+def _incomplete_activities(campus_id):
+    """Derived queue: ended, published activities with missing attendance or evidence."""
+    from app.services import hub_reports
+    now = local_now()
+    rows = Event.query.filter(Event.campus_id == campus_id,
+                              Event.lifecycle_status == 'approved',
+                              Event.end_date.isnot(None), Event.end_date <= now).all()
+    result = []
+    for event in rows:
+        reasons = []
+        missing_attendance = db.session.query(Registration).filter(
+            Registration.event_id == event.id, Registration.status != 'cancelled',
+            ~db.session.query(Attendance).filter(
+                Attendance.registration_id == Registration.id).exists()).count()
+        if missing_attendance:
+            reasons.append('Attendance not recorded')
+        required = ActivityEvidenceDecision.query.filter_by(activity_id=event.id,
+                                                            status='required').all()
+        missing_forms = [hub_reports.FORM_LABELS.get(row.kind, row.kind)
+                         for row in required if not row.document]
+        if missing_forms:
+            reasons.append('Required evidence: ' + ', '.join(missing_forms))
+        elif not required and not hub_reports.evidence_count(event.id):
+            reasons.append('Required evidence not recorded')
+        if reasons:
+            result.append(dict(event=event, reasons=reasons))
+    return result
+
+
+@hub_bp.route('/calls')
+@login_required
+@roles_required('director', 'admin', 'coordinator')
+def calls():
+    _campus_scope()
+    return redirect(url_for('workspaces.annual', tab='call', year=request.args.get('year')))
+
+
+def _call_form_values(memo, form, errors, require_document):
+    """Apply annual planning fields without inventing a reference document or id."""
+    title = (form.get('title') or '').strip()[:200]
+    try:
+        year = int(form.get('year') or datetime.utcnow().year)
+    except (TypeError, ValueError):
+        year = None
+    if not title:
+        errors['title'] = 'Enter a call title.'
+    if not year or not 2000 <= year <= 2100:
+        errors['year'] = 'Enter a valid call year.'
+    campus_ids = form.getlist('campuses', type=int)
+    valid = {row.id for row in Campus.query.all()}
+    if not campus_ids or not set(campus_ids) <= valid:
+        errors['campuses'] = 'Select at least one listed campus.'
+    document = memo.document if memo else None
+    file = request.files.get('document')
+    if file and file.filename:
+        try:
+            document, _ = save_document(file)
+        except ValueError as exc:
+            errors['document'] = str(exc)
+    elif require_document and not document:
+        errors['document'] = 'Choose the approved call memorandum.'
+    planning_document = memo.planning_reference_document if memo else None
+    agenda_file = request.files.get('planning_reference_document')
+    if agenda_file and agenda_file.filename:
+        try:
+            planning_document, _ = save_document(agenda_file)
+        except ValueError as exc:
+            errors['planning_reference_document'] = str(exc)
+    target_raw = (form.get('university_target') or '').strip()
+    target = None
+    if target_raw:
+        try:
+            target = _positive_int(target_raw, 'university target')
+        except Exception:
+            errors['university_target'] = 'Enter a positive whole number for university target.'
+    identifier = (form.get('planning_reference_id') or '').strip()[:120] or None
+    return dict(title=title, year=year, target_campuses=campus_ids, document=document,
+                planning_reference=(form.get('planning_reference_title') or 'Extension Agenda').strip()[:200],
+                planning_reference_id=identifier, planning_reference_document=planning_document,
+                priority_summary=(form.get('priority_summary') or '').strip()[:2000] or None,
+                university_target=target,
+                planning_verified=bool(identifier and planning_document))
+
+
+@hub_bp.route('/calls/new', methods=['GET', 'POST'])
+@login_required
+@role_required('director')
+def call_new():
+    existing = CallMemorandum.query.filter_by(year=datetime.utcnow().year).first()
+    if existing and request.method == 'GET':
+        return redirect(url_for('hub.call_edit', call_id=existing.id))
+    errors = {}
+    if request.method == 'POST':
+        year = request.form.get('year', datetime.utcnow().year, type=int)
+        if CallMemorandum.query.filter_by(year=year).first():
+            abort(409, description='The annual call already exists. Edit it instead of creating another.')
+        values = _call_form_values(None, request.form, errors, require_document=True)
+        if not errors:
+            memo = CallMemorandum(reference=_reference(CallMemorandum, 'MEM'), **values)
+            db.session.add(memo)
+            db.session.flush()
+            tracking.record_action(memo.reference, memo.version, 'draft', 'Uploaded call memorandum')
+            db.session.commit()
+            flash('Call memorandum saved. Release it when the call is ready.', 'success')
+            return _call_saved(memo)
+        if request.accept_mimetypes.best == 'application/json':
+            return jsonify(errors=errors), 400
+    return render_template('hub/call_form.html', errors=errors, memo=None,
+                           campuses=Campus.query.order_by(Campus.name).all(),
+                           values=request.form.to_dict(flat=False))
+
+
+@hub_bp.route('/calls/<int:call_id>/edit', methods=['GET', 'POST'])
+@login_required
+@role_required('director')
+def call_edit(call_id):
+    memo = _owned(CallMemorandum, call_id)
+    errors = {}
+    if request.method == 'POST':
+        values = _call_form_values(memo, request.form, errors, require_document=False)
+        if not errors:
+            for key, value in values.items():
+                setattr(memo, key, value)
+            memo.year = values['year']
+            tracking.record_action(memo.reference, memo.version, 'draft',
+                                   'Edited annual call details', actor_id=current_user.id)
+            db.session.commit()
+            flash('Annual call updated in place.', 'success')
+            return _call_saved(memo)
+        if request.accept_mimetypes.best == 'application/json':
+            return jsonify(errors=errors), 400
+    stored = dict(title=[memo.title], year=[str(memo.year or '')],
+                  planning_reference_title=[memo.planning_reference or 'Extension Agenda'],
+                  planning_reference_id=[memo.planning_reference_id or ''],
+                  priority_summary=[memo.priority_summary or ''],
+                  university_target=[str(memo.university_target or '')])
+    return render_template('hub/call_form.html', errors=errors, memo=memo,
+                           campuses=Campus.query.order_by(Campus.name).all(),
+                           values=request.form.to_dict(flat=False)
+                           if request.method == 'POST' else stored)
+
+
+def _call_saved(memo):
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=url_for('workspaces.annual', tab='call', year=memo.year, record=memo.id))
+    return redirect(url_for('hub.call_detail', call_id=memo.id))
+
+
+@hub_bp.route('/calls/<int:call_id>/target', methods=['POST'])
+@login_required
+@role_required('director')
+def call_target(call_id):
+    memo = _owned(CallMemorandum, call_id)
+    memo.university_target = _positive_int(request.form.get('university_target'),
+                                           'university target')
+    tracking.record_action(memo.reference, memo.version, 'draft',
+                           'Recorded university activity target', actor_id=current_user.id)
+    db.session.commit()
+    flash('University activity target saved.', 'success')
+    return _call_saved(memo)
+
+
+@hub_bp.route('/calls/<int:call_id>/commitment', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def call_commitment(call_id):
+    memo = _owned(CallMemorandum, call_id)
+    if memo.status != 'released':
+        abort(409, description='The Director has not released this call yet.')
+    call = ProposalCall.query.filter_by(memorandum_id=memo.id,
+                                        campus_id=_campus_scope()).first_or_404()
+    call.campus_commitment = _positive_int(request.form.get('campus_commitment'),
+                                           'campus commitment')
+    call.received_memorandum = bool(request.form.get('received_memorandum'))
+    file = request.files.get('campus_memorandum')
+    if file and file.filename:
+        try:
+            call.campus_memorandum, _ = save_document(file)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+    call.commitment_submitted_at = datetime.utcnow()
+    tracking.record_action(call.reference, call.version, 'scheduled',
+                           'Recorded campus commitment', actor_id=current_user.id)
+    db.session.commit()
+    flash('Campus commitment saved.', 'success')
+    return _call_saved(memo)
+
+
+@hub_bp.route('/calls/<int:call_id>')
+@login_required
+@roles_required('director', 'admin', 'coordinator')
+def call_detail(call_id):
+    memo = _owned(CallMemorandum, call_id)
+    return redirect(url_for('workspaces.annual', tab='call', year=memo.year,
+                            record=memo.id, view='react'))
+
+
+@hub_bp.route('/calls/<int:call_id>/release', methods=['POST'])
+@login_required
+@role_required('director')
+def call_release(call_id):
+    memo = db.session.get(CallMemorandum, call_id) or abort(404)
+    if memo.status != 'draft':
+        abort(409, description='This memorandum is already released.')
+    memo.status = 'released'
+    memo.released_at = datetime.utcnow()
+    memo.released_by_id = current_user.id
+    tracking.record_action(memo.reference, memo.version, 'released', 'Released call memorandum')
+    for campus_id in memo.target_campuses or []:
+        notify_campus_coordinators(campus_id, 'Call memorandum released',
+                                   memo.title, 'call', commit=False)
+    db.session.commit()
+    flash('Call memorandum released to the selected campuses.', 'success')
+    return _call_saved(memo)
+
+
+@hub_bp.route('/calls/<int:call_id>/open', methods=['GET', 'POST'])
+@login_required
+@role_required('coordinator')
+def call_open(call_id):
+    memo = _owned(CallMemorandum, call_id)
+    if memo.status != 'released':
+        abort(409, description='The Director has not released this call yet.')
+    campus_id = _campus_scope()
+    if campus_id not in (memo.target_campuses or []) and memo.target_campuses:
+        abort(403)
+    call = ProposalCall.query.filter_by(memorandum_id=memo.id, campus_id=campus_id).first()
+    errors = {}
+    if request.method == 'POST':
+        opens_at = _parse_datetime(request.form.get('opens_at'), 'opening time')
+        deadline = _parse_datetime(request.form.get('deadline_at'), 'deadline')
+        if not opens_at or not deadline or deadline <= opens_at:
+            errors['deadline_at'] = 'Set an opening time and a later deadline.'
+        if not errors:
+            if call is None:
+                import secrets
+                call = ProposalCall(reference=_reference(ProposalCall, 'CALL'),
+                                    memorandum_id=memo.id, campus_id=campus_id,
+                                    public_token=secrets.token_urlsafe(24),
+                                    created_by_id=current_user.id)
+                db.session.add(call)
+                tracking.record_action(call.reference, call.version, 'scheduled',
+                                       'Opened campus submission period')
+            call.opens_at = opens_at
+            call.deadline_at = deadline
+            call.is_open = True
+            tracking.record_action(call.reference, call.version, 'open',
+                                   'Submission period opened', actor_id=current_user.id)
+            db.session.commit()
+            flash('Campus submission period is open. Share the public link.', 'success')
+            return _call_saved(memo)
+        if request.accept_mimetypes.best == 'application/json':
+            return jsonify(errors=errors), 400
+    return render_template('hub/call_open.html', memo=memo, call=call, errors=errors,
+                           planning=_planning_state(memo),
+                           values=request.form.to_dict(), public_url=url_for(
+                               'public.submit', token=call.public_token, _external=True)
+                           if call else None)
+
+
+@hub_bp.route('/calls/<int:call_id>/close', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def call_close(call_id):
+    memo = _owned(CallMemorandum, call_id)
+    call = ProposalCall.query.filter_by(memorandum_id=memo.id,
+                                        campus_id=_campus_scope()).first_or_404()
+    if not call.is_open:
+        abort(409, description='This submission period is already closed.')
+    call.is_open = False
+    tracking.record_action(call.reference, call.version, 'closed', 'Submission period closed',
+                           actor_id=current_user.id)
+    db.session.commit()
+    flash('Submission period closed. Review the submissions.', 'success')
+    if request.accept_mimetypes.best == 'application/json':
+        return _call_saved(memo)
+    return redirect(url_for('hub.proposals', call_id=call.id))
+
+
+@hub_bp.route('/proposals')
+@login_required
+@role_required('coordinator')
+def proposals():
+    call_id = request.args.get('call_id', type=int)
+    campus_id = _campus_scope()
+    call = ProposalCall.query.filter_by(id=call_id, campus_id=campus_id).first() if call_id else None
+    year = request.args.get('year')
+    if not year and call:
+        year = call.year or (call.memorandum.year if call.memorandum else None) or call.created_at.year
+    return redirect(url_for('workspaces.annual', tab='submissions', year=year, call_id=call_id))
+
+
+@hub_bp.route('/proposals/<int:proposal_id>')
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def proposal_review(proposal_id):
+    proposal = _owned(DepartmentProposal, proposal_id)
+    if current_user.role in ('director', 'admin') and proposal.status not in ('endorsed', 'confirmed'):
+        abort(403)
+    return redirect(url_for('workspaces.annual', tab='submissions', year=proposal.call.year,
+                            call_id=proposal.call_id, record=proposal.id, view='react'))
+
+
+def _review_wants_json():
+    accepts = request.accept_mimetypes
+    return accepts['application/json'] > accepts['text/html']
+
+
+def _review_feedback(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        try:
+            return handler(*args, **kwargs)
+        except (BadRequest, Conflict) as error:
+            if not _review_wants_json():
+                raise
+            db.session.rollback()
+            return jsonify(error=error.description), error.code
+    return wrapped
+
+
+def _reviewed_proposal(proposal_id):
+    proposal = _owned(DepartmentProposal, proposal_id)
+    if tracking.newer_proposal_revision(proposal):
+        abort(409, description='A newer proposal revision was submitted. Open it to continue the review.')
+    return proposal
+
+
+@hub_bp.route('/proposals/<int:proposal_id>/accept', methods=['POST'])
+@login_required
+@role_required('coordinator')
+@_review_feedback
+def proposal_accept(proposal_id):
+    proposal = _reviewed_proposal(proposal_id)
+    if proposal.status not in ('submitted', 'returned'):
+        abort(409, description='Only submitted or returned proposals can be accepted.')
+    _record_findings(proposal, request.form)
+    proposal.status = 'accepted'
+    proposal.decided_at = datetime.utcnow()
+    proposal.decided_by_id = current_user.id
+    tracking.record_action(proposal.reference, proposal.version, 'accepted',
+                           'Accepted for consolidation', actor_id=current_user.id)
+    db.session.commit()
+    return _proposal_review_result(proposal, 'Proposal accepted for masterlist inclusion.')
+
+
+def _proposal_review_result(proposal, message):
+    if _review_wants_json():
+        return jsonify(message=message, status=proposal.status)
+    flash(message, 'success')
+    return redirect(url_for('hub.proposal_review', proposal_id=proposal.id))
+
+
+@hub_bp.route('/proposals/<int:proposal_id>/findings', methods=['POST'])
+@login_required
+@role_required('coordinator')
+@_review_feedback
+def proposal_findings(proposal_id):
+    proposal = _reviewed_proposal(proposal_id)
+    if proposal.status not in ('submitted', 'returned', 'accepted'):
+        abort(409, description='Record findings while the proposal is under Coordinator review.')
+    _record_findings(proposal, request.form)
+    db.session.commit()
+    return _proposal_review_result(proposal, 'Coordinator findings saved. Uncatalogued units remain unverified.')
+
+
+@hub_bp.route('/proposals/<int:proposal_id>/return', methods=['POST'])
+@login_required
+@role_required('coordinator')
+@_review_feedback
+def proposal_return(proposal_id):
+    proposal = _reviewed_proposal(proposal_id)
+    note = request.form.get('note', '').strip()
+    if len(note) < 3 or len(note) > 2000:
+        abort(400, description='Enter correction notes of 3 to 2,000 characters.')
+    pdf_choice = request.form.get('needs_new_pdf')
+    if pdf_choice not in ('yes', 'no'):
+        abort(400, description='State in the return note whether a new PDF is required.')
+    deadline = _parse_date(request.form.get('return_deadline'), 'return deadline')
+    if deadline is None:
+        abort(400, description='Set a correction deadline.')
+    cycle_year = proposal.call.year if proposal.call and proposal.call.year else datetime.utcnow().year
+    if deadline.year != cycle_year or deadline < datetime.utcnow().date():
+        abort(400, description='The correction deadline must fall in the same annual cycle and not be past.')
+    if pdf_choice == 'yes':
+        note = note + ' A new PDF is required.'
+    elif 'new pdf' not in note.lower():
+        abort(400, description='The return note must state whether a new PDF is required.')
+    if proposal.status not in ('submitted', 'returned'):
+        abort(409, description='Only submitted or returned proposals can be returned.')
+    _record_findings(proposal, request.form)
+    proposal.status = 'returned'
+    proposal.decision_note = note
+    proposal.return_deadline = datetime.combine(deadline, datetime.min.time())
+    proposal.requires_new_pdf = pdf_choice == 'yes'
+    proposal.decided_at = datetime.utcnow()
+    proposal.decided_by_id = current_user.id
+    tracking.record_action(proposal.reference, proposal.version, 'returned',
+                           'Returned with correction notes', reason=note,
+                           actor_id=current_user.id)
+    db.session.commit()
+    return _proposal_review_result(proposal, 'Proposal returned with correction notes and a deadline.')
+
+
+@hub_bp.route('/proposals/<int:proposal_id>/reject', methods=['POST'])
+@login_required
+@role_required('coordinator')
+@_review_feedback
+def proposal_reject(proposal_id):
+    proposal = _reviewed_proposal(proposal_id)
+    reason = request.form.get('reason', '').strip()
+    if len(reason) < 3 or len(reason) > 2000:
+        abort(400, description='Enter a rejection reason of 3 to 2,000 characters.')
+    if proposal.status not in ('submitted', 'returned'):
+        abort(409, description='Only submitted or returned proposals can be rejected.')
+    _record_findings(proposal, request.form)
+    proposal.status = 'rejected'
+    proposal.rejection_reason = reason
+    proposal.decision_note = reason
+    proposal.decided_at = datetime.utcnow()
+    proposal.decided_by_id = current_user.id
+    tracking.record_action(proposal.reference, proposal.version, 'rejected',
+                           'Rejected proposal', reason=reason, actor_id=current_user.id)
+    db.session.commit()
+    return _proposal_review_result(proposal, 'Proposal rejected with a recorded reason.')
+
+
+@hub_bp.route('/masterlists', methods=['GET', 'POST'])
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def masterlists():
+    campus_id = _campus_scope()
+    if request.method == 'POST':
+        if current_user.role != 'coordinator':
+            abort(403)
+        call = db.session.get(ProposalCall, request.form.get('call_id', type=int)) or abort(404)
+        if call.campus_id != campus_id:
+            abort(403)
+        ids = request.form.getlist('proposal_id', type=int)
+        accepted = _current_revisions(DepartmentProposal.query.filter(
+            DepartmentProposal.id.in_(ids), DepartmentProposal.call_id == call.id,
+            DepartmentProposal.status == 'accepted',
+            DepartmentProposal.campus_id == campus_id).all())
+        if not accepted:
+            abort(400, description='Select at least one accepted proposal.')
+        masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML'),
+                                        call_id=call.id, campus_id=campus_id)
+        db.session.add(masterlist)
+        db.session.flush()
+        for proposal in accepted:
+            db.session.add(ProposalMasterlistItem(masterlist_id=masterlist.id,
+                                                  proposal_id=proposal.id,
+                                                  proposal_version=proposal.version))
+        tracking.record_action(masterlist.reference, masterlist.version, 'draft',
+                               'Created masterlist from accepted proposals',
+                               actor_id=current_user.id)
+        db.session.commit()
+        flash('Masterlist draft created.', 'success')
+        return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+    return redirect(url_for('workspaces.annual', tab='masterlist', year=request.args.get('year')))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>')
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def masterlist_detail(masterlist_id):
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    if current_user.role == 'director' and masterlist.status not in ('endorsed', 'confirmed'):
+        abort(404)
+    return redirect(url_for('workspaces.annual', tab='masterlist', year=masterlist.call.year,
+                            call_id=masterlist.call_id, record=masterlist.id, view='react'))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>/endorse', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def masterlist_endorse(masterlist_id):
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    if masterlist.status != 'draft':
+        abort(409, description='Only a draft masterlist can be endorsed.')
+    masterlist.status = 'endorsed'
+    masterlist.endorsed_at = datetime.utcnow()
+    masterlist.endorsed_by_id = current_user.id
+    for proposal in DepartmentProposal.query.filter(DepartmentProposal.id.in_(
+            [item.proposal_id for item in masterlist.items])).all():
+        proposal.status = 'endorsed'
+        tracking.record_action(proposal.reference, proposal.version, 'endorsed',
+                               'Endorsed in masterlist ' + masterlist.reference,
+                               actor_id=current_user.id)
+    tracking.record_action(masterlist.reference, masterlist.version, 'endorsed',
+                           'Endorsed masterlist to Director', actor_id=current_user.id)
+    db.session.commit()
+    flash('Masterlist endorsed to the Director.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>/return', methods=['POST'])
+@login_required
+@role_required('director')
+def masterlist_return(masterlist_id):
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    note = request.form.get('note', '').strip()
+    if len(note) < 3 or len(note) > 2000:
+        abort(400, description='Enter a return reason of 3 to 2,000 characters.')
+    if masterlist.status != 'endorsed':
+        abort(409, description='Only an endorsed masterlist can be returned.')
+    masterlist.status = 'returned'
+    masterlist.return_note = note
+    revised = _create_masterlist_revision(masterlist)
+    tracking.record_action(masterlist.reference, masterlist.version, 'returned',
+                           'Returned masterlist for correction', reason=note,
+                           actor_id=current_user.id)
+    notify_campus_coordinators(masterlist.campus_id, 'Masterlist returned by the Director',
+                               f'{masterlist.reference}: {note}', 'masterlist', commit=False)
+    db.session.commit()
+    flash('Masterlist returned with a correction note. A new draft revision is ready.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=revised.id))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>/revise', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def masterlist_revise(masterlist_id):
+    previous = _owned(ProposalMasterlist, masterlist_id)
+    if previous.status != 'returned':
+        abort(409, description='Only a returned masterlist can be revised.')
+    revised = _create_masterlist_revision(previous)
+    db.session.commit()
+    flash('Revised masterlist created. The earlier version is retained.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=revised.id))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>/approval-document', methods=['POST'])
+@login_required
+@role_required('director')
+def approval_document(masterlist_id):
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    if masterlist.status != 'endorsed':
+        abort(409, description='Add a shared approval document to an endorsed masterlist.')
+    reference = (request.form.get('document_reference') or '').strip()[:120]
+    if not reference:
+        abort(400, description='Enter a reference for the shared approval document.')
+    try:
+        document, _ = save_document(request.files.get('shared_document'))
+    except ValueError as exc:
+        abort(400, description=str(exc))
+    db.session.add(ApprovalDocument(reference=reference, document=document,
+                                    uploaded_by_id=current_user.id))
+    db.session.commit()
+    flash('Shared approval document saved. Select it for every proposal it covers.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>/approval', methods=['POST'])
+@login_required
+@role_required('director')
+def approval_record(masterlist_id):
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    if masterlist.status != 'endorsed':
+        abort(409, description='Record approval evidence for an endorsed masterlist.')
+    proposal_id = request.form.get('proposal_id', type=int)
+    item = next((row for row in masterlist.items if row.proposal_id == proposal_id), None)
+    if item is None:
+        abort(400, description='Choose a proposal included in this masterlist.')
+    authority = (request.form.get('approving_authority') or '').strip()[:120]
+    identifier = ((request.form.get('approval_identifier')
+                   or request.form.get('approval_reference') or '').strip()[:120])
+    decision_date = _parse_date(request.form.get('decision_date')
+                                or request.form.get('approval_date'), 'approval date')
+    if not authority or not identifier or decision_date is None:
+        abort(400, description='Enter the approving authority, approval identifier and decision date.')
+    try:
+        covered_revision = int(request.form.get('covered_revision') or item.proposal_version)
+    except (TypeError, ValueError):
+        abort(400, description='Enter a valid covered revision.')
+    if covered_revision != item.proposal_version:
+        abort(400, description='The covered revision must match the revision in this masterlist.')
+    batch_id = request.form.get('batch_document_id', type=int)
+    batch = db.session.get(ApprovalDocument, batch_id) if batch_id else None
+    if batch_id and batch is None:
+        abort(400, description='Choose a listed shared approval document.')
+    file = request.files.get('supporting_document')
+    document = None
+    try:
+        if file and file.filename:
+            document, _ = save_document(file)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+    record = ApprovalRecord.query.filter_by(masterlist_id=masterlist.id,
+                                            proposal_id=proposal_id).first()
+    if record is None:
+        record = ApprovalRecord(masterlist_id=masterlist.id, proposal_id=proposal_id,
+                                recorded_by_id=current_user.id)
+        db.session.add(record)
+    if document:
+        record.document = document
+    if batch:
+        record.batch_document_id = batch.id
+    if not record.document and not record.batch_document_id:
+        abort(400, description='Attach a supporting document or select a shared approval document.')
+    record.approving_authority = authority
+    record.approval_identifier = identifier
+    record.decision_date = decision_date
+    record.covered_revision = covered_revision
+    record.recorded_by_id = current_user.id
+    proposal = db.session.get(DepartmentProposal, proposal_id)
+    tracking.record_action(proposal.reference, proposal.version, 'endorsed',
+                           'Recorded institutional approval evidence',
+                           reason=identifier, actor_id=current_user.id)
+    db.session.commit()
+    flash('Approval evidence recorded. This records external authorization only.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>/confirm', methods=['POST'])
+@login_required
+@role_required('director')
+def confirm_approval(masterlist_id):
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    if masterlist.status != 'endorsed':
+        abort(409, description='Only an endorsed masterlist can be confirmed.')
+    result = tracking.coverage(masterlist, strict=True)
+    if not result['complete']:
+        abort(409, description=('Record authority, identifier, decision date, supporting '
+                                'document and the covered revision for every included proposal first.'))
+    reference = request.form.get('confirmation_reference', '').strip()
+    if not reference:
+        abort(400, description='Enter the confirmation reference.')
+    masterlist.status = 'confirmed'
+    masterlist.confirmed_at = datetime.utcnow()
+    masterlist.confirmed_by_id = current_user.id
+    masterlist.confirmation_reference = reference[:120]
+    for proposal in DepartmentProposal.query.filter(DepartmentProposal.id.in_(
+            [item.proposal_id for item in masterlist.items])).all():
+        proposal.status = 'confirmed'
+        tracking.record_action(proposal.reference, proposal.version, 'confirmed',
+                               'Institutional approval confirmed', reason=reference,
+                               actor_id=current_user.id)
+    tracking.record_action(masterlist.reference, masterlist.version, 'confirmed',
+                           'Confirmed institutional approval', reason=reference,
+                           actor_id=current_user.id)
+    notify_campus_coordinators(masterlist.campus_id, 'Institutional approval confirmed',
+                               f'{masterlist.reference}: external authorization recorded as {reference}.',
+                               'masterlist', commit=False)
+    db.session.commit()
+    flash('Institutional approval confirmed. The campus Coordinator was notified.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+
+
+@hub_bp.route('/tracking')
+@login_required
+@roles_required('director', 'admin', 'coordinator')
+def tracking_list():
+    reference = request.args.get('reference', '').strip()[:40]
+    items = tracking.feed(current_user, limit=50)
+    if reference:
+        items = [item for item in items if reference.lower() in item['reference'].lower()]
+    return render_template('hub/tracking.html', items=items, reference=reference)
+
+
+@hub_bp.route('/activities')
+@login_required
+@role_required('coordinator')
+def activities():
+    _campus_scope()
+    return redirect(url_for('workspaces.activities', year=request.args.get('year')))
+
+
+@hub_bp.route('/activities/new', methods=['GET', 'POST'])
+@login_required
+@role_required('coordinator')
+def activity_start():
+    campus_id = _campus_scope()
+    if request.method == 'POST':
+        proposal = db.session.get(DepartmentProposal, request.form.get('proposal_id', type=int))
+        if proposal is None or proposal.campus_id != campus_id or proposal.status != 'confirmed':
+            abort(400, description='Choose an approved proposal for your campus.')
+        from app.routes.workspace import draft_for
+        draft = draft_for('activity:new', create=True)
+        compact = request.accept_mimetypes.best == 'application/json'
+        payload = dict(draft.payload or {})
+        if compact and payload and payload.get('_hub_proposal_id') != proposal.id:
+            return jsonify(error='Resume or discard the existing posting draft in Saved Drafts before starting another.'), 409
+        call = proposal.call
+        cycle_year = (call.year if call else None) or (
+            call.memorandum.year if call and call.memorandum else None)
+        unit = (proposal.department or proposal.college or proposal.raw_unit_name
+                or proposal.department_name)
+        payload.setdefault('title', [proposal.title or Path(proposal.document['name']).stem])
+        payload.update(_full_proposal=1, _hub_proposal_id=proposal.id,
+                       _hub_proposal_version=proposal.version, _proposal=proposal.document,
+                       conducting_department=[proposal.department_name],
+                       _hub_campus=current_user.campus.name if current_user.campus else None,
+                       _hub_unit=unit, _hub_annual_cycle=cycle_year,
+                       _hub_planning_alignment=proposal.planning_alignment)
+        draft.payload = payload
+        if compact:
+            from app.routes.proposal import create_proposal
+            db.session.flush()
+            return create_proposal(4, draft, compact=True)
+        db.session.commit()
+        flash('Available proposal details were copied into the posting form.', 'success')
+        return redirect(url_for('workspace.create_activity', step=1))
+    return redirect(url_for('workspaces.activities'))
+
+
+@hub_bp.route('/activities/<int:link_id>')
+@login_required
+@role_required('coordinator')
+def activity_review(link_id):
+    link = db.session.get(HubActivityLink, link_id) or abort(404)
+    if link.campus_id != _campus_scope():
+        abort(403)
+    if link.event is None:
+        abort(404)
+    return redirect(url_for('workspaces.activities', tab='all', record=link.event_id,
+                            year=link.event.date.year))
+
+
+@hub_bp.route('/activities/<int:link_id>/external', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def external_agency_record(link_id):
+    link = db.session.get(HubActivityLink, link_id) or abort(404)
+    if link.campus_id != _campus_scope():
+        abort(403)
+    link.is_external_agency = bool(request.form.get('is_external_agency'))
+    link.presidential_approval_reference = request.form.get(
+        'presidential_approval_reference', '').strip()[:120] or None
+    link.endorsement_reference = request.form.get('endorsement_reference', '').strip()[:120] or None
+    link.report_deadline_note = request.form.get('report_deadline_note', '').strip()[:2000] or None
+    clearances = [line.strip()[:120] for line in
+                  (request.form.get('participant_clearance') or '').splitlines() if line.strip()]
+    link.participant_clearance = clearances or None
+    from app.services import hub_calendar
+    calendar = hub_calendar.configured()
+    link.calendar_reference = calendar.reference if calendar else None
+    raw_date = request.form.get('presidential_approval_date', '').strip()
+    if raw_date:
+        try:
+            link.presidential_approval_date = datetime.strptime(raw_date, '%Y-%m-%d').date()
+        except ValueError:
+            abort(400, description='Enter an approval date in YYYY-MM-DD format.')
+    else:
+        link.presidential_approval_date = None
+    from app.services.hub_reports import record_report_deadline
+    record_report_deadline(link)
+    tracking.record_action(link.reference, 1, 'activity_draft',
+        'Recorded external-agency approval details', actor_id=current_user.id)
+    db.session.commit()
+    flash('External-agency references saved. No approval was inferred.', 'success')
+    return redirect(url_for('hub.activity_review', link_id=link.id))
+
+
+@hub_bp.route('/activities/<int:link_id>/publish', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def activity_publish(link_id):
+    link = db.session.get(HubActivityLink, link_id) or abort(404)
+    if link.campus_id != _campus_scope():
+        abort(403)
+    event = Event.query.filter_by(id=link.event_id).with_for_update().first()
+    try:
+        hub_activity.validate_publication(link, event, link.campus_id)
+    except ValueError as exc:
+        abort(409, description=str(exc))
+    if event.date <= local_now():
+        abort(409, description='The activity must start in the future before publication.')
+    event.lifecycle_status = 'approved'
+    tracking.record_action(link.reference, 1, 'activity_published',
+        'Published activity for volunteers', actor_id=current_user.id)
+    from app.routes.workspace import notify_audience
+    from app.utils.audit import log_activity
+    notify_audience(event)
+    log_activity('activity_published', event, {'hub_proposal': link.proposal_id})
+    db.session.commit()
+    flash('Activity published. Volunteers can now see it.', 'success')
+    return redirect(url_for('workspace.activity', event_id=event.id))
+
+
+@hub_bp.route('/analytics')
+@login_required
+@roles_required('director', 'admin', 'coordinator')
+def analytics():
+    _campus_scope()
+    return redirect(url_for('workspaces.reports', tab='analytics',
+        **{key: request.args[key] for key in ('year', 'quarter', 'campus_id', 'category', 'view')
+           if key in request.args}))
+
+
+@hub_bp.route('/documents/view/<token>')
+def document_viewer(token):
+    try:
+        document = docs.resolve(token)
+    except docs.DocumentProblem as exc:
+        return render_template('hub/document_viewer.html', document=None, error=exc.message,
+                               back=docs.safe_return(request.args.get('return_to')),
+                               public=not current_user.is_authenticated), exc.status
+    document['file_url'] = url_for('hub.document_file', token=token)
+    document['download_url'] = url_for('hub.document_download', token=token)
+    return render_template('hub/document_viewer.html', document=document, error=None,
+                           back=docs.safe_return(request.args.get('return_to')),
+                           public=not current_user.is_authenticated)
+
+
+@hub_bp.route('/documents/file/<token>')
+def document_file(token):
+    try:
+        return docs.serve(docs.resolve(token), download=False)
+    except docs.DocumentProblem as exc:
+        abort(exc.status, description=exc.message)
+
+
+@hub_bp.route('/documents/file/<token>/download')
+def document_download(token):
+    try:
+        return docs.serve(docs.resolve(token), download=True)
+    except docs.DocumentProblem as exc:
+        abort(exc.status, description=exc.message)

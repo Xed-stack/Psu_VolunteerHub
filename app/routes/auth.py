@@ -3,7 +3,7 @@ Authentication Routes for PSU Volunteer Hub
 =============================================
 Handles login, registration, and logout.
 """
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app
+from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app, jsonify
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy import or_
 from datetime import datetime, timedelta
@@ -87,6 +87,16 @@ def _active_privacy():
         PrivacyRevision.published_at.desc()).first()
 
 
+def _privacy_required(user):
+    revision = _active_privacy()
+    return bool(revision and not PrivacyAcknowledgement.query.filter_by(
+        user_id=user.id, revision_id=revision.id).first())
+
+
+def _sex_required(user):
+    return user.role == 'volunteer' and not user.sex
+
+
 def _dashboard_endpoint(user):
     return {
         'volunteer': 'events.volunteer_dash',
@@ -107,6 +117,14 @@ def _safe_next_url(target):
     return url_for(_dashboard_endpoint(current_user))
 
 
+def _wants_json():
+    return request.accept_mimetypes.best == 'application/json'
+
+
+def _too_many_json():
+    return jsonify(error='Too many attempts. Please wait and try again.'), 429
+
+
 @auth_bp.route('/login', methods=['GET', 'POST'])
 def login():
     """Handle login form submission and display login page."""
@@ -118,9 +136,13 @@ def login():
         password = request.form.get('password', '')
 
         if _is_limited('login', identifier):
+            if _wants_json():
+                return jsonify(error='Too many sign-in attempts. Wait a moment and try again.'), 429
             return _too_many_attempts()
 
         if not identifier or not password:
+            if _wants_json():
+                return jsonify(error='Please enter both email/ID and password.'), 400
             return render_template(
                 'login.html', form_error='Please enter both email/ID and password.')
 
@@ -139,16 +161,24 @@ def login():
 
         if not permanent_password and recovery is None:
             _record_attempt('login', identifier)
+            if _wants_json():
+                return jsonify(error='Invalid email/ID or password.'), 401
             return render_template(
                 'login.html', form_error='Invalid email/ID or password.')
 
         if not user.is_active:
             session['reactivation_user_id'] = user.id
+            if _wants_json():
+                return jsonify(error='This account is deactivated.',
+                               reactivation_url=url_for('auth.request_reactivation')), 403
             return render_template('login.html', show_reactivation_modal=True)
 
         if recovery is not None:
             session.clear()
             session['password_reset_hash'] = recovery.token_hash
+            if _wants_json():
+                return jsonify(error='Use the temporary password to set a new password.',
+                               reset_url=url_for('auth.reset_password')), 401
             return redirect(url_for('auth.reset_password'))
 
         session.pop('password_reset_hash', None)
@@ -161,7 +191,15 @@ def login():
         if active_terms and not TermsAcceptance.query.filter_by(
                 user_id=user.id, revision_id=active_terms.id).first():
             session['terms_next'] = next_page
+            if _wants_json():
+                return jsonify(ok=True, next=url_for('auth.accept_terms'),
+                               privacy_required=_privacy_required(user),
+                               sex_required=_sex_required(user))
             return redirect(url_for('auth.accept_terms'))
+        if _wants_json():
+            return jsonify(ok=True, next=next_page, role=user.role,
+                           privacy_required=_privacy_required(user),
+                           sex_required=_sex_required(user))
         return redirect(next_page)
 
     return render_template('login.html')
@@ -176,9 +214,44 @@ def session_activity():
         response.status_code = 401
     else:
         from flask_wtf.csrf import generate_csrf
-        response = jsonify(**session_status(), csrf_token=generate_csrf())
+        role = current_user.role
+        permissions = {
+            'volunteer': ['opportunities', 'registrations', 'profile'],
+            'coordinator': ['campus_workspaces', 'prepare_activity', 'campus_reports'],
+            'director': ['university_workspaces', 'confirm_approval', 'consolidation',
+                         'analytics', 'administrator'],
+            'admin': ['administrator'],
+        }.get(role, [])
+        if role == 'coordinator' and not current_user.campus_id:
+            permissions = []
+        response = jsonify(**session_status(), csrf_token=generate_csrf(),
+            identity={'id': current_user.id, 'name': current_user.name,
+                      'role': role, 'campus_id': current_user.campus_id,
+                      'campus_name': current_user.campus.name if current_user.campus else None,
+                      'permissions': permissions})
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@auth_bp.route('/signup-meta')
+def signup_meta():
+    """Public choices needed by the prototype's sign-up and acceptance flows."""
+    from app.models.event import Campus
+    from app.catalogue import signup_catalogue
+    campuses = campus_query().order_by(db.func.lower(Campus.name), Campus.name, Campus.id).all()
+    terms, privacy = _active_terms(), _active_privacy()
+    return jsonify(
+        campuses=[{'id': campus.id, 'name': campus.name,
+                   'affiliations': campus_affiliations(campus)} for campus in campuses],
+        volunteer_types=[t for t in ('student', 'faculty', 'staff') if t in VOLUNTEER_TYPES],
+        sexes=['male', 'female', 'prefer_not_to_say'],
+        interests=[{'id': row['interest'].id, 'name': row['interest'].name,
+                    'skills': [{'id': skill.id, 'name': skill.name} for skill in row['skills']]}
+                   for row in signup_catalogue()],
+        password_min=_password_min_length(),
+        policies={
+            'terms': {'title': terms.title, 'version': terms.version} if terms else None,
+            'privacy': {'title': privacy.title, 'version': privacy.version} if privacy else None})
 
 
 @auth_bp.route('/request-reactivation', methods=['POST'])
@@ -186,13 +259,19 @@ def request_reactivation():
     """Create one admin-visible appeal after a valid deactivated login."""
     user_id = session.get('reactivation_user_id')
     if _is_limited('reactivation', str(user_id or '')):
-        return _too_many_attempts()
+        return _too_many_json() if _wants_json() else _too_many_attempts()
     user = db.session.get(User, user_id) if user_id else None
     if user is None or user.is_active:
-        flash('Please sign in again before requesting reactivation.', 'error')
+        message = 'Please sign in again before requesting reactivation.'
+        if _wants_json():
+            return jsonify(error=message), 400
+        flash(message, 'error')
         return redirect(url_for('auth.login'))
     if user.reactivation_requested_at:
-        flash('Your reactivation request is already pending review.', 'warning')
+        message = 'Your reactivation request is already pending review.'
+        if _wants_json():
+            return jsonify(ok=True, message=message, pending=True)
+        flash(message, 'warning')
         return redirect(url_for('auth.login'))
 
     user.reactivation_requested_at = datetime.utcnow()
@@ -208,7 +287,10 @@ def request_reactivation():
             notification_type='reactivation_request'))
     db.session.commit()
     session.pop('reactivation_user_id', None)
-    flash('Your reactivation request has been sent to the Director.', 'success')
+    message = 'Your reactivation request has been sent to the Director.'
+    if _wants_json():
+        return jsonify(ok=True, message=message)
+    flash(message, 'success')
     return redirect(url_for('auth.login'))
 
 
@@ -254,10 +336,15 @@ def complete_sex():
     if request.method == 'POST':
         sex = request.form.get('sex', '').strip().lower()
         if sex not in SEXES:
-            flash('Select a sex response to continue.', 'error')
+            message = 'Select a sex response to continue.'
+            if _wants_json():
+                return jsonify(error=message), 400
+            flash(message, 'error')
         else:
             current_user.sex = sex
             db.session.commit()
+            if _wants_json():
+                return jsonify(ok=True, next=url_for('dashboard'))
             flash('Profile information updated.', 'success')
             return redirect(url_for('dashboard'))
     return render_template('auth/complete_sex.html')
@@ -292,7 +379,7 @@ def register():
 
         email = request.form.get('email', '').strip().lower()
         if _is_limited('register', email):
-            return _too_many_attempts()
+            return _too_many_json() if _wants_json() else _too_many_attempts()
         password = request.form.get('password', '')
         password_confirmation = request.form.get('password_confirmation')
         id_number = request.form.get('id_number', '').strip() or None
@@ -359,6 +446,8 @@ def register():
 
         if errors:
             _record_attempt('register', email)
+            if _wants_json():
+                return jsonify(ok=False, errors=errors), 400
             return render_template('Signup.html', campuses=campuses,
                                    interests=interests, skills=skills,
                                    college_affiliations=college_affiliations,
@@ -426,6 +515,8 @@ def register():
         session.pop('selected_skills', None)
         session['clear_signup_draft'] = True
 
+        if _wants_json():
+            return jsonify(ok=True, role=assigned_role, next=url_for('auth.login'))
         flash('Account created successfully! Please log in.', 'success')
         return redirect(url_for('auth.login'))
 
@@ -442,12 +533,18 @@ def forgot_password():
     """Email a short-lived recovery password without changing the current one."""
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
+        generic = ('If an active account uses that email, a temporary password will arrive '
+                   'shortly. Check your spam folder too.')
         if not email or len(email) > 120 or email.count('@') != 1 or any(c.isspace() for c in email):
-            return render_template('auth/forgot_password.html', errors={
-                'email': 'Enter the email address registered to your account.'}), 400
+            errors = {'email': 'Enter the email address registered to your account.'}
+            if _wants_json():
+                return jsonify(ok=False, errors=errors), 400
+            return render_template('auth/forgot_password.html', errors=errors), 400
         actions = ('password_reset', 'password_reset_account', 'password_reset_source')
         if any(_is_limited(action, email) for action in actions):
-            flash('If an active account uses that email, a temporary password will arrive shortly. Check your spam folder too.', 'info')
+            if _wants_json():
+                return jsonify(ok=True, message=generic)
+            flash(generic, 'info')
             return redirect(url_for('auth.login'))
         for action in actions:
             db.session.add(AuthSecurityEvent(
@@ -472,7 +569,9 @@ def forgot_password():
                            'Only the latest temporary password works. It can complete one reset.\n'
                            'If you did not request this, ignore this email. '
                            'Your current password has not changed.')
-        flash('If an active account uses that email, a temporary password will arrive shortly. Check your spam folder too.', 'info')
+        if _wants_json():
+            return jsonify(ok=True, message=generic)
+        flash(generic, 'info')
         return redirect(url_for('auth.login'))
     return render_template('auth/forgot_password.html', errors={})
 
@@ -501,12 +600,21 @@ def _send_recovery_email_async(app, recipient, subject, body):
 @auth_bp.route('/reset-password', defaults={'token': None}, methods=['GET', 'POST'])
 @auth_bp.route('/reset-password/<token>', methods=['GET', 'POST'])
 def reset_password(token):
+    # The prototype lets a visitor paste the temporary password from their email;
+    # the emailed link keeps using the URL token and existing users use the session hash.
+    token = token or (request.form.get('token') or '').strip() or None
     token_hash = sha256(token.encode()).hexdigest() if token else session.get('password_reset_hash')
     record = PasswordResetToken.query.filter_by(token_hash=token_hash, used_at=None).first()
     if record is None or record.expires_at <= datetime.utcnow() or not record.user.is_active:
         session.pop('password_reset_hash', None)
-        flash('This password reset is invalid or has expired. Request another temporary password.', 'error')
+        message = 'This password reset is invalid or has expired. Request another temporary password.'
+        if _wants_json():
+            return jsonify(error=message, reason='expired',
+                           forgot_url=url_for('auth.forgot_password')), 410
+        flash(message, 'error')
         return redirect(url_for('auth.forgot_password'))
+    if request.method == 'GET' and _wants_json():
+        return jsonify(ok=True, password_min=_password_min_length())
     errors = {}
     if request.method == 'POST':
         password = request.form.get('password', '')
@@ -519,6 +627,8 @@ def reset_password(token):
             errors['password_confirmation'] = 'Enter the same new password in both fields.'
         if sha256(password.encode()).hexdigest() == record.token_hash:
             errors['password'] = 'Choose a new password different from your temporary password.'
+        if _wants_json() and errors:
+            return jsonify(ok=False, errors=errors), 400
         if not errors:
             claimed = PasswordResetToken.query.filter_by(id=record.id, used_at=None).filter(
                 PasswordResetToken.expires_at > datetime.utcnow()).update(
@@ -526,7 +636,11 @@ def reset_password(token):
             if not claimed:
                 db.session.rollback()
                 session.pop('password_reset_hash', None)
-                flash('This password reset has expired or was already used. Request another temporary password.', 'error')
+                message = 'This password reset has expired or was already used. Request another temporary password.'
+                if _wants_json():
+                    return jsonify(error=message, reason='expired',
+                                   forgot_url=url_for('auth.forgot_password')), 410
+                flash(message, 'error')
                 return redirect(url_for('auth.forgot_password'))
             record.user.set_password(password)
             record.user.auth_version += 1
@@ -534,6 +648,8 @@ def reset_password(token):
                 {'used_at': datetime.utcnow()}, synchronize_session=False)
             db.session.commit()
             session.pop('password_reset_hash', None)
+            if _wants_json():
+                return jsonify(ok=True, next=url_for('auth.login'))
             flash('Password reset. Please sign in.', 'success')
             return redirect(url_for('auth.login'))
     return render_template('auth/reset_password.html', password_min=_password_min_length(), errors=errors)
@@ -543,19 +659,25 @@ def reset_password(token):
 @login_required
 def accept_privacy():
     revision = _active_privacy()
+    privacy_next = lambda: _safe_next_url(session.pop('privacy_next', None))
     if revision is None:
-        return redirect(_safe_next_url(session.pop('privacy_next', None)))
+        return jsonify(ok=True, next=privacy_next()) if _wants_json() else redirect(privacy_next())
     accepted = PrivacyAcknowledgement.query.filter_by(
         user_id=current_user.id, revision_id=revision.id).first()
     if accepted:
-        return redirect(_safe_next_url(session.pop('privacy_next', None)))
+        return jsonify(ok=True, next=privacy_next()) if _wants_json() else redirect(privacy_next())
     if request.method == 'POST' and request.form.get('acknowledge_privacy') == 'on':
         db.session.add(PrivacyAcknowledgement(user_id=current_user.id, revision_id=revision.id))
         db.session.commit()
+        if _wants_json():
+            return jsonify(ok=True, next=privacy_next())
         flash('Privacy Notice acknowledged.', 'success')
-        return redirect(_safe_next_url(session.pop('privacy_next', None)))
+        return redirect(privacy_next())
     if request.method == 'POST':
-        flash('You must acknowledge the Privacy Notice to continue.', 'error')
+        message = 'You must acknowledge the Privacy Notice to continue.'
+        if _wants_json():
+            return jsonify(error=message), 400
+        flash(message, 'error')
     return render_template('auth/privacy_acceptance.html', revision=revision)
 
 
@@ -564,21 +686,30 @@ def accept_privacy():
 def accept_terms():
     """Require acceptance of the current published terms before proceeding."""
     revision = _active_terms()
+    terms_next = lambda: _safe_next_url(session.pop('terms_next', None))
     if revision is None:
-        return redirect(_safe_next_url(session.pop('terms_next', None)))
+        return jsonify(ok=True, next=terms_next(),
+                       privacy_required=_privacy_required(current_user), sex_required=_sex_required(current_user)) if _wants_json() else redirect(terms_next())
     accepted = TermsAcceptance.query.filter_by(
         user_id=current_user.id, revision_id=revision.id).first()
     if accepted:
-        return redirect(_safe_next_url(session.pop('terms_next', None)))
+        return jsonify(ok=True, next=terms_next(),
+                       privacy_required=_privacy_required(current_user), sex_required=_sex_required(current_user)) if _wants_json() else redirect(terms_next())
     if request.method == 'POST':
         if request.form.get('accept_terms') != 'on':
-            flash('You must accept the Terms of Use to continue.', 'error')
+            message = 'You must accept the Terms of Use to continue.'
+            if _wants_json():
+                return jsonify(error=message), 400
+            flash(message, 'error')
         else:
             db.session.add(TermsAcceptance(
                 user_id=current_user.id, revision_id=revision.id))
             db.session.commit()
+            if _wants_json():
+                return jsonify(ok=True, next=terms_next(),
+                               privacy_required=_privacy_required(current_user), sex_required=_sex_required(current_user))
             flash('Terms of Use accepted.', 'success')
-            return redirect(_safe_next_url(session.pop('terms_next', None)))
+            return redirect(terms_next())
     return render_template('auth/terms_acceptance.html', revision=revision)
 
 

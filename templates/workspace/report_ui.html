@@ -40,3 +40,6 @@
 {% for label,value in [('Registrations',row.metrics.registrations),('Internal Participants',row.metrics.internal),('External Participants',row.metrics.external),('Recorded Present',row.metrics.present),('Completed Participation',row.metrics.completed),('Attendance Rate',row.participation.rate_label),('Total Participant Target',row.event.target_participants if row.event.target_participants is not none else 'Not set'),('Whole-Activity Target Outcome',row.participation.target_label),('Recording',row.participation.recording),('Not Attended (System Default)',row.metrics.defaulted|default(0))] %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
 </dl>
 {% endmacro %}
+{% macro agency_participation(rows, title='External Participants by Agency') %}
+<section class="journey-surface"><h2>{{ title }}</h2><p class="scope-note">Agency is recorded on the external roster group. Groups without a selected agency remain Unassigned.</p><div class="table-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table><thead><tr><th>Agency / Organization</th><th>Registrations</th></tr></thead><tbody>{% for row in rows %}<tr><th scope="row">{{ row.label }}</th><td>{{ row.total }}</td></tr>{% else %}<tr><td colspan="2">No external registrations in this scope.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endmacro %}

@@ -2,11 +2,16 @@
   {% if current_user.role == 'volunteer' %}
     {% set links = [('events.volunteer_dash', 'space_dashboard', 'Home', 'dashboard'), ('events.opportunities', 'volunteer_activism', 'Activities', 'activities'), ('workspace.registrations', 'event_available', 'My Events', 'registrations'), ('volunteer.profile_page', 'person', 'Profile', 'profile')] %}
   {% else %}
-    {% set links = [('workspace.overview','space_dashboard','Overview','overview'),('workspace.activities','event','Activities','activities'),('coordinator.activity_calendar' if current_user.role == 'coordinator' else 'director.activity_calendar','calendar_month','Calendar','calendar'),('workspace.reports','monitoring','Reports','reports')] %}
+    {% set links = [
+      ('workspaces.home','space_dashboard','Home',['ws_home','overview']),
+      ('workspaces.annual','description','Annual',['ws_annual','hub_calls','hub_proposals','hub_masterlists','hub_tracking']),
+      ('workspaces.activities','event','Activities',['ws_activities','activities','hub_activities']),
+      ('workspaces.reports','analytics','Reports',['ws_reports','hub_reports','hub_analytics'])
+    ] %}
   {% endif %}
-  {% for target,icon,label,section in links %}<a
+  {% for target,icon,label,section in links %}{% set is_active = (section is string and ui_section == section) or (section is not string and ui_section in section) %}<a
   href="{{ url_for(target) }}"
-  {% if ui_section == section %}aria-current="page"{% endif %}
+  {% if is_active %}aria-current="page"{% endif %}
 ><span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span><span>{{ label }}</span></a>{% endfor %}<button
   type="button"
   data-sidebar-toggle

@@ -1,0 +1,610 @@
+"""Evidence, quarterly reports, frozen exports and OVPREI recording."""
+from datetime import datetime
+
+from flask import (Blueprint, abort, send_file, flash, jsonify, redirect, render_template,
+                   request, url_for)
+from flask_login import current_user, login_required
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.models import db
+from app.models.event import Event
+from app.models.simple_hub import (ConsolidatedReport, EvidenceTemplate, HubActivityLink,
+                                   HubReport, HubReportItem, OvpreiReceipt, ReportingDeadline)
+from app.services import hub_categories as categories
+from app.services import hub_documents as docs
+from app.services import hub_reports as reports
+from app.services import hub_tracking as tracking
+from app.services.activity_workflow import save_document, local_now
+from app.utils.decorators import role_required, roles_required
+
+reports_bp = Blueprint('hub_reports', __name__, url_prefix='/hub/reports')
+
+
+def _campus_scope():
+    if current_user.role == 'coordinator':
+        if not current_user.campus_id:
+            abort(403)
+        return current_user.campus_id
+    if current_user.role in ('director', 'admin'):
+        return None
+    abort(403)
+
+
+def _visible(report_id):
+    report = db.session.get(HubReport, report_id) or abort(404)
+    campus_id = _campus_scope()
+    if campus_id is not None:
+        if report.campus_id != campus_id:
+            abort(403)
+        return report
+    if report.status not in ('endorsed', 'submitted', 'superseded'):
+        abort(403, description='Only endorsed report versions are available to the Director.')
+    return report
+
+
+def _form_urls(report, return_to=None):
+    urls = {}
+    for kind, value in (report.form_statuses or {}).items():
+        if isinstance(value, dict) and value.get('document'):
+            token = docs.make_token('report_form', report, key=kind)
+            urls[kind] = dict(view=docs.viewer_url(token, return_to or request.full_path.rstrip('?')),
+                              download=url_for('hub.document_download', token=token),
+                              name=value['document'].get('name', kind))
+    return urls
+
+
+def _date(value, field):
+    try:
+        return datetime.strptime(value, '%Y-%m-%d')
+    except (TypeError, ValueError):
+        abort(400, description=f'Enter {field} in YYYY-MM-DD format.')
+
+
+@reports_bp.route('/templates', methods=['GET', 'POST'])
+@login_required
+@role_required('director')
+def templates():
+    if request.method == 'POST':
+        kind = request.form.get('kind', '')
+        title = request.form.get('title', '').strip()[:160]
+        if kind not in reports.FORM_KINDS or not title:
+            abort(400, description='Choose a listed form and enter its title.')
+        try:
+            document, _ = save_document(request.files.get('document'))
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        version = 1 + (EvidenceTemplate.query.filter_by(kind=kind).count())
+        db.session.add(EvidenceTemplate(kind=kind, title=title, version=version,
+                                        document=document))
+        db.session.commit()
+        flash('Working form template saved. It is not the final official format.', 'success')
+        return redirect(url_for('hub_reports.templates'))
+    rows = EvidenceTemplate.query.order_by(EvidenceTemplate.kind,
+                                           EvidenceTemplate.version.desc()).all()
+    urls = {row.id: docs.viewer_url(docs.make_token('template', row),
+                                    request.full_path.rstrip('?')) for row in rows}
+    return render_template('hub/reports/templates.html',
+        templates=rows, template_urls=urls,
+        form_kinds=reports.FORM_KINDS, form_labels=reports.FORM_LABELS)
+
+
+@reports_bp.route('')
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def index():
+    _campus_scope()
+    return redirect(url_for('workspaces.reports',
+        **{key: request.args[key] for key in ('tab', 'year', 'quarter', 'campus_id', 'record')
+           if key in request.args}))
+
+
+@reports_bp.route('/quarterly/new', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def quarterly_new():
+    try:
+        year = int(request.form.get('year', ''))
+        quarter = int(request.form.get('quarter', ''))
+    except ValueError:
+        abort(400, description='Choose a valid year and calendar quarter.')
+    if year < 2000 or year > 9999 or quarter not in (1, 2, 3, 4):
+        abort(400, description='Choose a valid year and calendar quarter.')
+    events = reports.eligible_activities(_campus_scope(), year, quarter, local_now())
+    if not events:
+        abort(409, description='No ended, published activities with complete evidence in this quarter.')
+    report = HubReport(reference=tracking.next_reference(
+        HubReport, f'QR-Q{quarter}', year=year),
+        campus_id=_campus_scope(), year=year, quarter=quarter, scope='quarterly',
+        title=f'{year} Q{quarter} campus accomplishments',
+        activity_ids=[event.id for event in events])
+    db.session.add(report)
+    db.session.flush()
+    for event in events:
+        db.session.add(HubReportItem(report_id=report.id, activity_id=event.id,
+            category=event.category or 'General',
+            evidence_versions={str(kind): dict(document) for kind, document in
+                               _linked_evidence(event.id).items()}))
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Generated quarterly draft from eligible activities', actor_id=current_user.id)
+    db.session.commit()
+    flash('Quarterly draft created. Review its activities and evidence.', 'success')
+    return _draft_created(report)
+
+
+def _draft_created(report):
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=url_for('workspaces.reports', tab='reports', year=report.year,
+            quarter=report.quarter or 0, record=report.id))
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+def _linked_evidence(event_id):
+    """Map evidence kind to its stored descriptor from activity uploads."""
+    from app.models.event import Milestone
+    result = {}
+    for row in Milestone.query.filter_by(event_id=event_id).all():
+        result[row.category or 'evidence'] = dict(path=row.upload_path, name=row.filename,
+                                                   version=1)
+    link = HubActivityLink.query.filter_by(event_id=event_id).first()
+    if link and link.presidential_approval_reference:
+        result['presidential_approval'] = dict(reference=link.presidential_approval_reference,
+                                                version=1)
+    return result
+
+
+@reports_bp.route('/project/new', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def project_new():
+    title = request.form.get('title', '').strip()[:200]
+    year = request.form.get('year', type=int) or local_now().year
+    ids = request.form.getlist('activity_id', type=int)
+    if not title or not ids:
+        abort(400, description='Enter a project title and choose linked activities.')
+    events = Event.query.filter(Event.id.in_(ids), Event.campus_id == _campus_scope(),
+                                 Event.lifecycle_status == 'approved').all()
+    if len(events) != len(set(ids)):
+        abort(400, description='Choose listed activities from your campus.')
+    report = HubReport(reference=tracking.next_reference(HubReport, 'PJR'),
+        campus_id=_campus_scope(), year=year, quarter=None, scope='project', title=title,
+        activity_ids=[event.id for event in events])
+    db.session.add(report)
+    db.session.flush()
+    for event in events:
+        db.session.add(HubReportItem(report_id=report.id, activity_id=event.id,
+            category=event.category or 'General', evidence_versions=_linked_evidence(event.id)))
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Created project report covering linked activities', actor_id=current_user.id)
+    db.session.commit()
+    flash('Project report created.', 'success')
+    return _draft_created(report)
+
+
+@reports_bp.route('/annual/new', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def annual_new():
+    """Annual draft reuses underlying records instead of re-encoding them."""
+    title = request.form.get('title', '').strip()[:200]
+    year = request.form.get('year', type=int) or local_now().year
+    ids = request.form.getlist('source_report_id', type=int)
+    sources = reports.current_reports(HubReport.query.filter(
+        HubReport.id.in_(ids), HubReport.campus_id == _campus_scope(),
+        HubReport.status.in_(('endorsed', 'submitted'))).all())
+    if not title or len(sources) != len(set(ids)):
+        abort(400, description='Enter a title and choose current endorsed campus reports from your campus.')
+    activity_ids = reports.reusable_activity_ids(sources)
+    if not activity_ids:
+        abort(409, description='The selected reports contain no activities to reuse.')
+    report = HubReport(reference=tracking.next_reference(HubReport, 'AR'),
+        campus_id=_campus_scope(), year=year, quarter=None, scope='annual', title=title,
+        activity_ids=activity_ids)
+    db.session.add(report)
+    db.session.flush()
+    reused = {}
+    for source in sources:
+        for item in source.items:
+            reused.setdefault(item.activity_id, item)
+    for activity_id in activity_ids:
+        item = reused.get(activity_id)
+        db.session.add(HubReportItem(report_id=report.id, activity_id=activity_id,
+            category=item.category if item else 'General',
+            category_codes=item.category_codes if item else [],
+            conducted=item.conducted if item else False,
+            participated=item.participated if item else False,
+            evidence_versions=item.evidence_versions if item else {},
+            beneficiary_encounters=item.beneficiary_encounters if item else None,
+            distinct_person_supported=item.distinct_person_supported if item else False))
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Created annual draft by reusing recorded activities', actor_id=current_user.id)
+    db.session.commit()
+    flash('Annual draft created from existing records. No activity was re-encoded.', 'success')
+    return _draft_created(report)
+
+
+@reports_bp.route('/deadline/new', methods=['POST'])
+@login_required
+@role_required('director')
+def deadline_new():
+    reference = request.form.get('reference', '').strip()[:120]
+    if not reference:
+        abort(400, description='Enter the reference for the supplied reporting dates.')
+    year = request.form.get('year', type=int) or local_now().year
+    raw_quarter = request.form.get('quarter', '').strip()
+    quarter = int(raw_quarter) if raw_quarter.isdigit() and raw_quarter in ('1', '2', '3', '4') else None
+    campus_id = request.form.get('campus_id', type=int) or None
+    endorsement = request.form.get('endorsement_due', '').strip()
+    submission = request.form.get('submission_due', '').strip()
+    if not endorsement and not submission:
+        abort(400, description='Supply at least one reporting date.')
+    db.session.add(ReportingDeadline(campus_id=campus_id, year=year, quarter=quarter,
+        endorsement_due=_date(endorsement, 'the endorsement date') if endorsement else None,
+        submission_due=_date(submission, 'the submission date') if submission else None,
+        reference=reference))
+    db.session.commit()
+    flash('Reporting dates recorded with their reference.', 'success')
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=url_for('workspaces.reports', year=year, quarter=quarter or 0,
+            campus_id=campus_id))
+    return redirect(url_for('hub_reports.index'))
+
+
+@reports_bp.route('/consolidate', methods=['POST'])
+@login_required
+@role_required('director')
+def consolidate():
+    ids = request.form.getlist('report_id', type=int)
+    sources = reports.current_reports(HubReport.query.filter(
+        HubReport.id.in_(ids), HubReport.status.in_(('endorsed', 'submitted'))).all())
+    if not ids or len(sources) != len(set(ids)):
+        abort(400, description='Select only current endorsed campus versions to consolidate.')
+    try:
+        consolidation = reports.build_consolidation(sources,
+            request.form.get('year', type=int) or local_now().year,
+            request.form.get('quarter', type=int), actor_id=current_user.id)
+        tracking.record_action(consolidation.reference, consolidation.version,
+            'report_draft', 'Saved consolidation of current endorsed campus versions',
+            actor_id=current_user.id)
+        db.session.commit()
+    except ValueError as exc:
+        db.session.rollback()
+        abort(400, description=str(exc))
+    flash('Saved Consolidation Version created.', 'success')
+    return redirect(url_for('hub_reports.consolidation_detail',
+                            consolidation_id=consolidation.id))
+
+
+@reports_bp.route('/consolidation/<int:consolidation_id>')
+@login_required
+@roles_required('director', 'admin')
+def consolidation_detail(consolidation_id):
+    consolidation = db.session.get(ConsolidatedReport, consolidation_id) or abort(404)
+    return redirect(url_for('workspaces.reports', tab='consolidation',
+        year=consolidation.year, quarter=consolidation.quarter or 0,
+        consolidation_id=consolidation.id))
+
+
+@reports_bp.post('/consolidation/<int:consolidation_id>/endorse')
+@login_required
+@role_required('director')
+def consolidation_endorse(consolidation_id):
+    consolidation = ConsolidatedReport.query.filter_by(id=consolidation_id).with_for_update().first_or_404()
+    if consolidation.status != 'draft' or not consolidation.frozen:
+        abort(409, description='Only a saved consolidation version can be endorsed.')
+    selected_ids = set(consolidation.selected_report_ids)
+    sources = HubReport.query.filter(HubReport.id.in_(selected_ids)).with_for_update().all()
+    if len(sources) != len(selected_ids):
+        abort(409, description='A source version is no longer available. Save a new consolidation.')
+    try:
+        reports.validate_consolidation_sources(sources)
+    except ValueError as exc:
+        abort(409, description=str(exc))
+    payload = dict(consolidation.frozen, status='endorsed',
+                   endorsed_at=datetime.utcnow().isoformat())
+    updated = db.session.execute(db.update(ConsolidatedReport).where(
+        ConsolidatedReport.id == consolidation.id, ConsolidatedReport.status == 'draft')
+        .values(status='endorsed', frozen=payload))
+    if updated.rowcount != 1:
+        abort(409, description='This consolidation version is no longer awaiting endorsement.')
+    tracking.record_action(consolidation.reference, consolidation.version, 'report_endorsed',
+                           'Endorsed consolidation version', actor_id=current_user.id)
+    db.session.commit()
+    flash('Consolidation endorsed.', 'success')
+    return redirect(url_for('hub_reports.consolidation_detail', consolidation_id=consolidation.id))
+
+
+@reports_bp.route('/consolidation/<int:consolidation_id>/export/<format>')
+@login_required
+@role_required('director')
+def consolidation_export(consolidation_id, format):
+    if format not in ('pdf', 'xlsx'):
+        abort(404)
+    consolidation = db.session.get(ConsolidatedReport, consolidation_id) or abort(404)
+    frozen = consolidation.frozen
+    if not frozen:
+        abort(409, description='No frozen consolidation is available for this version.')
+    stream = reports.export_pdf(frozen) if format == 'pdf' else reports.export_xlsx(frozen)
+    mimetype = ('application/pdf' if format == 'pdf' else
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return send_file(stream, as_attachment=True,
+                     download_name=f'{consolidation.reference}-v{consolidation.version}.{format}',
+                     mimetype=mimetype)
+
+
+@reports_bp.route('/incomplete')
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def incomplete():
+    campus_id = _campus_scope()
+    if campus_id is None:
+        campus_id = request.args.get('campus_id', type=int)
+    rows = reports.incomplete_activities(campus_id, local_now().year, None)
+    return render_template('hub/reports/incomplete.html', rows=rows, campus_id=campus_id)
+
+
+@reports_bp.route('/<int:report_id>')
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def detail(report_id):
+    report = _visible(report_id)
+    return redirect(url_for('workspaces.reports', tab='reports', year=report.year,
+        quarter=report.quarter or 0, record=report.id))
+
+
+@reports_bp.route('/<int:report_id>/forms', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def save_forms(report_id):
+    report = _visible(report_id)
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be edited.')
+    statuses = {}
+    for kind in reports.FORM_KINDS:
+        value = request.form.get(f'forms.{kind}.status')
+        if not value:
+            continue
+        item = dict(status=value, reason=request.form.get(f'forms.{kind}.reason', '').strip())
+        upload = request.files.get(f'forms.{kind}.document')
+        if upload and upload.filename:
+            try:
+                item['document'], _ = save_document(upload)
+            except ValueError as exc:
+                abort(400, description=str(exc))
+        elif (report.form_statuses or {}).get(kind, {}).get('document'):
+            item['document'] = report.form_statuses[kind]['document']
+        statuses[kind] = item
+    try:
+        report.form_statuses = reports.validate_form_statuses(statuses, require_reason=True)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Recorded form applicability and reasons', actor_id=current_user.id)
+    db.session.commit()
+    flash('Form decisions saved. Required forms are not inferred from the template list.', 'success')
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.route('/<int:report_id>/results', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def save_results(report_id):
+    report = _visible(report_id)
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be edited.')
+    expected = {key: request.form.get('expected.' + key, '').strip()[:2000]
+                for key in ('beneficiaries', 'beneficiary_groups', 'volunteers', 'services',
+                            'outcomes')}
+    actual = {key: request.form.get('actual.' + key, '').strip()[:2000]
+              for key in ('beneficiaries', 'beneficiary_groups', 'reported_volunteers',
+                          'services', 'outcomes', 'challenges', 'recommendations',
+                          'survey_summary', 'documented_hours')}
+    report.expected = expected
+    report.actual = actual
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Recorded expected and actual results separately', actor_id=current_user.id)
+    db.session.commit()
+    flash('Results saved. Reported volunteers are separate from attendance evidence.', 'success')
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.route('/<int:report_id>/items/<int:item_id>', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def save_item(report_id, item_id):
+    report = _visible(report_id)
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be edited.')
+    item = db.session.get(HubReportItem, item_id) or abort(404)
+    if item.report_id != report.id:
+        abort(404)
+    item.category = request.form.get('category', '').strip()[:50] or item.category
+    item.conducted = bool(request.form.get('conducted'))
+    item.participated = bool(request.form.get('participated'))
+    codes = [code for code in dict.fromkeys(request.form.getlist(f'item.{item.id}.codes'))
+             if code in categories.LABELS]
+    categories.set_categories(item.activity_id, codes)
+    item.category_codes = [dict(group=code.split('-', 1)[0], code=code,
+                                label=categories.LABELS[code]) for code in codes]
+    raw_count = request.form.get(f'item.{item.id}.beneficiary_encounters', '').strip()
+    if raw_count:
+        if not raw_count.isdigit():
+            abort(400, description='Enter a whole number for beneficiary encounters.')
+        item.beneficiary_encounters = int(raw_count)
+    else:
+        item.beneficiary_encounters = None
+    item.distinct_person_supported = bool(request.form.get(f'item.{item.id}.distinct_person'))
+    basis = request.form.get('beneficiary_basis', '').strip()[:2000]
+    if basis:
+        report.beneficiary_basis = basis
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Updated classification, indicator codes and beneficiary basis', actor_id=current_user.id)
+    db.session.commit()
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.route('/<int:report_id>/exclusions', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def exclusions(report_id):
+    report = _visible(report_id)
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be edited.')
+    entries = [dict(activity_id=raw_id,
+                    reason=request.form.get(f'exclusion.reason.{raw_id}', ''))
+               for raw_id in request.form.getlist('exclusion.activity_id')]
+    try:
+        report.exclusions = reports.build_exclusions(report, entries)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Recorded excluded activities with reasons', actor_id=current_user.id)
+    db.session.commit()
+    flash('Exclusions saved with reasons. Excluded activities are left out of totals.', 'success')
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.route('/<int:report_id>/endorse', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def endorse(report_id):
+    report = _visible(report_id)
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be endorsed.')
+    try:
+        report.frozen = reports.build_frozen(report)
+        report.calculation_version = reports.CALCULATION_VERSION
+        report.status = 'endorsed'
+        report.endorsed_at = datetime.utcnow()
+        report.endorsed_by_id = current_user.id
+        tracking.record_action(report.reference, report.version, 'report_endorsed',
+            'Endorsed report version', actor_id=current_user.id)
+        if report.supersedes_id:
+            prior = db.session.get(HubReport, report.supersedes_id)
+            if prior and prior.status in ('draft', 'returned', 'endorsed'):
+                prior.status = 'superseded'
+                tracking.record_action(prior.reference, prior.version, 'report_superseded',
+                    'Marked superseded by a corrected version', actor_id=current_user.id)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(500, description='Endorsement could not be completed. The draft is unchanged.')
+    flash('Report endorsed. Its totals and evidence references are frozen.', 'success')
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.route('/<int:report_id>/return', methods=['POST'])
+@login_required
+@role_required('director')
+def return_report(report_id):
+    report = _visible(report_id)
+    note = request.form.get('note', '').strip()
+    if len(note) < 3 or len(note) > 2000:
+        abort(400, description='Enter a return reason of 3 to 2,000 characters.')
+    if report.status != 'endorsed':
+        abort(409, description='Only an endorsed report can be returned.')
+    report.status = 'returned'
+    report.return_reason = note
+    tracking.record_action(report.reference, report.version, 'report_returned',
+        'Returned report for correction', reason=note, actor_id=current_user.id)
+    db.session.commit()
+    flash('Report returned with a correction note.', 'success')
+    return redirect(url_for('workspaces.reports', year=report.year, quarter=report.quarter or 0))
+
+
+@reports_bp.route('/<int:report_id>/revise', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def revise(report_id):
+    previous = _visible(report_id)
+    if previous.status != 'returned':
+        abort(409, description='Only a returned report can be revised.')
+    revised = HubReport(reference=previous.reference, version=previous.version + 1,
+        scope=previous.scope, title=previous.title, campus_id=previous.campus_id,
+        year=previous.year, quarter=previous.quarter, status='draft',
+        replaces_id=previous.id, supersedes_id=previous.id,
+        activity_ids=previous.activity_ids, form_statuses=previous.form_statuses,
+        expected=previous.expected, actual=previous.actual,
+        exclusions=previous.exclusions, beneficiary_basis=previous.beneficiary_basis,
+        reporting_deadline_reference=previous.reporting_deadline_reference)
+    db.session.add(revised)
+    db.session.flush()
+    for item in previous.items:
+        db.session.add(HubReportItem(report_id=revised.id, activity_id=item.activity_id,
+            category=item.category, conducted=item.conducted,
+            participated=item.participated, evidence_versions=item.evidence_versions,
+            category_codes=item.category_codes,
+            beneficiary_encounters=item.beneficiary_encounters,
+            distinct_person_supported=item.distinct_person_supported))
+    tracking.record_action(revised.reference, revised.version, 'report_draft',
+        'Created corrected report version', reason=previous.return_reason,
+        actor_id=current_user.id)
+    db.session.commit()
+    flash('New report version created. Earlier versions are retained.', 'success')
+    return redirect(url_for('hub_reports.detail', report_id=revised.id))
+
+
+@reports_bp.route('/<int:report_id>/ovprei', methods=['POST'])
+@login_required
+@role_required('director')
+def ovprei(report_id):
+    report = _visible(report_id)
+    if report.status not in ('endorsed', 'submitted'):
+        abort(409, description='Record onward submission for an endorsed report.')
+    reference = request.form.get('submission_reference', '').strip()
+    raw_date = request.form.get('submitted_at', '')
+    if not reference or not raw_date:
+        abort(400, description='Enter a submission reference and date.')
+    report.ovprei_submitted_at = _date(raw_date, 'the submission date')
+    report.ovprei_reference = reference[:120]
+    report.status = 'submitted'
+    tracking.record_action(report.reference, report.version, 'report_submitted',
+        'Recorded onward submission to OVPREI', reason=reference, actor_id=current_user.id)
+    db.session.commit()
+    flash('OVPREI submission recorded. Record the receipt separately when it arrives.', 'success')
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.route('/<int:report_id>/receipt', methods=['POST'])
+@login_required
+@role_required('director')
+def receipt(report_id):
+    report = _visible(report_id)
+    if report.status != 'submitted' or not report.ovprei_reference:
+        abort(409, description='Record the receipt only after an OVPREI submission exists.')
+    reference = request.form.get('receipt_reference', '').strip()
+    raw_date = request.form.get('received_at', '')
+    if not reference or not raw_date:
+        abort(400, description='Enter a receipt reference and date.')
+    document = None
+    upload = request.files.get('receipt_document')
+    if upload and upload.filename:
+        try:
+            document, _ = save_document(upload)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+    db.session.add(reports.record_receipt(report, reference,
+        _date(raw_date, 'the receipt date'), document))
+    tracking.record_action(report.reference, report.version, 'report_submitted',
+        'Recorded OVPREI receipt', reason=reference, actor_id=current_user.id)
+    db.session.commit()
+    flash('OVPREI receipt recorded separately from the submission.', 'success')
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.route('/<int:report_id>/export/<format>')
+@login_required
+@role_required('director')
+def export(report_id, format):
+    if format not in ('pdf', 'xlsx'):
+        abort(404)
+    report = _visible(report_id)
+    frozen = report.frozen
+    if not frozen:
+        abort(409, description='No frozen version is available for this report.')
+    stream = reports.export_pdf(frozen) if format == 'pdf' else reports.export_xlsx(frozen)
+    reports.record_export(report, format)
+    mimetype = ('application/pdf' if format == 'pdf' else
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return send_file(stream, as_attachment=True,
+                     download_name=f'{report.reference}-v{report.version}.{format}',
+                     mimetype=mimetype)

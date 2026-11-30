@@ -1,5 +1,291 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Current Handoff: Compact legacy screens, 30 November 2026
+
+### UI architecture
+
+- The **prototype SPA is no longer the UI**. `COMPACT_UI_ENABLED` defaults to
+  `false`, so the legacy Flask routes render the screens and keep all server-side
+  flow, forms, redirects, CSRF, authorization and database writes authoritative.
+- The old compact prototype remains only as a design reference (and an offline
+  fixture build under `Stitch Design\prototype` at commit `a916c2a`). It is not
+  served to users.
+- Compact styling is applied per screen through scoped stylesheets in
+  `static/styles/` (`compact-home.css`, `compact-auth.css`,
+  `compact-attention.css`, `compact-public.css`, `compact-volunteer.css`) and
+  rebuilt React bundles in `static/build/`.
+
+### Screen status
+
+- **Structural 1:1 clones on legacy routes:** Home (`/workspaces/home`),
+  Proposals (`/workspaces/annual`), Activities (`/workspaces/activities`),
+  Reports (`/workspaces/reports`), Analytics (`/workspaces/reports?tab=analytics`),
+  Calendar (`/workspaces/calendar`), Needs Attention (`/workspace/follow-up`),
+  Partners (`/workspace/partners`).
+- **Compact styling applied:** public landing, Opportunities, Volunteer Dashboard,
+  Registration History, Volunteer Profile, and the auth companion pages.
+- **Annual call:** the real `Save annual call` form is now inline on the Proposals
+  board and posts to `/hub/calls/<id>/edit`; the previous disclosure wrapper and
+  the AOP shortcut were removed.
+- **AOP Goals** was removed from the sidebar, breadcrumb context, Home shortcut
+  and dashboard card. The underlying Flask routes and goal records remain
+  intact; no data was deleted.
+- Sign-in was returned to the original legacy template at the user's request;
+  it still posts to `/auth/login` with CSRF.
+
+### Verification
+
+- Full HTTP regression sweep for Director, Coordinator, Volunteer and public
+  routes: **0 failures**, all responses HTTP 200.
+- Link crawl through 121 pages per staff role and 81 public pages: **0 broken
+  links**, all followed URLs HTTP < 400.
+- Browser sweep of the cloned staff screens and public Opportunities:
+  **zero console errors**.
+- Flow crawl found Director Home tracking links pointing at the Coordinator-only
+  `/hub/proposals?call_id=...`; `hub_tracking.feed()` now sends Director/Admin to
+  `/workspaces/annual?tab=submissions&call_id=...` instead. All 43 wire checks
+  pass after the fix.
+- "Open consolidation" previously linked to the POST-only `/hub/reports/consolidate`
+  (HTTP 405 on click). The reports DTO and the Proposals board now point to the
+  GET screen `/workspaces/reports?tab=consolidation&year=...&quarter=...`.
+- Prototype-only labels such as "Synthetic demonstration data" were removed from
+  all cloned screens; the remaining scope/role eyebrow text is retained.
+- The Coordinator Activities screen was cloned separately from the Director
+  read-only board: Prepare activity, List/Calendar, schedule/category filters,
+  activity table with real attendance/evidence counts from `api_v1_activities`,
+  and the in-place detail placeholder. `api_v1_activities` now supplies a
+  per-row `summary` (registered, present, evidence files, real readiness gaps,
+  stage, next action). "Complete evidence" opens `detail=documents`.
+- The Complete Evidence screen was cloned from the compact prototype into the
+  legacy `detail=documents` view: header with real reference/status/title/meta,
+  five-step lifecycle progress, MOV checklist, document preview, attendance /
+  participants / details tabs, structured results, and a report-readiness panel.
+  It is driven entirely by real `hub_reports` gaps, milestones, decisions,
+  registrations, and report items; uploads and announcements post to the real
+  Flask endpoints. No verification is faked — applicability and approval stay
+  in the quarterly report workflow.
+- The Coordinator Reports screen was cloned separately from the Director board:
+  Reports & analytics header with a real "Create campus report" form, Reports /
+  Analytics tabs, Year/Period filters and deadline badge, four metric cards,
+  selected-period / prior-quarterly / annual report tables, and a superseded
+  history disclosure. `api_v1_reports` now supplies campus name, per-report
+  coverage counts, a full campus directory, superseded history, and AOP-based
+  annual progress; all figures come from real report and goal records.
+- The Analytics Overview screen was aligned with the compact prototype: inline
+  Overview / Comparisons / Needs attention segmented control with auto-applying
+  filters, real proposal processing time and approval counts, verified attendance,
+  evidence completeness, delivery/category charts, campus source records, and
+  Live operational signals / Data coverage cards. `workspace_analytics` now
+  supplies an `overview` block and the coordinator's campus name; proposals with
+  undated calls and ended-activity windows are handled explicitly.
+- The Calendar screen was aligned with the compact prototype: Sunday-first week
+  grid with first-word activity chips, status select with Published / Cancelled /
+  Unpublished draft options, badge-styled statuses, and an Unpublished Drafts
+  section driven by real saved `activity:new` drafts (reference, title, proposed
+  date, unit and resume link). `api_v1_calendar` now supplies `drafts` and a
+  Sunday-first week layout without changing the shared legacy calendar context.
+- The Coordinator's campus-call screen was also cloned (not just the Director's
+  university-call screen): campus call state, commitment, submission counts,
+  stage summary, real submission-date/commitment forms posting to
+  `/hub/calls/<id>/open` and `/hub/calls/<id>/commitment`, and the account-free
+  public submission link. `api_v1_proposals` now supplies `submission_summary`
+  for those metrics.
+- Cloned screens render with real DTO/data values; where the legacy database has
+  no value the UI shows `Not recorded` or an explicit empty state rather than
+  invented fixture numbers.
+
+### Throwaway database
+
+- `C:\Users\arlro\AppData\Local\Temp\opencode\psu_local_hub.db` is the active local DB.
+- One test partner agency (`LGU Lingayen`, agreement `MOA-2026-04`) was inserted
+  so the cloned Partners table could be verified. It is intentionally **kept as
+  demo data** in this throwaway database; it is not production data.
+
+### Backups
+
+- Full legacy repo/DB backup:
+  `C:\Users\arlro\AppData\Local\Temp\opencode\legacy-system-backup-20261129-225955`
+- Prototype backup (wired Sup 3 UI):
+  `C:\Users\arlro\AppData\Local\Temp\opencode\prototype-backup-20261129-223740`
+
+### Documentation updated
+
+- `README.md`: compact UI status and links to architecture/flow docs.
+- `docs/SYSTEM_DOCUMENTATION.md`: UI presentation layer section.
+- `docs/IMPLEMENTED_SYSTEM_FLOWCHART.md`: UI and Director tracking-link notes;
+  remaining analytics clones clarified.
+
+### Handoff rules
+
+- No commit, push or deploy was authorized. All changes remain in the working tree.
+- Do not reset/checkout away local changes; preserve the working tree.
+- Demo accounts: `coordinator@psu.edu`, `director@psu.edu`, `student@psu.edu`,
+  each with password `password`.
+
+## Current Handoff: Calendar and Analytics, 28 November 2026
+
+- Calendar now opens in React from the staff sidebar and Activities. It uses
+  the existing campus and university calendar queries. Month, day, category
+  and campus are in the URL. Activity links return to the selected date, and
+  keyboard activation focuses the selected-day heading. Original calendar
+  routes and the `legacy=1` fallback remain available.
+- Reports Analytics now opens in React with Overview, Comparisons, and Needs
+  Attention views. Live activity results, approved report versions, and annual
+  targets have their own sections. Year, quarter, campus, and the live activity
+  category are URL filters. Source links carry the reporting period and scope.
+  Analytics preserves the selected year when looking up the Extension Agenda and
+  annual commitments. Overlapping endorsed activity figures are counted once
+  when the saved versions support a breakdown.
+- TypeScript and the six-entry Vite build passed. The workspace/analytics
+  regression suite passed 29 tests, followed by two focused final route checks.
+  Browser checks passed for Coordinator and Director at 1440, 1024 and 375px,
+  including month navigation, selected-day keyboard focus, source links,
+  filters and Back. The isolated demo preview is refreshed on port 5087.
+- Proposal, activity, and report editing still use their Flask forms. Retain
+  the old views and actions during migration. University consolidation
+  submission and receipt are still open product work.
+
+## Current Handoff: Selected records and report versions, 28 November 2026
+
+- React Proposals opens an exact revision with its saved workflow state and
+  signed PDF links. Legacy calls and submissions with no explicit cycle year use
+  their recorded dates for the list. Existing selected-record URLs still open
+  their Flask views. Activities shows the saved stage and derives reporting
+  readiness from attendance and evidence checks. Calendar remains reachable from
+  Activities. Reports shows the selected version, recorded submission and receipt,
+  and exact-version export links. Report drafts stay campus-private even when a
+  Director adds a campus filter.
+- Consolidation now saves the selected current campus versions before the Director
+  endorses them. PDF and Excel use the same saved dataset, including deduplicated
+  activities, categories, campus counts, evidence and exclusions. Report totals
+  without a supported breakdown are left unrecorded when sources overlap.
+  Existing saved exports are retained. The consolidation endorsement route only
+  changes its status and endorsement timestamp.
+- Hub reference allocation takes a transaction lock per record model using the
+  existing system settings table. MySQL uses a locking read to avoid a stale
+  transaction snapshot. SQLite concurrency passed in a test using two connections.
+  Re-saving an activity category keeps its existing row.
+- Local preview uses the cloned demo SQLite at port 5087. Release work still
+  includes the full React migration of calendar, forms, detailed analytics and
+  remaining review actions. The established Flask views are active for those
+  workflows. University consolidation submission and receipt are still open
+  product work. MySQL concurrency, the production image, and the full suite were
+  not tested in this pass.
+
+## Current Handoff: React UI modernization checkpoint, 28 November 2026
+
+### Goal and local status
+
+The user approved the phased React + TypeScript modernization plan. Work remains on
+`codex/ui-workflow-overhaul` in the original local workspace. Nothing was committed,
+pushed, deployed, or written to an operational database. Existing tracked and
+untracked changes were preserved. Flask, SQLAlchemy models/services, role checks,
+drafts, uploads, and mutations remain authoritative.
+
+### Delivered checkpoint
+
+- Same-origin Vite build entries now include Overview, Proposals, Activities, and
+  Reports. Flask serves a legacy fallback when a built entry is unavailable; the
+  workspace routes also accept `legacy=1`.
+- Overview remains a read-only dashboard backed by its existing analytics and
+  queue services. Proposals has read-only Calls, Submissions, and Masterlist lists;
+  detail and approval actions stay on existing Flask pages.
+- Activities has a role-scoped read-only event list and selected-record summary.
+  Existing `details`, `participants`, `documents`, and `results` deep links keep
+  opening their Flask pages. React links carry `view=react` so selections survive.
+- Reports has a read-only, period-filtered version list, explicit unconfigured
+  deadline state, and Director consolidation list. Preparation, endorsement,
+  export, OVPREI submission, and receipt remain distinct Flask actions.
+- Coordinator campus scope is account-derived. Director proposal/report drafts
+  and Director/Admin non-published activity content are filtered from the new APIs.
+  Binary paths and participant rosters are not returned by these list endpoints.
+- Calendar, Needs Attention, Saved Drafts, AOP tools, recognition, notifications,
+  announcements, registration, Coordinator Partners, and other legacy functions
+  remain on their current Flask routes. Director Partners permissions are unchanged.
+
+### Verification and limits
+
+- `npm run build:all`, `node_modules\\.bin\\tsc --noEmit`, and Python compilation of
+  changed Flask routes passed.
+- Focused workspace tests passed: 12 tests, including new campus-scope, private
+  draft, binary/roster omission, selected legacy URL, and report deadline checks.
+- The in-memory Playwright preview passed for Coordinator and Director at 1440px,
+  1024px, and 375px, with URL filters/Back, record selection, keyboard operation,
+  contained table scrolling, and no browser errors. Screenshots and the script are
+  in `tmp/manual-review/`.
+- These are incremental React workspaces, not a full replacement of all proposal,
+  calendar/activity, report-preparation, or analytics screens. Existing detail and
+  action pages still render through Flask. Continue one validated vertical slice at
+  a time before retiring any legacy route.
+- Of the four older report defects below, quarter-in-reference checking, live
+  category persistence, and merging categories from overlapping report versions
+  are already implemented and covered by current source/tests. `next_reference()`
+  skips all existing sequence values but still has a documented cross-worker
+  read-then-insert race; solve that with transaction-safe allocation/retry before
+  release, not by relying on a bounded candidate guess.
+- The full test suite was not run. Existing baseline limitations remain as dated
+  evidence in the older handoff sections. The production Docker image was not built.
+
+### Next work
+
+Continue the approved migration with exact-version proposal detail and review,
+then Activities calendar/preparation/delivery views, then report preparation and
+review/analytics. Preserve existing form submissions, uploads, external flows,
+scope checks, browser history, and selected-record deep links. Add integration
+coverage before switching each old entry route. Resolve the remaining reference
+allocation race before release. Do not deploy, migrate production, or publish
+without separate authorization.
+
+## Current Handoff: Consolidated Design Remake, 28 November 2026
+
+### Goal and status
+
+The current goal is the proposal-driven outreach and volunteer workflow in `C:\Users\arlro\Desktop\Consolidated design.md`, replacing the older flowchart and the earlier Simple Hub plan. The four delivery phases (A correctness/data, B workspace shells, C public layout and accessibility, D verification and release preparation) are implemented locally. The system is NOT committed, pushed, deployed, or migrated against a real database. A dev server is running at `http://127.0.0.1:5000` against the throwaway SQLite at `C:\Users\arlro\AppData\Local\Temp\opencode\psu_local_hub.db`.
+
+### Confirmed decisions and reasons
+
+- Director office is Extension Services Director. Do not treat the Volunteerism Focal Person as interchangeable.
+- Planning reference is the Extension Agenda. The document and identifier are not supplied, so the system shows an explicit unconfigured state. "Director issues an approved AOP" is not a manual requirement.
+- Implementing units follow Campus to College to Academic Department or Degree Program. College-level proposals need no department. Coordinators verify each submission; uncatalogued units stay unverified and are never auto-created in the catalogue. Existing affiliations are not a complete directory and are not inferred from programs or history.
+- Evidence form applicability is decided by the Coordinator per activity with a reason. The five supplied forms remain versioned uploads/templates, not long online questionnaires. Outreach Evaluation is post-activity evaluation, not proposal-approval scoring.
+- Reporting uses calendar quarters. Campus endorsement and university submission dates are not supplied, so the UI shows "Reporting deadline not configured".
+- The external-agency five-working-day post-activity deadline uses a university calendar file. No file is supplied, so no holiday is invented and an unconfigured state is shown.
+- Indicator categories are confirmed: group 69 Outreach (health, nutrition and well-being; lifelong learning; gender equality) and group 82 Volunteerism (environmental protection and conservation; community development; public health). Coordinators may select multiple categories per activity, each code is retained, category totals are shown separately, and each activity is counted once overall. Conducted/Participated remains a separate Coordinator-entered classification from institutional records. This supersedes the earlier deferred-matrix default.
+- Approval coverage requires approving authority, identifier, decision date, supporting document and the exact covered revision for every included proposal. One document may cover several proposals. The Director may return a batch for correction and a new revision is created before re-endorsement. "Confirm Institutional Approval" is gated on complete coverage and notifies the Coordinator. This records external authorization only; it does not replace committee, council, Presidential or BOR decisions.
+- For a returned proposal, the Coordinator's return note states whether a new PDF is required. Prior revisions and approved/endorsed documents are never overwritten.
+
+### Ruled out or deferred
+
+Approving-office accounts, electronic signatures, full online recreation of the five forms, advanced automated impact scoring, HRIS/REI-IS replacement, invented institutional values, and automated inference of service hours or impact from attendance. The old "In-house review of proposal PDFs" step is not part of the implemented workflow; it only remains in source manual text and superseded Desktop planning files.
+
+### Delivered locally
+
+- Phase A: additive schema and migration `migrations/20261127_consolidated_design.sql` with guarded CLI; annual call fields and target/commitment rules; unit hierarchy and verification; proposal accept/return/reject and findings; strict approval coverage and notifications; activity prefill, clearance and calendar state; accomplishment eligibility; categories 69/82; exclusions, consolidation, separate OVPREI receipt, annual reuse; three analytics views with source links.
+- Phase B: four workspace shells (`app/routes/workspaces.py`, `templates/workspaces/*`) wrapping existing `/hub` routes as deep links. Staff navigation leads with Home, Annual Proposals, Activities and Reports & Analytics; Volunteer navigation is unchanged and gets 403 on internal workspaces.
+- Phase C: public submission, receipt, status and unavailable states; Saving/Uploading/validation feedback; scroll and filter preservation; responsive verification at 1440, 1024, 768 and 390 px with 44 px targets, visible focus, contrast checks and screenshots.
+- Phase D: isolated-DB migration rehearsal and clean baseline for the two known legacy UI suites; full two-campus E2E; release summary in `docs/qa/CONSOLIDATED_PHASE_D_RELEASE.md`.
+
+Key files: `docs/CONSOLIDATED_DESIGN_IMPLEMENTATION_PLAN.md`, `docs/qa/CONSOLIDATED_PHASE_A_*.md`, `CONSOLIDATED_PHASE_B.md`, `CONSOLIDATED_PHASE_C.md`, `CONSOLIDATED_PHASE_D_*.md`, `app/models/simple_hub.py`, `app/routes/workspaces.py`, `app/routes/simple_hub.py`, `app/routes/hub_public.py`, `app/routes/hub_reports.py`, `app/services/hub_*.py`, `templates/workspaces/*`, `templates/public/*`, `migrations/20261126_simple_hub.sql`, `migrations/20261127_consolidated_design.sql`.
+
+### Verification
+
+81 focused tests passed in Phase C; Phase D baseline added 33 passed / 3 xfailed registration tests and 13 passed UI-structure tests. Two-campus E2E (4 tests) passed. Migration rehearsal on an isolated SQLite file reported 53 schema changes, applied cleanly, retained legacy rows, and was idempotent on rerun. Python compile, Jinja parse (178 templates), whitespace and `npm run build` passed. Phase C screenshots are in `C:\Users\arlro\AppData\Local\Temp\opencode\phase_c_shots\`. CodeGraph status reports the index is up to date. The full suite is not green: stray `instance/*/tests/` duplicate module names cause collection errors, and the long full run did not complete within 15 minutes; sampled remaining failures are pre-existing obsolete assertions, not Phase A-D regressions.
+
+### Next step and open items
+
+Fix the four source defects found in Phase D before treating the system as release-ready:
+
+1. `app/services/hub_tracking.py:216-229`: `next_reference()` returns an unchecked candidate after three collisions, so a UNIQUE insert can fail. Check all candidates and retry on `IntegrityError` under a transaction lock.
+2. `app/routes/hub_reports.py:132`: the QR suffix is added after the uniqueness check, allowing duplicate `QR-2026-0001-Q4`. Include the suffix in generation and checking.
+3. `app/routes/hub_reports.py:405-408`: indicator codes are saved only on the report item; no route calls `hub_categories.set_categories()` (`app/services/hub_categories.py:19`). Persist live categories in the save-item path.
+4. `app/services/hub_analytics.py:271-282`: `setdefault()` keeps the first empty category list across overlapping reports and drops codes. Merge or replace when new codes exist.
+
+Institutional values still needed: Extension Agenda document and identifier, verified unit directory, evidence-applicability checklist content, reporting dates and references, university calendar file, and retention/private-link expiry policy. These currently render as explicit unconfigured states.
+
+Production migration, deployment and publishing require separate authorization. Preserve all pre-existing uncommitted work, including follow_up.html, AOP and external-agency changes, and the local demo seed constrained to the approved throwaway SQLite file.
+
+Skills used during this work: antislop core/UI/Human/layoutmobile in during-work mode, ponytail full, frontend-design, web-design-guidelines, browser, caveman. The headroom skill was loaded after the AGENTS.md update but was not applied because no token-compression task was in scope.
+
 ## External Participant Entry Clarification, 25 November 2026
 
 Upcoming approved activities missing an end time now show actionable guidance

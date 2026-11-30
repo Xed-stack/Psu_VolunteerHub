@@ -1,11 +1,28 @@
 """Shared presentation helpers for server-rendered search and navigation."""
 import re
+import json
 from datetime import timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode, urlsplit, parse_qs
-from flask import request, url_for
+from flask import abort, current_app, request, url_for
 from flask_login import current_user
 from markupsafe import Markup, escape
 from app.help_center import contextual_help
+
+
+def vite_entry(source):
+    """Return one built Vite entry, or None when static assets are unavailable."""
+    manifest_path = Path(current_app.static_folder) / 'build' / '.vite' / 'manifest.json'
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    entry = manifest.get(source)
+    return entry if entry and entry.get('file') else None
+
+
+def staff_vite_entry(source):
+    return vite_entry(source) or abort(503, description='This staff workspace is temporarily unavailable.')
 
 
 def utc_record_time(value):
@@ -178,6 +195,31 @@ PAGES.update({'finding_reviews.detail':('follow_up','Finding Review'), 'workspac
               'workspace.recognition':('reports','Outstanding Recognition'), 'workspace.people_insights':('reports','People Insights'),
               'director.activity_calendar':('calendar','University Calendar'),'coordinator.activity_calendar':('calendar','Campus Calendar')})
 
+# Simple Hub pages use their own sections so sidebar and mobile active states stay separate.
+PAGES.update({
+    'hub.calls':('hub_calls','Proposal Calls'), 'hub.call_new':('hub_calls','Upload Call Memorandum'),
+    'hub.call_detail':('hub_calls','Call Detail'), 'hub.call_open':('hub_calls','Campus Call'),
+    'hub.proposals':('hub_proposals','Department Proposals'),
+    'hub.proposal_review':('hub_proposals','Proposal Review'),
+    'hub.masterlists':('hub_masterlists','Proposal Masterlists'),
+    'hub.masterlist_detail':('hub_masterlists','Masterlist Detail'),
+    'hub.tracking_list':('hub_tracking','Document Tracking'),
+    'hub.activities':('hub_activities','Activity Drafts'), 'hub.activity_start':('hub_activities','Create Activity'),
+    'hub.activity_review':('hub_activities','Activity Review'),
+    'hub.analytics':('hub_analytics','Analytics'),
+    'hub_reports.templates':('hub_reports','Working Form Templates'),
+    'hub_reports.index':('hub_reports','Reports and Evidence'), 'hub_reports.detail':('hub_reports','Report Detail'),
+})
+
+# Compact workspace shells. Sections also cover the legacy deep-link endpoints.
+PAGES.update({
+    'workspaces.home':('ws_home','Home'),
+    'workspaces.annual':('ws_annual','Annual Proposals'),
+    'workspaces.activities':('ws_activities','Activities'),
+    'workspaces.reports':('ws_reports','Reports & Analytics'),
+    'calendar_workspace.calendar':('calendar','Calendar'),
+})
+
 
 def presentation_context():
     endpoint = request.endpoint or ''
@@ -242,6 +284,7 @@ def presentation_context():
         ('/workspace/campuses/','Back to Campus Workspace'),('/workspace/follow-up','Back to Needs Attention'),
         ('/workspace/activities','Back to Activities'),
         ('/director/calendar','Back to Calendar'),('/coordinator/calendar','Back to Calendar'),
+        ('/workspaces/calendar','Back to Calendar'),
         ('/workspace/overview','Back to Overview'),('/annual-goals','Back to Annual Evidence')]
         if previous.startswith(prefix)),None)
     return dict(ui_section=section, ui_page_title=title, ui_filters=chips,ui_return_label=return_label,

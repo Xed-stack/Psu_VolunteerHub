@@ -313,6 +313,88 @@ def migrate_finding_reviews_command(database, dry_run):
     click.echo(f'{"Dry run" if dry_run else "Applied"}: {len(changes)} schema changes.')
 
 
+@click.command('migrate-external-agency')
+@click.option('--database', required=True, help='Exact configured database name.')
+@click.option('--dry-run', is_flag=True, help='Inspect without changing schema or data.')
+@with_appcontext
+def migrate_external_agency_command(database, dry_run):
+    """Add agency fields to external roster groups without changing records."""
+    from app.external_agency_migration import migrate_external_agency
+    try:
+        changes = migrate_external_agency(db.engine, database, dry_run)
+    except (ValueError, SQLAlchemyError) as exc:
+        raise click.ClickException(str(exc) if isinstance(exc, ValueError) else 'Migration interrupted; inspect the schema before retrying.') from None
+    for change in changes:
+        click.echo(change)
+    click.echo(f'{"Dry run" if dry_run else "Applied"}: {len(changes)} schema changes.')
+
+
+@click.command('migrate-simple-hub')
+@click.option('--database', required=True, help='Exact configured database name.')
+@click.option('--dry-run', is_flag=True, help='Inspect without changing schema or data.')
+@with_appcontext
+def migrate_simple_hub_command(database, dry_run):
+    """Add Simple Hub proposal tables without touching existing activities."""
+    from app.simple_hub_migration import migrate_simple_hub
+    try:
+        plan = migrate_simple_hub(db.engine, database, dry_run)
+    except (ValueError, SQLAlchemyError) as exc:
+        raise click.ClickException(str(exc) if isinstance(exc, ValueError) else
+                                   'Migration interrupted. Inspect the schema before retrying.') from None
+    for statement in plan:
+        click.echo(statement)
+    click.echo(f'{"Dry run" if dry_run else "Applied"}: {len(plan)} schema changes.')
+
+
+@click.command('migrate-consolidated-design')
+@click.option('--database', required=True, help='Exact configured database name.')
+@click.option('--dry-run', is_flag=True, help='Inspect and list changes without applying them.')
+@with_appcontext
+def migrate_consolidated_design_command(database, dry_run):
+    """Add consolidated design fields without changing existing records."""
+    from app.simple_hub_migration import migrate_consolidated_design
+    try:
+        plan = migrate_consolidated_design(db.engine, database, dry_run)
+    except (ValueError, SQLAlchemyError) as exc:
+        raise click.ClickException(str(exc) if isinstance(exc, ValueError) else
+                                   'Migration interrupted. Inspect the schema before retrying.') from None
+    for statement in plan:
+        click.echo(statement)
+    click.echo(f'{"Dry run" if dry_run else "Applied"}: {len(plan)} schema changes.')
+
+
+@click.command('seed-simple-hub-demo')
+@click.option('--database', required=True, help='Approved throwaway SQLite path.')
+@with_appcontext
+def seed_simple_hub_demo_command(database):
+    """Seed the disposable local hub only. Refuses every other database."""
+    from app.simple_hub_demo import SeedRefused, seed_simple_hub_demo
+    try:
+        result = seed_simple_hub_demo(database)
+    except SeedRefused as exc:
+        raise click.ClickException(str(exc)) from None
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise click.ClickException('Seed failed; no demo changes were committed.') from None
+    click.echo(f'Simple Hub demo: {result}.')
+
+
+@click.command('seed-home-demo')
+@click.option('--database', required=True, help='Approved isolated React preview SQLite path.')
+@with_appcontext
+def seed_home_demo_command(database):
+    """Fill Home verification figures in the isolated React preview only."""
+    from app.home_demo import SeedRefused, seed_home_demo
+    try:
+        result = seed_home_demo(database)
+    except SeedRefused as exc:
+        raise click.ClickException(str(exc)) from None
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise click.ClickException('Home seed failed; no changes were committed.') from None
+    click.echo(f'Home demo: {result}.')
+
+
 def register_commands(app):
     from app.demo_dataset import reset_and_seed_demo
     from app.presentation_dataset import reset_and_seed_presentation
@@ -333,6 +415,11 @@ def register_commands(app):
     app.cli.add_command(migrate_workspace_command)
     app.cli.add_command(migrate_proposals_command)
     app.cli.add_command(migrate_finding_reviews_command)
+    app.cli.add_command(migrate_external_agency_command)
+    app.cli.add_command(migrate_simple_hub_command)
+    app.cli.add_command(migrate_consolidated_design_command)
+    app.cli.add_command(seed_simple_hub_demo_command)
+    app.cli.add_command(seed_home_demo_command)
 
 
 @click.command('sync-campus-catalogue')

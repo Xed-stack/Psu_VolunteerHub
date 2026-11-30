@@ -1,0 +1,94 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% from 'hub/components.html' import tracking_strip with context %}
+{% block title %}{{ report.title }} · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub_reports.index') }}">Back to Reports</a>
+  <header class="page-heading"><div><h1>{{ report.title }}</h1><p>{{ report.reference }} · Version {{ report.version }} · {{ report.status|capitalize }}{% if report.quarter %} · {{ report.year }} Q{{ report.quarter }}{% endif %}{% if report.consolidated %} · Consolidated{% endif %}</p>
+    {% if report.status == 'superseded' %}<p role="status">A corrected version replaces this one. It remains readable but does not contribute to current totals.</p>{% endif %}
+  </div>
+    {% if current_user.role == 'director' and report.status in ('endorsed','submitted','superseded') %}<div class="hub-actions"><a class="btn btn--primary" href="{{ url_for('hub_reports.export',report_id=report.id,format='pdf') }}">Export PDF</a><a class="btn btn--outline" href="{{ url_for('hub_reports.export',report_id=report.id,format='xlsx') }}">Export XLSX</a></div>{% endif %}
+  </header>
+  <div id="history">{{ tracking_strip(report.reference, state, actions) }}</div>
+  <section class="panel" role="status"><h2>Reporting deadline</h2><p>{{ deadline.label }}{% if deadline.reference %} · Reference: {{ deadline.reference }}{% endif %}</p></section>
+  <section class="panel"><h2>Supplied Forms</h2><p>Record each form as Required or Not applicable with a reason. The template list does not make any form mandatory, and no form is scored with a decimal value. Post-activity evaluation records what happened; it is not proposal approval scoring.</p>
+    {% if report.status == 'draft' and current_user.role == 'coordinator' %}<form method="post" action="{{ url_for('hub_reports.save_forms',report_id=report.id) }}" enctype="multipart/form-data" class="hub-form">{% include 'partials/csrf_field.html' %}
+      {% for kind in form_kinds %}<fieldset><legend>{{ form_labels[kind] }}</legend>
+        {% set decision=report.form_statuses.get(kind,{}) %}
+        <label class="field"><span>Decision</span><select name="forms.{{ kind }}.status"><option value="" {{ 'selected' if not decision.get('status') }}>Not recorded</option><option value="required" {{ 'selected' if decision.get('status') == 'required' }}>Required</option><option value="not_applicable" {{ 'selected' if decision.get('status') == 'not_applicable' }}>Not applicable</option></select></label>
+        <label class="field"><span>Reason for this decision</span><input name="forms.{{ kind }}.reason" maxlength="2000" value="{{ decision.get('reason','') }}"></label>
+        <label class="field"><span>Uploaded document</span><input type="file" name="forms.{{ kind }}.document" accept=".pdf,.docx"></label>
+      </fieldset>{% endfor %}
+      <button class="btn btn--primary" type="submit">Save Form Decisions</button>
+    </form>{% else %}
+      <ul class="hub-list">{% for kind in form_kinds %}{% set decision=report.form_statuses.get(kind,{}) %}<li><div><strong>{{ form_labels[kind] }}</strong><span class="hub-kind">{{ decision.get('status','Not recorded')|capitalize }}{% if decision.get('reason') %} · {{ decision.reason }}{% endif %}</span></div>{% if form_urls.get(kind) %}<a href="{{ form_urls[kind].view }}">View document</a>{% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+  <section class="panel"><h2>Expected and Actual Results</h2>
+    <p class="scope-note">Expected results remain separate from actual results. Attendance is evidence of presence, not impact, satisfaction or service hours.</p>
+    {% if report.status == 'draft' and current_user.role == 'coordinator' %}<form method="post" action="{{ url_for('hub_reports.save_results',report_id=report.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+      <fieldset><legend>Expected</legend>{% for key,label in [('beneficiaries','Expected beneficiaries'),('beneficiary_groups','Expected beneficiary groups'),('volunteers','Expected volunteers'),('services','Expected services'),('outcomes','Expected outcomes')] %}<label class="field"><span>{{ label }}</span><input name="expected.{{ key }}" maxlength="2000" value="{{ report.expected.get(key,'') }}"></label>{% endfor %}</fieldset>
+      <fieldset><legend>Actual</legend>{% for key,label in [('beneficiaries','Actual beneficiaries'),('beneficiary_groups','Actual beneficiary groups'),('reported_volunteers','Reported volunteers'),('services','Services delivered'),('outcomes','Immediate outcomes'),('challenges','Challenges'),('recommendations','Recommendations'),('survey_summary','Verified survey summary'),('documented_hours','Documented hours')] %}<label class="field"><span>{{ label }}</span><input name="actual.{{ key }}" maxlength="2000" value="{{ report.actual.get(key,'') }}"></label>{% endfor %}</fieldset>
+      <button class="btn btn--primary" type="submit">Save Results</button>
+    </form>{% else %}
+      <dl class="hub-tracking">{% for key,value in report.expected.items() %}<div><dt>Expected {{ key|replace('_',' ') }}</dt><dd>{{ value }}</dd></div>{% endfor %}{% for key,value in report.actual.items() %}<div><dt>Actual {{ key|replace('_',' ') }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+    {% endif %}
+  </section>
+  <section class="panel" id="activities"><h2>Included Activities and Indicators</h2>
+    <p>Conducted and Participated are a separate Coordinator classification. Indicator codes come from groups 69 Outreach and 82 Volunteerism. One activity counts once overall, even with several codes.</p>
+    {% if items %}<ul class="hub-list">{% for item in items %}<li><div><strong>{{ item.event.title if item.event else 'Activity unavailable' }}</strong><span class="hub-kind">Primary category: {{ item.category }} · Conducted {{ 'yes' if item.conducted else 'no' }} · Participated {{ 'yes' if item.participated else 'no' }}</span>
+      {% if item.category_codes %}<span class="hub-kind">Indicator codes: {{ item.category_codes|map(attribute='code')|join(', ') }}</span>{% endif %}
+      <span class="hub-kind">Beneficiary encounters: {{ item.beneficiary_encounters if item.beneficiary_encounters is not none else 'Not recorded' }} · Distinct person supported: {{ 'yes' if item.distinct_person_supported else 'no' }}</span></div>
+      {% if report.status == 'draft' and current_user.role == 'coordinator' %}<form method="post" action="{{ url_for('hub_reports.save_item',report_id=report.id,item_id=item.id) }}" class="hub-form">
+        {% include 'partials/csrf_field.html' %}
+        <label class="field"><span>Category</span><input name="category" value="{{ item.category }}" maxlength="50"></label>
+        <label class="hub-check"><input type="checkbox" name="conducted" {{ 'checked' if item.conducted }}> Conducted</label>
+        <label class="hub-check"><input type="checkbox" name="participated" {{ 'checked' if item.participated }}> Participated</label>
+        {% set selected = item.category_codes|map(attribute='code')|list %}
+        {% for group, group_data in categories.GROUPS.items() %}<fieldset><legend>Group {{ group }} · {{ group_data[0] }}</legend>
+          {% for code, label in group_data[1] %}<label class="hub-check"><input type="checkbox" name="item.{{ item.id }}.codes" value="{{ code }}" {{ 'checked' if code in selected }}> {{ code }} · {{ label }}</label>{% endfor %}
+        </fieldset>{% endfor %}
+        <label class="field"><span>Beneficiary encounters</span><input type="number" name="item.{{ item.id }}.beneficiary_encounters" min="0" step="1" value="{{ item.beneficiary_encounters if item.beneficiary_encounters is not none else '' }}"></label>
+        <label class="hub-check"><input type="checkbox" name="item.{{ item.id }}.distinct_person" {{ 'checked' if item.distinct_person_supported }}> Distinct person supported</label>
+        <button class="btn btn--outline" type="submit">Save Activity</button>
+      </form>{% endif %}
+    </li>{% endfor %}</ul>{% else %}<p role="status">No activities are included in this report.</p>{% endif %}
+  </section>
+  {% if report.status == 'draft' and current_user.role == 'coordinator' and items %}<section class="panel"><h2>Exclusions</h2>
+    <p>Check an activity only when it should be left out of the report. Every exclusion needs a reason.</p>
+    <form method="post" action="{{ url_for('hub_reports.exclusions',report_id=report.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+      {% set excluded = report.exclusions|map(attribute='activity_id')|list %}
+      {% for item in items %}<fieldset><legend>{{ item.event.title if item.event else 'Activity ' ~ item.activity_id }}</legend>
+        <label class="hub-check"><input type="checkbox" name="exclusion.activity_id" value="{{ item.activity_id }}" {{ 'checked' if item.activity_id in excluded }}> Exclude this activity</label>
+        {% set matched = report.exclusions|selectattr('activity_id','equalto',item.activity_id)|list %}
+        <label class="field"><span>Reason</span><input name="exclusion.reason.{{ item.activity_id }}" maxlength="2000" value="{{ matched[0].reason if matched else '' }}"></label>
+      </fieldset>{% endfor %}
+      <button class="btn btn--outline" type="submit">Save Exclusions</button>
+    </form>
+  </section>{% endif %}
+  {% if report.exclusions %}<section class="panel"><h2>Recorded Exclusions</h2><ul class="hub-list">{% for entry in report.exclusions %}<li>Activity {{ entry.activity_id }} · {{ entry.reason }}</li>{% endfor %}</ul></section>{% endif %}
+  {% if report.status == 'draft' and current_user.role == 'coordinator' %}<section class="panel"><form method="post" action="{{ url_for('hub_reports.endorse',report_id=report.id) }}">{% include 'partials/csrf_field.html' %}<p>This version will become read-only. Later corrections will be saved as a new version.</p><button class="btn btn--primary" type="submit">Endorse to Director</button></form></section>{% endif %}
+  {% if frozen %}<section class="panel" id="summary"><h2>Endorsed Version</h2><p>Endorsed On: {{ frozen.endorsed_at or 'Not recorded' }} · Recorded Present: {{ frozen.attendance_verified }}</p>
+    <p>Overall activity count: <strong>{{ frozen.overall_count }}</strong> · Conducted: {{ frozen.conducted_count }} · Participated: {{ frozen.participated_count }}</p>
+    <p>Beneficiary encounters: {{ frozen.beneficiary_encounters }} · Distinct person supported: {{ 'yes' if frozen.distinct_person_supported else 'no' }}{% if frozen.beneficiary_basis %} · Basis: {{ frozen.beneficiary_basis }}{% endif %}</p>
+    <p>Reporting deadline: {{ frozen.deadline.label if frozen.deadline else 'Reporting deadline not configured' }}</p>
+    <ul class="hub-list">{% for entry in frozen.category_totals %}<li><span>{{ entry.code }} · {{ entry.label }}</span><strong>{{ entry.count }}</strong></li>{% endfor %}</ul>
+    {% if frozen.exclusions %}<p>Excluded: {% for entry in frozen.exclusions %}Activity {{ entry.activity_id }} ({{ entry.reason }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+    <p class="scope-note">Exports use this snapshot, not live data. Supporting documents and named rosters are excluded. Evidence entries keep names and versions only, never private file paths or binaries.</p>
+  </section>{% endif %}
+  {% if current_user.role == 'director' and report.status == 'endorsed' %}<section class="panel"><h2>Director Review</h2>
+    <form method="post" action="{{ url_for('hub_reports.return_report',report_id=report.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}<label class="field"><span>Return reason</span><textarea name="note" rows="2" required minlength="3" maxlength="2000"></textarea></label><button class="btn btn--outline" type="submit" data-confirm="Return this endorsed version for correction?">Return for Correction</button></form>
+    <form method="post" action="{{ url_for('hub_reports.ovprei',report_id=report.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}<label class="field"><span>OVPREI submission reference</span><input name="submission_reference" required maxlength="120"></label><label class="field"><span>Submission date</span><input type="date" name="submitted_at" required></label><button class="btn btn--primary" type="submit" data-confirm="Record this onward submission to OVPREI?">Record OVPREI Submission</button></form>
+  </section>{% endif %}
+  {% if current_user.role == 'director' and report.status == 'submitted' %}<section class="panel"><h2>OVPREI Submission and Receipt</h2>
+    <p>Submission reference: {{ report.ovprei_reference or 'Not recorded' }}{% if report.ovprei_submitted_at %} · {{ report.ovprei_submitted_at.strftime('%d %b %Y') }}{% endif %}</p>
+    {% if receipt %}<p role="status">Receipt {{ receipt.reference }} received {{ receipt.received_at.strftime('%d %b %Y, %I:%M %p') }}. This is a separate record from the submission.</p>
+    {% else %}<p role="status">No receipt has been recorded yet.</p>
+      <form method="post" action="{{ url_for('hub_reports.receipt',report_id=report.id) }}" enctype="multipart/form-data" class="hub-form">{% include 'partials/csrf_field.html' %}
+        <label class="field"><span>Receipt reference</span><input name="receipt_reference" required maxlength="120"></label>
+        <label class="field"><span>Date received</span><input type="date" name="received_at" required></label>
+        <label class="field"><span>Receipt document, if supplied</span><input type="file" name="receipt_document" accept=".pdf,.docx"></label>
+        <button class="btn btn--outline" type="submit">Record Receipt</button>
+      </form>{% endif %}
+  </section>{% endif %}
+  {% if current_user.role == 'coordinator' and report.status == 'returned' %}<section class="panel"><h2>Correction</h2><p>Return reason: {{ report.return_reason }}</p><form method="post" action="{{ url_for('hub_reports.revise',report_id=report.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit" data-confirm="Create a corrected version? This version will be marked superseded when the correction is endorsed.">Create Corrected Version</button></form></section>{% endif %}
+</div>{% endblock %}

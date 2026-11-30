@@ -1,0 +1,90 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% block title %}Analytics · PSU Volunteer Hub{% endblock %}
+{% macro view_link(key, label, active) %}<a class="btn {{ 'btn--primary' if active == key else 'btn--outline' }}" href="{{ view_url|default(url_for('hub.analytics', **dict(request.args.to_dict(), view=key))) }}{% if view_url %}&amp;view={{ key }}{% endif %}"{{ ' aria-current="page"' if active == key else '' }}>{{ label }}</a>{% endmacro %}
+{% macro metric_list(title, metrics) %}{% if metrics %}<h3>{{ title }}</h3><ul class="hub-list">{% for metric in metrics %}<li><div><strong>{{ metric.label }}</strong><span class="hub-kind">{{ metric.note }}</span></div><a href="{{ metric.url }}" aria-label="{{ metric.label }}: {{ metric.value if metric.value is not none else 'Not recorded' }}">{{ metric.value if metric.value is not none else 'Not recorded' }}</a></li>{% endfor %}</ul>{% endif %}{% endmacro %}
+{% macro breakdown(label, groups, url) %}{% if groups %}<details class="hub-timeline"><summary>View {{ label }} source table</summary><div class="table-scroll" tabindex="0" role="region" aria-label="{{ label }} source table"><table class="hub-table"><thead><tr><th scope="col">{{ label }}</th><th scope="col">Activities</th><th scope="col">Source</th></tr></thead><tbody>{% for name, count in groups.items() %}<tr><th scope="row">{{ name }}</th><td>{{ count }}</td><td><a href="{{ url }}" aria-label="{{ label }}: {{ name }}, {{ count }} activities">Open authorized source records</a></td></tr>{% endfor %}</tbody></table></div></details>{% else %}<p class="scope-note">No {{ label|lower }} records in this scope.</p>{% endif %}{% endmacro %}
+{% macro category_group(group) %}<details class="hub-timeline"><summary>Group {{ group.group }} · {{ group.title }} category codes</summary><div class="table-scroll" tabindex="0" role="region" aria-label="Group {{ group.group }} category totals"><table class="hub-table"><thead><tr><th scope="col">Code</th><th scope="col">Category</th><th scope="col">Activities</th><th scope="col">Source</th></tr></thead><tbody>{% for code in group.codes %}<tr><th scope="row">{{ code.code }}</th><td>{{ code.label }}</td><td>{{ code.count }}</td><td><a href="{{ code.url }}" aria-label="{{ code.code }} {{ code.label }}: {{ code.count }} activities">Open authorized source records</a></td></tr>{% endfor %}</tbody></table></div></details>{% endmacro %}
+{% block content %}<div class="proposal-page">
+  <header class="page-heading"><div><h1>Analytics</h1><p>Every total links to its authorized source records. Live results and endorsed accomplishments are shown separately.</p></div></header>
+  {% set active = request.args.get('view', 'overview') %}{% if active not in ['overview', 'comparisons', 'needs_attention'] %}{% set active = 'overview' %}{% endif %}
+  {% set views = live.views %}
+  <nav class="hub-actions" aria-label="Analytics views">{{ view_link('overview', 'Overview', active) }}{{ view_link('comparisons', 'Comparisons', active) }}{{ view_link('needs_attention', 'Needs Attention', active) }}</nav>
+
+  <form class="panel hub-form hub-form--inline" method="get">{% include 'partials/csrf_field.html' %}
+    <input type="hidden" name="view" value="{{ active }}">
+    <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ filters.year }}"></label>
+    <label class="field"><span>Quarter</span><select name="quarter"><option value="">All quarters</option>{% for number in [1,2,3,4] %}<option value="{{ number }}" {{ 'selected' if filters.quarter == number }}>Q{{ number }}</option>{% endfor %}</select></label>
+    {% if current_user.role != 'coordinator' %}<label class="field"><span>Campus</span><select name="campus_id"><option value="">All campuses</option>{% for campus in campuses %}<option value="{{ campus.id }}" {{ 'selected' if filters.campus_id == campus.id }}>{{ campus.name }}</option>{% endfor %}</select></label>{% endif %}
+    <label class="field"><span>Category</span><input name="category" maxlength="50" value="{{ filters.category or '' }}"></label>
+    <button class="btn btn--primary" type="submit">Apply Filters</button>
+  </form>
+
+  {% if active == 'overview' %}
+  <section class="panel" aria-labelledby="live-title"><h2 id="live-title">Live Results</h2>
+    <p class="scope-note">Read from current operational records. Attendance is verified presence, not impact, satisfaction or service hours.</p>
+    {{ metric_list('Headline values', views.overview.headline) }}
+    {% for group in [('Proposal processing',live.proposals),('Activities and participation',live.activities),('Data coverage',live.coverage),('Reporting gaps',live.gaps)] %}{{ metric_list(group[0], group[1]) }}{% endfor %}
+    <h3>Accomplishment categories</h3>
+    <p class="scope-note">Group 69 and group 82 totals are shown separately with their codes. An activity with several categories is counted once in the overall total.</p>
+    {% for group in views.overview.category_groups %}<p><strong>Group {{ group.group }} · {{ group.title }}</strong>: <a href="{{ group.url }}" aria-label="Group {{ group.group }} {{ group.title }} total: {{ group.total }} activities">{{ group.total }}</a> activities.</p>{{ category_group(group) }}{% endfor %}
+    <p><strong>Overall documented activities</strong>: <a href="{{ url_for('hub_reports.index') }}" aria-label="Overall documented activities: {{ views.overview.overall_count if views.overview.overall_count is not none else 'Not recorded' }}">{{ views.overview.overall_count if views.overview.overall_count is not none else 'Not recorded' }}</a>. One activity is counted once, and superseded versions are excluded.</p>
+    <h3>Results by source dimension</h3><p class="scope-note">Open a source table to see each contributing value and its authorized record link.</p>
+    {% for label, groups, url in views.overview.results_by %}{{ breakdown(label, groups, url) }}{% endfor %}
+  </section>
+
+  <section class="panel" aria-labelledby="endorsed-title"><h2 id="endorsed-title">Endorsed Accomplishments</h2>
+    <p class="scope-note">Totals come from current frozen endorsed versions only. Superseded versions are listed for history and are never added again.</p>
+    {% if endorsed.reports %}<ul class="hub-list">{% for row in endorsed.reports %}<li><div><strong>{{ row.label }}</strong><span class="hub-kind">{{ row.note }}</span></div><a href="{{ row.url }}" aria-label="Open read-only source record {{ row.label }}: {{ row.value }}">{{ row.value }}</a></li>{% endfor %}</ul>
+      {% if endorsed.totals %}<h3>Frozen category totals</h3><ul class="hub-list">{% for name,count in endorsed.totals.items() %}<li><span>{{ name }}</span><a href="{{ url_for('hub_reports.index') }}" aria-label="Frozen {{ name }}: {{ count }} activities">{{ count }}</a></li>{% endfor %}</ul>{% endif %}
+    {% else %}<p>No endorsed report versions in this scope. Endorsed versions appear here after a campus Coordinator endorses a report.</p>{% endif %}
+    {% if endorsed.superseded %}<h3>Superseded history</h3><ul class="hub-list">{% for row in endorsed.superseded %}<li><div><strong>{{ row.label }}</strong><span class="hub-kind">{{ row.note }}</span></div><a href="{{ row.url }}" aria-label="Open read-only superseded record {{ row.label }}"><span class="badge badge--neutral">Superseded</span></a></li>{% endfor %}</ul>{% endif %}
+    <p class="scope-note">{{ views.overview.beneficiary_basis }} Distinct-person claims are shown only where evidence is recorded; quarterly distinct-person counts are never summed into an annual claim.</p>
+  </section>
+  {% endif %}
+
+  {% if active == 'comparisons' %}
+  <section class="panel" aria-labelledby="comparison-title"><h2 id="comparison-title">University target and campus commitments</h2>
+    <p class="scope-note">Targets and commitments are entered separately. Neither is changed by this comparison. Missing values stay unrecorded rather than zero.</p>
+    {% set comparison = views.comparisons %}
+    <h3>Planning reference</h3><ul class="hub-list"><li><div><strong>{{ comparison.planning.title }}</strong><span class="hub-kind">{{ comparison.planning.note }}</span></div><a href="{{ comparison.planning.url }}" aria-label="Planning reference: {{ comparison.planning.label }}">{{ comparison.planning.label }}</a></li></ul>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Target and commitments"><table class="hub-table"><thead><tr><th scope="col">Measure</th><th scope="col">Value</th><th scope="col">Source</th></tr></thead><tbody>
+      <tr><th scope="row">University activity target</th><td>{{ comparison.target.value if comparison.target.value is not none else 'Not recorded' }}</td><td><a href="{{ comparison.target.url }}" aria-label="University activity target: {{ comparison.target.value if comparison.target.value is not none else 'Not recorded' }}">Open authorized source record</a></td></tr>
+      {% for row in comparison.commitments %}<tr><th scope="row">{{ row.campus }} commitment</th><td>{{ row.value if row.value is not none else 'Not recorded' }}</td><td><a href="{{ row.url }}" aria-label="{{ row.campus }} commitment: {{ row.value if row.value is not none else 'Not recorded' }}">Open authorized source record</a></td></tr>{% endfor %}
+      <tr><th scope="row">Summed campus commitments</th><td>{{ comparison.commitment_sum.value if comparison.commitment_sum.value is not none else 'Not recorded' }}</td><td><a href="{{ comparison.commitment_sum.url }}" aria-label="Summed campus commitments: {{ comparison.commitment_sum.value if comparison.commitment_sum.value is not none else 'Not recorded' }}">Open authorized source records</a></td></tr>
+      <tr><th scope="row">Commitments minus target</th><td>{{ comparison.difference.value if comparison.difference.value is not none else 'Not recorded' }}{% if comparison.overachievement %} · Overachievement{% endif %}</td><td><a href="{{ comparison.difference.url }}" aria-label="Commitments minus target: {{ comparison.difference.value if comparison.difference.value is not none else 'Not recorded' }}">Open authorized source records</a></td></tr>
+    </tbody></table></div>
+    <p class="scope-note">Over 100 percent is labelled overachievement. Values are never clamped or written back.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="accomplishment-title"><h2 id="accomplishment-title">Accomplishment against target and commitment</h2>
+    {{ metric_list('Frozen accomplishment comparisons', [comparison.accomplishment, comparison.accomplishment_vs_target, comparison.commitment_vs_accomplishment]) }}
+    <h3>By campus</h3><div class="table-scroll" tabindex="0" role="region" aria-label="Accomplishment by campus"><table class="hub-table"><thead><tr><th scope="col">Campus</th><th scope="col">Commitment</th><th scope="col">Accomplishment</th><th scope="col">Difference</th><th scope="col">Source</th></tr></thead><tbody>{% for row in comparison.campus_rows %}<tr><th scope="row">{{ row.campus }}</th><td>{{ row.commitment if row.commitment is not none else 'Not recorded' }}</td><td>{{ row.accomplishment if row.accomplishment is not none else 'Not recorded' }}</td><td>{{ row.difference if row.difference is not none else 'Not recorded' }}</td><td><a href="{{ row.url }}" aria-label="{{ row.campus }}: commitment {{ row.commitment if row.commitment is not none else 'Not recorded' }}, accomplishment {{ row.accomplishment if row.accomplishment is not none else 'Not recorded' }}">Open authorized source records</a></td></tr>{% else %}<tr><td colspan="5">No campuses in this scope.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+
+  <section class="panel" aria-labelledby="processing-title"><h2 id="processing-title">Proposal processing and linked activities</h2>
+    {{ metric_list('Processing', [comparison.proposal_processing, comparison.awaiting_decision, comparison.approved_vs_linked]) }}
+    <p class="scope-note">Opening a proposal call is not approval. Approval is recorded only from authorization evidence.</p>
+  </section>
+  {% endif %}
+
+  {% if active == 'needs_attention' %}
+  {% set needs = views.needs_attention %}
+  <section class="panel" aria-labelledby="attention-title"><h2 id="attention-title">Needs Attention</h2>
+    <p class="scope-note">Derived from current records. No status is invented and no deadline is inferred.</p>
+    {{ metric_list('Reporting and evidence gaps', needs.gaps) }}
+    {{ metric_list('Explicit overdue deadlines', needs.overdue) }}
+    {% if needs.incomplete %}<h3>Ended activities with incomplete records</h3><ul class="hub-list">{% for row in needs.incomplete %}<li><div><strong>{{ row.title }}</strong><span class="hub-kind">{{ row.reasons|join('; ') }}</span></div><a href="{{ row.url }}" aria-label="Open read-only activity {{ row.reference }}: {{ row.reasons|join('; ') }}">{{ row.reference }}</a></li>{% endfor %}</ul>{% else %}<p class="scope-note">No ended activities are missing attendance or evidence in this scope.</p>{% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="completeness-title"><h2 id="completeness-title">Reporting completeness and evidence-linked follow-up</h2>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Reporting completeness"><table class="hub-table"><thead><tr><th scope="col">Campus</th><th scope="col">Report state</th><th scope="col">Deadline state</th><th scope="col">Source</th></tr></thead><tbody>{% for row in needs.reporting_completeness %}<tr><th scope="row">{{ row.campus }}</th><td>{{ row.value }}</td><td>{{ row.deadline }}{% if row.reference %} · {{ row.reference }}{% endif %}</td><td><a href="{{ row.url }}" aria-label="{{ row.campus }} report state: {{ row.value }}, {{ row.deadline }}">Open authorized source records</a></td></tr>{% else %}<tr><td colspan="4">No campuses in this scope.</td></tr>{% endfor %}</tbody></table></div>
+    {% if needs.evidence_follow_up %}<h3>Follow-up links</h3><ul class="hub-list">{% for row in needs.evidence_follow_up %}<li><div><strong>{{ row.label }}</strong><span class="hub-kind">{{ row.note }}</span></div><a href="{{ row.url }}" aria-label="Follow up {{ row.label }}: {{ row.value }}">{{ row.value }}</a></li>{% endfor %}</ul>{% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="unconfigured-title"><h2 id="unconfigured-title">Unconfigured values</h2>
+    <ul class="hub-list">{% for metric in needs.unconfigured %}<li><div><strong>{{ metric.label }}</strong><span class="hub-kind">{{ metric.note }}</span></div><a href="{{ metric.url }}" aria-label="{{ metric.label }}: {{ metric.value }}">{{ metric.value }}</a></li>{% endfor %}</ul>
+    <p class="scope-note">{{ needs.beneficiary_basis }}</p>
+    {% if needs.superseded %}<h3>Superseded history</h3><ul class="hub-list">{% for row in needs.superseded %}<li><div><strong>{{ row.label }}</strong><span class="hub-kind">{{ row.note }}</span></div><a href="{{ row.url }}" aria-label="Open read-only superseded record {{ row.label }}"><span class="badge badge--neutral">Superseded</span></a></li>{% endfor %}</ul>{% endif %}
+  </section>
+  {% endif %}
+</div>{% endblock %}

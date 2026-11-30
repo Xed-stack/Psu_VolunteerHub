@@ -12,7 +12,7 @@
 >
   <a
     class="role-brand"
-    href="{{ url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspace.overview') }}"
+    href="{{ url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspaces.home') }}"
   >
   <img
     src="{{ url_for('static',filename='assets/PSU-logo.png') }}"
@@ -29,12 +29,14 @@
       <p class="nav-group-label mt-5">Your Account</p>
       {{ nav_item('volunteer.profile_page', 'person', 'Profile', ['profile']) }}
     {% else %}
-      {{ nav_item('workspace.overview', 'space_dashboard', 'Overview', ['overview']) }}
-      {{ nav_item('workspace.activities', 'event', 'Activities', ['activities']) }}
-      {{ nav_item('coordinator.activity_calendar' if current_user.role == 'coordinator' else 'director.activity_calendar','calendar_month','Calendar',['calendar']) }}
+      <p class="nav-group-label">Workspaces</p>
+      {{ nav_item('workspaces.home', 'space_dashboard', 'Home', ['ws_home', 'overview']) }}
+      {{ nav_item('workspaces.annual', 'description', 'Annual Proposals', ['ws_annual', 'hub_calls', 'hub_proposals', 'hub_masterlists', 'hub_tracking']) }}
+      {{ nav_item('workspaces.activities', 'event', 'Activities', ['ws_activities', 'activities', 'hub_activities']) }}
+      {{ nav_item('workspaces.reports', 'analytics', 'Reports & Analytics', ['ws_reports', 'hub_reports', 'hub_analytics']) }}
+      <p class="nav-group-label mt-5">Workspace Tools</p>
+      {{ nav_item('calendar_workspace.calendar','calendar_month','Calendar',['calendar']) }}
       {{ nav_item('workspace.follow_up', 'checklist', 'Needs Attention', ['follow_up']) }}
-      <p class="nav-group-label mt-5">Planning and Evidence</p>
-      {{ nav_item('goals.workspace', 'flag', 'AOP Goals', ['goals']) }}
       {{ nav_item('workspace.reports', 'monitoring', 'Reports', ['reports']) }}
       {% if current_user.role == 'coordinator' %}{{ nav_item('workspace.partners', 'handshake', 'Partners', ['partners']) }}
     {% else %}{{ nav_item('workspace.management', 'manage_accounts', 'Management', ['management', 'settings', 'imports']) }}{% endif %}

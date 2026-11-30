@@ -1,7 +1,7 @@
 """AOP publication, immediate campus commitments, and scoped activity linking."""
 from types import SimpleNamespace
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -31,6 +31,13 @@ def goal_record(target_id):
 
 
 def index():
+    from app.ui import staff_vite_entry
+    advanced = any(request.args.get(key) for key in
+        ('plan', 'program', 'office', 'status', 'basis', 'sample', 'export', 'history', 'page'))
+    if not advanced:
+        return render_template('workspaces/react_staff.html', staff_screen='aop',
+            staff_title='AOP Goals', staff_api_url=url_for('api_v1_staff.aop_workspace'),
+            vite_entry=staff_vite_entry('ui/staff/main.tsx'))
     from app.annual_goals import selected_year, summarize
     from app.routes.goals import export_rows
     if request.args.get('plan') == 'ASP':
@@ -175,6 +182,10 @@ def edit_goal(proposal_id=None):
                         confirmed = False
                     impact['token'] = signer.dumps(signature_payload)
                     if not confirmed or request.form.get('confirm_period') != 'yes':
+                        if request.accept_mimetypes.best == 'application/json':
+                            return jsonify(impact=dict(token=impact['token'],
+                                completed_before=before['completed'], completed_after=after['completed'],
+                                excluded=[item['event'].title for item in impact['excluded']]))
                         return render_template('goals/aop_edit.html', values=values, proposal=proposal,
                                                target=target, error=None, impact=impact)
                 aop.claim(target, request.form.get('target_version'))
@@ -192,12 +203,18 @@ def edit_goal(proposal_id=None):
                 aop.audit(proposal, 'draft_saved')
             db.session.commit()
             flash('AOP goal published.' if action == 'publish' else 'AOP draft saved.', 'success')
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(redirect_url=url_for('goals.workspace', year=payload['year'],
+                    record=target.id if action == 'publish' else None,
+                    goal_draft=proposal.id if action == 'save' else None))
             return redirect(url_for('goals.target_detail', target_id=target.id) if action == 'publish'
                             else url_for('goals.workspace', year=payload['year']))
         except (ReportError, SQLAlchemyError) as exc:
             db.session.rollback()
             error = str(exc) if isinstance(exc, ReportError) else 'The goal could not be saved. No changes were saved; reload and try again.'
             failure_status = 400 if isinstance(exc, (ReportError, IntegrityError)) else 503
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(error=error), failure_status
     return render_template('goals/aop_edit.html', values=values, proposal=proposal,
                            target=target, error=error, impact=impact,
                            campus_count=campus_query().count()), failure_status if error else 200
@@ -262,11 +279,16 @@ def commitment(target_id):
                 aop.audit(proposal, 'draft_saved')
             db.session.commit()
             flash('Campus commitment submitted. This is now your campus AOP goal.' if action == 'submit' else 'Commitment draft saved.', 'success')
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(redirect_url=url_for('goals.workspace', year=goal.indicator.plan.year,
+                    record=goal.id))
             return redirect(url_for('goals.target_detail', target_id=goal.id))
         except (ReportError, SQLAlchemyError) as exc:
             db.session.rollback()
             error = str(exc) if isinstance(exc, ReportError) else 'The commitment could not be saved. No changes were saved; reload and try again.'
             failure_status = 400 if isinstance(exc, (ReportError, IntegrityError)) else 503
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(error=error), failure_status
     return render_template('goals/aop_commitment.html', goal=goal, proposal=proposal,
                            values=values, error=error), failure_status if error else 200
 
@@ -314,11 +336,17 @@ def link_activities(target_id):
                     aop.audit(proposal, 'activity_unlinked', dict(event_id=identity))
             db.session.commit()
             flash('Activity links saved. Completed activities update AOP progress automatically.', 'success')
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(redirect_url=url_for('goals.workspace', year=goal.indicator.plan.year,
+                    record=goal.id, campus=campus_id if current_user.role == 'director' else None,
+                    link_campus=campus_id, link_page=pagination.page))
             return redirect(url_for('goals.target_detail', target_id=goal.id))
         except (ReportError, SQLAlchemyError) as exc:
             db.session.rollback()
             error = str(exc) if isinstance(exc, ReportError) else 'Activity links could not be saved. Reload and try again.'
             failure_status = 400 if isinstance(exc, (ReportError, IntegrityError)) else 503
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(error=error), failure_status
     states = {event.id: aop.activity_state(event, goal) for event in pagination.items}
     return render_template('goals/aop_links.html', goal=goal, child=child, proposal=proposal,
         pagination=pagination, linked=linked, states=states, error=error), failure_status if error else 200

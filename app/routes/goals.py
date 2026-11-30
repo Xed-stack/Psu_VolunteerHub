@@ -160,8 +160,10 @@ def target_detail(target_id):
         abort(400, description='Sample indicators do not have official evidence records.')
     target = db.get_or_404(AnnualTarget, target_id)
     if target.workflow_kind != 'legacy':
-        from app.routes.aop import detail
-        return detail(target_id)
+        from app.routes.aop import goal_record
+        target = goal_record(target_id)
+        return redirect(url_for('goals.workspace', year=target.indicator.plan.year,
+            campus=request.args.get('campus', ''), record=target.id))
     if current_user.role == 'coordinator' and (current_user.campus_id is None or target.campus_id != current_user.campus_id):
         abort(403)
     if not target.is_active or target.indicator.plan.status != 'approved':
@@ -223,7 +225,7 @@ def export_rows(rows, plan, filters, kind):
 
 @goals_bp.route('/workspace')
 @login_required
-@roles_required('coordinator', 'director')
+@roles_required('coordinator', 'director', 'admin')
 def workspace():
     from app.routes.aop import index
     return index()

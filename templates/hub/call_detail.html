@@ -1,0 +1,44 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% from 'hub/components.html' import tracking_strip, document_actions with context %}
+{% block title %}{{ memo.title }} · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub.calls') }}">Back to Proposal Calls</a>
+  <header class="page-heading"><div><h1>{{ memo.title }}</h1><p>{{ memo.reference }} · {{ 'Released' if memo.status == 'released' else 'Draft' }}</p></div>
+    {% if current_user.role == 'director' and memo.status == 'draft' %}<form method="post" action="{{ url_for('hub.call_release',call_id=memo.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit">Release Memorandum</button></form>{% endif %}
+  </header>
+  {{ document_actions(document, download, memo.document.name) }}
+  <section class="panel"><h2>Annual Planning Reference</h2><dl class="hub-tracking">
+    <div><dt>Annual cycle</dt><dd>{{ memo.year or 'Year not configured' }}</dd></div>
+    <div><dt>Reference</dt><dd>{{ memo.planning_reference or 'Extension Agenda' }}</dd></div>
+    <div><dt>Document</dt><dd>{{ memo.planning_reference_document.name if memo.planning_reference_document else 'Planning reference not configured' }}</dd></div>
+    <div><dt>Identifier</dt><dd>{{ memo.planning_reference_id or 'Planning reference not configured' }}</dd></div>
+    <div><dt>Priorities</dt><dd>{{ memo.priority_summary or 'Priority summary not configured' }}</dd></div>
+    <div><dt>Verification</dt><dd>{{ 'Reference supplied' if memo.planning_verified else 'Reference not verified' }}</dd></div>
+  </dl>
+  {% if current_user.role == 'director' %}<p><a class="btn btn--outline" href="{{ url_for('hub.call_edit',call_id=memo.id) }}">Edit Annual Call</a></p>{% endif %}
+  </section>
+  <section class="panel"><h2>Target and Campus Commitments</h2>
+    {% if planning.target %}<dl class="hub-tracking">
+      <div><dt>University target</dt><dd>{{ planning.target }}</dd></div>
+      <div><dt>Recorded commitments</dt><dd>{{ planning.total }}</dd></div>
+      <div><dt>Comparison</dt><dd>{% if planning.overachievement %}Overachievement by {{ planning.overachievement }}{% elif planning.remaining %}Remaining {{ planning.remaining }}{% else %}Target met exactly{% endif %}</dd></div>
+      <div><dt>Unrecorded commitments</dt><dd>{{ planning.unrecorded|join(', ') if planning.unrecorded else 'None' }}</dd></div>
+    </dl>{% else %}<p role="status">University target not configured.</p>{% endif %}
+    <p>This comparison is display only. It does not change the target or any campus commitment.</p>
+    {% if current_user.role == 'director' %}<form method="post" action="{{ url_for('hub.call_target',call_id=memo.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}<label class="field"><span>University activity target</span><input type="number" name="university_target" min="1" autocomplete="off" value="{{ memo.university_target or '' }}" required></label><button class="btn btn--outline" type="submit">Save Target</button></form>{% endif %}
+    {% if current_user.role == 'coordinator' and call %}<form method="post" action="{{ url_for('hub.call_commitment',call_id=memo.id) }}" enctype="multipart/form-data" class="hub-form">{% include 'partials/csrf_field.html' %}
+      <label class="field"><span>Campus commitment</span><input type="number" name="campus_commitment" min="1" autocomplete="off" value="{{ call.campus_commitment or '' }}" required></label>
+      <label class="hub-check"><input type="checkbox" name="received_memorandum" value="1" {{ 'checked' if call.received_memorandum }}> Campus memorandum received</label>
+      <label class="field"><span>Campus memorandum file (optional)</span><input type="file" name="campus_memorandum" accept=".pdf,.docx"></label>
+      <button class="btn btn--outline" type="submit">Save Campus Commitment</button>
+    </form>{% endif %}
+  </section>
+  {{ tracking_strip(memo.reference, state, actions) }}
+  {% if current_user.role == 'coordinator' and memo.status == 'released' %}
+  <section class="panel"><h2>Campus Submission</h2>
+    {% if call %}<p>Reference {{ call.reference }} · {{ 'Open' if call.is_open else 'Closed' }}{% if call.deadline_at %} · Deadline {{ call.deadline_at.strftime('%d %b %Y, %I:%M %p') }}{% endif %}</p>
+      {% if call.is_open %}<p><a href="{{ url_for('public.submit',token=call.public_token,_external=true) }}">Public department submission link</a></p>
+      <form method="post" action="{{ url_for('hub.call_close',call_id=memo.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--outline" type="submit">Close Submission Period</button></form>{% else %}<p><a href="{{ url_for('hub.proposals',call_id=call.id) }}">Review Submitted Proposals</a></p>{% endif %}
+    {% else %}<p><a class="btn btn--primary" href="{{ url_for('hub.call_open',call_id=memo.id) }}">Open Campus Submission Period</a></p>{% endif %}
+  </section>{% endif %}
+</div>{% endblock %}

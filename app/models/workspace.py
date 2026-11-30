@@ -52,3 +52,12 @@ class ExternalGroup(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     event_id = db.Column(db.Integer, db.ForeignKey('events.id', ondelete='RESTRICT'), nullable=False)
     name = db.Column(db.String(150), nullable=False)
+    agency_id = db.Column(db.Integer, db.ForeignKey('partner_agencies.id', ondelete='SET NULL'))
+    unaffiliated = db.Column(db.Boolean, nullable=False, default=False)
+    agency = db.relationship('PartnerAgency')
+
+    @property
+    def agency_label(self):
+        if self.agency_id and self.agency:
+            return self.agency.name
+        return 'Unaffiliated / Other' if self.unaffiliated else 'Unassigned'

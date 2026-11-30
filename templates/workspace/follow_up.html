@@ -3,8 +3,64 @@
 {% from 'workspace/finding_controls.html' import categories, dates with context %}
 {% block title %}Needs Attention · PSU Volunteer Hub{% endblock %}
 {% block content %}
+{% set na_scope = current_user.campus.name if current_user.campus else 'University-Wide' %}
+{% set na_your_action = items|selectattr('has_coordinator')|list %}
+{% set na_waiting = items|rejectattr('has_coordinator')|list %}
+{% if current_user.role in ('coordinator', 'director', 'admin') and not request.args.get('review_tab') %}
+<div class="na-board">
+  <header class="na-head">
+    <div>
+      <p class="na-eyebrow"><span>{{ na_scope }} · {{ current_user.role|capitalize }}</span></p>
+      <h1>Needs Attention</h1>
+      <p>Complete actionable queue for {{ na_scope }}. Overview previews these same underlying records.</p>
+    </div>
+    <a class="na-button" href="{{ url_for('workspace.overview') }}">← Back to Overview</a>
+  </header>
+
+  <div class="na-tiles">
+    <article class="na-tile"><span class="na-tile-top"><span>Your Action</span><span class="na-badge na-badge--warning">Queue</span></span>
+      <strong>{{ na_your_action|length }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
+    <article class="na-tile"><span class="na-tile-top"><span>Waiting for Another Role</span><span class="na-badge na-badge--info">Queue</span></span>
+      <strong>{{ na_waiting|length }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
+    <article class="na-tile"><span class="na-tile-top"><span>Reviewed History</span><span class="na-badge na-badge--success">Queue</span></span>
+      <strong>{{ reviewed_count if reviewed_count is not none else 0 }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
+  </div>
+
+  <aside class="na-policy"><strong>Deadline policy</strong>
+    <p>Missing reports are not automatically overdue; overdue requires a configured deadline.</p></aside>
+
+  <section class="na-card" aria-labelledby="na-queue-title">
+    <div class="na-card-head"><h2 id="na-queue-title">Actionable Queue</h2></div>
+    <nav class="na-tabs" aria-label="Queue views">
+      <a href="{{ query_url(remove=['review_tab','review_group','finding_type'],page=1) }}" aria-current="page">Active Queue <span>{{ total }}</span></a>
+      <a href="{{ query_url(review_group='attendance',page=1) }}">Your Action <span>{{ na_your_action|length }}</span></a>
+      <a href="{{ query_url(review_group='annual',page=1) }}">Waiting for Another Role <span>{{ na_waiting|length }}</span></a>
+      <a href="{{ query_url(review_tab='reviewed',page=1) }}">Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
+    </nav>
+    <form class="na-search" method="get">
+      <label class="sr-only" for="na-q">Search issue, campus or record</label>
+      <input id="na-q" type="search" name="q" placeholder="Search issue, campus or record">
+    </form>
+    <div class="na-table-wrap" tabindex="0" role="region" aria-label="Actionable queue">
+      <table><thead><tr><th scope="col">Record</th><th scope="col">Campus</th><th scope="col">Issue &amp; stage</th>
+        <th scope="col">Waiting since</th><th scope="col">Responsible</th><th scope="col">Action</th></tr></thead><tbody>
+        {% for item in items %}<tr>
+          <th scope="row">Q-{{ '%03d'|format((page-1)*5 + loop.index) }} <span class="na-meta">{{ finding_labels.get(item.code, item.code) }}</span></th>
+          <td>{{ item.campus.name if item.campus else 'University-Wide' }}</td>
+          <td><strong>{{ item.title }}</strong><span class="na-meta">{{ 'Annual Plan' if item.phase=='annual' else 'Past' if item.phase=='past' else 'Current' }}</span></td>
+          <td>{% if item.event %}{{ item.event.date.strftime('%d %b %Y') if item.event.date else 'Not recorded' }}{% else %}{{ scope }}{% endif %}</td>
+          <td>{{ 'Coordinator' if item.has_coordinator else 'Director' }}</td>
+          <td><a class="na-action" href="{{ item.url }}">Inspect</a></td>
+        </tr>{% else %}<tr><td colspan="6">No findings match this scope. Change the year or period, or clear the category filter.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    <div class="na-foot"><span>Showing {{ first_row }}–{{ last_row }} of {{ total }} items. Select a row to inspect evidence and workflow stage.</span>
+      <nav class="na-pages" aria-label="Queue pages">{% if page > 1 %}<a href="{{ query_url(page=page-1) }}">Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if page < pages %}<a href="{{ query_url(page=page+1) }}">Next</a>{% endif %}</nav></div>
+  </section>
+</div>
+{% else %}
 <div class="needs-original"><div class="attention-v2">
-{{ heading('Needs Attention','Review evidence, open the relevant workspace, and mark findings complete without changing locked attendance.',url_for('workspace.overview',**dict(request.args.to_dict(flat=False),finding_type=none,page=none)),'Back to Overview') }}
+{{ heading('Needs Attention','Review evidence, open the relevant workspace, and mark findings complete without changing locked attendance.',back_url('workspace.overview') if ui_return_label else url_for('workspace.overview',**dict(request.args.to_dict(flat=False),finding_type=none,page=none)),ui_return_label or 'Back to Overview') }}
 {{ scope_controls(false, true) }}
 {% if reviews_ready and current_user.role=='coordinator' %}
 <nav class="report-tabs" aria-label="Finding Views">
@@ -72,5 +128,6 @@
   {% else %}<li class="needs-empty">No findings match this scope. Change the year or period, or clear the category filter.</li>{% endfor %}</ul>
   <nav class="needs-pagination" aria-label="Coordinator Finding Pages"><p>{% if total %}Showing {{ first_row }}–{{ last_row }} of {{ total }}{% else %}0 findings{% endif %} · {{ 'Your campus' if not campus_id else 'Selected campus' }}</p><div>{% if page>1 %}<a class="btn btn--outline" href="{{ query_url(page=page-1) }}">Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if page<pages %}<a class="btn btn--outline" href="{{ query_url(page=page+1) }}">Next</a>{% endif %}</div></nav>
 </div>
+{% endif %}
 {% endif %}
 {% endblock %}

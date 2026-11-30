@@ -5,7 +5,8 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY ui ./ui
 COPY templates ./templates
 COPY static/scripts ./static/scripts
-RUN npm run build
+COPY vite.config.mts tsconfig.json ./
+RUN npm run build:all
 
 FROM python:3.11-slim-bookworm
 
@@ -25,6 +26,7 @@ COPY app ./app
 COPY templates ./templates
 COPY static ./static
 COPY --from=ui-build /ui/static/styles/app.css ./static/styles/app.css
+COPY --from=ui-build /ui/static/build ./static/build
 COPY migrations ./migrations
 COPY data/historical_activities_2020_2025.csv ./data/historical_activities_2020_2025.csv
 COPY config.py wsgi.py ./

@@ -1,0 +1,12 @@
+{% extends 'layouts/public_base.html' %}
+{% block title %}Submission Received · PSU Volunteer Hub{% endblock %}
+{% block content %}
+{% include 'partials/opportunity_public_nav.html' %}
+<main id="main-content" class="public-form-page" tabindex="-1"><div class="public-card">
+  <h1>Submission Received</h1>
+  <p class="hub-state" role="status">Saved. Your proposal was received. Keep the private status link below to check progress or submit a revision.</p>
+  <p>Reference: {{ proposal.reference }} · Version {{ proposal.version }}{% if proposal.title %} · {{ proposal.title }}{% endif %}</p>
+  {% if proposal.uncatalogued %}<p class="scope-note">Your unit is recorded as uncatalogued and stays unverified until your campus Coordinator reviews it.</p>{% endif %}
+  <p class="scope-note">Next: your campus Coordinator reviews campus ownership, completeness and planning alignment. A decision and any correction deadline will appear on your status page.</p>
+  <p><a class="btn btn--primary" href="{{ status_url }}">Open your private status link</a></p>
+</div></main>{% endblock %}

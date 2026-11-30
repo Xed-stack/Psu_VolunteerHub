@@ -1,0 +1,13 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Working Form Templates · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <header class="page-heading"><div><h1>Working Form Templates</h1><p>Supplied forms are captured as versioned working copies. They are not the final official format. Post-activity evaluation records what happened; it is not approval scoring.</p></div></header>
+  <form method="post" enctype="multipart/form-data" class="panel hub-form">{% include 'partials/csrf_field.html' %}
+    <label class="field"><span>Form</span><select name="kind">{% for kind in form_kinds %}<option value="{{ kind }}">{{ form_labels[kind] }}</option>{% endfor %}</select></label>
+    <label class="field"><span>Title</span><input name="title" maxlength="160" required></label>
+    <label class="field"><span>Working copy (PDF or DOCX)</span><input type="file" name="document" accept=".pdf,.docx" required></label>
+    <button class="btn btn--primary" type="submit">Save Working Template</button>
+  </form>
+  {% if templates %}<section class="panel"><ul class="hub-list">{% for row in templates %}<li><div><strong>{{ row.title }}</strong><span class="hub-kind">{{ form_labels.get(row.kind,row.kind) }} · Version {{ row.version }}</span></div><a href="{{ template_urls[row.id] }}">View document</a></li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>No Working Templates Yet</h2><p>Upload the supplied forms before asking campuses to record form requirements.</p></section>{% endif %}
+</div>{% endblock %}

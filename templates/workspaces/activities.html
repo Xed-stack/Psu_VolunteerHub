@@ -1,0 +1,55 @@
+{% extends 'layouts/role_base.html' %}
+{% macro tab_link(key, label) %}<a href="{{ url_for('workspaces.activities', tab=key, record=record, **state_params) }}"{{ ' aria-current="page"' if tab == key else '' }}>{{ label }}</a>{% endmacro %}
+{% block title %}Activities · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page workspace-shell">
+  <header class="page-heading"><div><p class="scope-note">{{ 'Authorized read-only view' if current_user.role != 'coordinator' else 'Draft, publish and record results from confirmed proposals' }}</p></div>
+    <a class="btn btn--outline" href="{{ url_for('workspaces.home') }}">Back to Home</a>
+  </header>
+  <nav class="workspace-tabs" aria-label="Activity sections">{{ tab_link('details','Details') }}{{ tab_link('participants','Participants') }}{{ tab_link('documents','Documents') }}{{ tab_link('results','Results') }}</nav>
+
+  {% if not record %}{% with links=links, tracking_items=tracking_items, workspace_shell=workspace_shell %}{% include 'hub/activities.html' %}{% endwith %}
+  {% elif tab == 'details' %}
+    {% if preview %}
+      <section class="panel" aria-labelledby="preview-title"><h2 id="preview-title">Publication preview</h2>
+        <p><strong>{{ event.title }}</strong></p><p>{{ event.description }}</p>
+        <p>{{ event.date.strftime('%d %b %Y, %I:%M %p') if event else 'Schedule not recorded' }} · {{ event.location or 'Location not recorded' }}</p>
+        <p class="scope-note">Preview replaces Details temporarily. No value is changed until the activity is published.</p>
+        <a class="btn btn--outline" href="{{ url_for('workspaces.activities', tab='details', record=record) }}">Back to Edit</a>
+      </section>
+    {% elif current_user.role == 'coordinator' %}{% with link=link, event=event, state=state, actions=actions, workspace_shell=workspace_shell %}{% include 'hub/activity_review.html' %}{% endwith %}
+    {% else %}
+      <section class="panel" aria-labelledby="readonly-title"><h2 id="readonly-title">Activity details</h2>
+        <p><strong>{{ event.title }}</strong></p><p>{{ event.description }}</p>
+        <p>{{ event.date.strftime('%d %b %Y, %I:%M %p') if event else 'Schedule not recorded' }} · {{ event.location or 'Location not recorded' }}</p>
+        <p class="scope-note">Director access is read-only. Publishing and attendance remain with the campus Coordinator.</p>
+      </section>
+    {% endif %}
+  {% elif tab == 'participants' %}
+    <section class="panel" aria-labelledby="participants-title"><h2 id="participants-title">Participants</h2>
+      <p class="scope-note">Advance registration does not establish attendance. Attendance is recorded inline in the existing attendance page.</p>
+      {% if registrations %}<ul class="hub-list">{% for row in registrations %}<li><div><strong>Registration {{ row.id }}</strong><span class="hub-kind">{{ row.status|capitalize }} · {{ 'Attendance recorded' if row.attendance_record else 'Attendance not recorded' }}</span></div></li>{% endfor %}</ul>
+      {% else %}<p role="status">No registrations recorded for this activity.</p>{% endif %}
+      <div class="hub-actions">{% if event %}<a class="btn btn--outline" href="{{ url_for('coordinator.attendance', event_id=event.id) }}">Record attendance</a>{% endif %}</div>
+    </section>
+  {% elif tab == 'documents' %}
+    <section class="panel" aria-labelledby="documents-title"><h2 id="documents-title">Documents</h2>
+      <p class="scope-note">Applicability is decided per activity and recorded with a reason. The five supplied forms stay versioned uploads.</p>
+      {% if documents %}<ul class="hub-list">{% for row in documents %}<li><div><strong>{{ row.filename }}</strong><span class="hub-kind">{{ row.category|capitalize }}</span></div></li>{% endfor %}</ul>
+      {% else %}<p role="status">No supporting documents uploaded yet.</p>{% endif %}
+      <div class="hub-actions">{% if event %}<a class="btn btn--outline" href="{{ url_for('workspace.activity_documents', event_id=event.id) }}">Upload or preview evidence</a>{% endif %}</div>
+    </section>
+  {% else %}
+    <section class="panel" aria-labelledby="results-title"><h2 id="results-title">Results</h2>
+      <p class="scope-note">Expected and actual results stay separate. Reported figures are not inferred from attendance.</p>
+      {% if results %}<ul class="hub-list">{% for row in results %}<li><div><strong>{{ row.category }}</strong><span class="hub-kind">Conducted {{ 'yes' if row.conducted else 'no' }} · Participated {{ 'yes' if row.participated else 'no' }}</span></div></li>{% endfor %}</ul>
+      {% else %}<p role="status">No report results are linked to this activity yet.</p>{% endif %}
+      <div class="hub-actions"><a class="btn btn--outline" href="{{ url_for('workspaces.reports', tab='reports') }}">Open Reports &amp; Analytics</a></div>
+    </section>
+  {% endif %}
+
+  {% if record %}<aside class="panel workspace-context" aria-label="Activity context"><h2>Activity context</h2>
+    <p class="scope-note">Source proposal {{ link.proposal.reference }} revision {{ link.proposal_version }}. Approval alone does not publish.</p>
+    <div class="hub-actions"><a class="btn btn--outline" href="{{ url_for('workspaces.activities') }}">Back to drafts</a>
+    {% if event and current_user.role == 'coordinator' and tab == 'details' %}<a class="btn btn--primary" href="{{ url_for('workspaces.activities', tab='details', record=record, preview=1) }}">Preview publication</a>{% endif %}</div>
+  </aside>{% endif %}
+</div>{% endblock %}

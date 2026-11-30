@@ -1,6 +1,6 @@
 """Activity document forms share existing storage, draft and recipient policies."""
 from urllib.parse import urlsplit, parse_qs
-from flask import abort, current_app, g, request, render_template, url_for, flash, redirect
+from flask import abort, current_app, g, jsonify, request, render_template, url_for, flash, redirect
 from flask_login import current_user
 from werkzeug.exceptions import HTTPException
 from app.models import db
@@ -62,10 +62,20 @@ def form_context(event,kind):
 
 
 def form_failure(event,kind,errors,status=400):
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(errors=errors), status
     if request.endpoint in FORM_ENDPOINTS.values() or status>=500:
         return render_template('workspace/document_form.html',**form_context(event,kind),errors=errors),status
     for message in errors.values():flash(message,'error')
     return redirect(document_url(event.id,view='announcements' if kind=='announcement' else 'documents'))
+
+
+def form_success(event, kind, message, anchor):
+    flash(message, 'success')
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=url_for('workspaces.activities', tab='all',
+            year=event.date.year, record=event.id, detail='documents'))
+    return redirect(document_url(event.id, view=kind, page=1, anchor=anchor))
 
 
 def consume_draft(event,kind):

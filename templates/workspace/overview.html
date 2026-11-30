@@ -16,6 +16,14 @@
   </header>
   {{ scope_controls() }}
   {% with ui_filters=ui_filters|rejectattr('label','in',['Year','Period'])|list %}{% from 'partials/search_ui.html' import chips with context %}{{ chips() }}{% endwith %}
+  {% if coordinator or director_overview %}<section class="panel staff-hub-card" aria-labelledby="hub-queue-title">
+    <h2 id="hub-queue-title">Outreach Workflow</h2>
+    <p>{{ 'Review proposals, endorse masterlists and publish approved activities.' if coordinator else 'Review endorsed masterlists and consolidate campus reports.' }}</p>
+    <div class="hub-actions">
+      {% if coordinator %}<a class="btn btn--primary" href="{{ url_for('hub.proposals') }}">Review Proposals</a><a class="btn btn--outline" href="{{ url_for('hub.masterlists') }}">Masterlists</a><a class="btn btn--outline" href="{{ url_for('hub.activities') }}">Activity Drafts</a>
+      {% else %}<a class="btn btn--primary" href="{{ url_for('hub.masterlists') }}">Review Masterlists</a><a class="btn btn--outline" href="{{ url_for('hub_reports.index') }}">Campus Reports</a>{% endif %}
+    </div>
+  </section>{% endif %}
   {% if director_overview or coordinator %}{{ achievement_panel(coordinator=coordinator) }}{% else %}{{ metrics() }}{% endif %}
   {% if coordinator %}
     <div class="coordinator-primary-grid">{{ agenda_list() }}{{ review_card(attention_summary,persisted=false,coordinator_reference=true) }}</div>

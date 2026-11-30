@@ -2,7 +2,7 @@
 import json
 from copy import deepcopy
 from pathlib import Path
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
@@ -48,7 +48,7 @@ def _capture_file(file):
     return document, record, operational, capture
 
 
-def create_proposal(step, draft):
+def create_proposal(step, draft, *, compact=False):
     from app.routes.workspace import (ACTIVITY_FIELDS, publish_draft, notify_audience,
         remove_staged_files, audience_departments, partner_url)
     from app.routes.coordinator import _activity_categories, _max_event_slots
@@ -69,6 +69,8 @@ def create_proposal(step, draft):
                     _remove_proposal(previous)
                     return redirect(url_for('workspace.create_activity',step=1))
                 if request.form.get('apply_replacement') == 'yes':
+                    if payload.get('_hub_proposal_id'):
+                        raise ValueError('A posting linked to a confirmed proposal must keep its approved attachment.')
                     pending=payload.get('_proposal_replacement')
                     if not pending:
                         raise ValueError('No replacement proposal is waiting for review.')
@@ -93,6 +95,8 @@ def create_proposal(step, draft):
                     return redirect(url_for('workspace.create_activity',step=2))
                 file=request.files.get('proposal')
                 if file and file.filename:
+                    if payload.get('_hub_proposal_id'):
+                        raise ValueError('A posting linked to a confirmed proposal must keep its approved attachment.')
                     document,captured,operational,capture=_capture_file(file)
                     if payload.get('_proposal'):
                         previous=payload.get('_proposal_replacement',{}).get('document')
@@ -125,7 +129,7 @@ def create_proposal(step, draft):
                     if key in request.form:payload[key]=request.form.getlist(key)
                 if 'aop_goals_present' in request.form:
                     payload['aop_goal_ids']=request.form.getlist('aop_goal_ids')
-                if step==2:
+                if step==2 or compact:
                     for key in ('required_skills','sdg_ids'):
                         payload[key]=request.form.getlist(key)
                     cover=request.files.get('cover_image')
@@ -134,7 +138,7 @@ def create_proposal(step, draft):
                         previous=payload.get('_files',{}).get('cover_image')
                         payload['_files']=dict(payload.get('_files',{}),cover_image=metadata)
                         if previous:remove_staged_files({'cover_image':previous})
-                if step==3:
+                if step==3 or compact:
                     payload['departments']=request.form.getlist('departments')
                     document=request.files.get('partnership_document')
                     if document and document.filename:
@@ -205,10 +209,16 @@ def create_proposal(step, draft):
                     if request.form.get('proposal_reviewed')!='yes':
                         errors.append('Confirm that you reviewed the activity posting details.')
                     if not field_errors and not errors:
-                        if not inspect(db.engine).has_table('activity_proposals'):
+                        if not inspect(db.session.connection()).has_table('activity_proposals'):
                             errors.append('Proposal storage is not configured. Ask the administrator to run the reviewed proposal migration; your draft is saved.')
                         else:
-                            event,errors=publish_draft(payload)
+                            from app.services import hub_activity
+                            try:
+                                linked_proposal=hub_activity.validate_draft(payload)
+                            except ValueError as exc:
+                                errors.append(str(exc));linked_proposal=None
+                            if not errors:
+                                event,errors=publish_draft(payload,draft=bool(linked_proposal))
                             if not errors:
                                 created_cover=event.cover_image_path
                                 db.session.add(event)
@@ -230,17 +240,29 @@ def create_proposal(step, draft):
                                 db.session.add(ActivityProposal(event_id=event.id,agency_id=agency.id if agency else None,
                                     content=dict(record,_form_profile=POSTING_PROFILE),capture=payload.get('_capture',{}),partnership_document=payload.get('_partnership_document'),
                                     publishing_snapshot=snapshot))
-                                notify_audience(event)
-                                log_activity('activity_created',event,{'proposal':True,'structured_proposal':1})
+                                link=None
+                                if linked_proposal:
+                                    link=hub_activity.create_link(event,payload,linked_proposal)
+                                log_activity('activity_created',event,{'proposal':True,'structured_proposal':1,'draft':bool(link)})
                                 db.session.delete(draft)
                                 db.session.commit()
                                 remove_staged_files(payload.get('_files',{}))
                                 _remove_proposal(payload.get('_proposal_replacement',{}).get('document'))
+                                if link:
+                                    flash('Activity draft saved. Review and publish it when ready.','success')
+                                    if compact:
+                                        return jsonify(redirect_url=url_for('workspaces.activities',
+                                            year=event.date.year, record=event.id))
+                                    return redirect(url_for('hub.activity_review',link_id=link.id))
+                                notify_audience(event)
                                 flash('Approved activity published.','success')
                                 return redirect(url_for('workspace.activity',event_id=event.id))
             draft.payload=payload
             db.session.commit()
             if not errors and not field_errors:
+                if compact:
+                    flash('Posting draft saved.', 'success')
+                    return jsonify(redirect_url=url_for('workspaces.activities', compose=payload['_hub_proposal_id']))
                 return redirect(partner_url('workspace.partners') if request.form.get('open_partners') else
                     url_for('workspace.create_activity',step=step if request.form.get('save_draft') else request.form.get('save_step',type=int) or min(step+1,4)))
         except ValueError as exc:
@@ -261,6 +283,8 @@ def create_proposal(step, draft):
                     path.unlink(missing_ok=True)
             db.session.refresh(draft)
             errors.append('The activity could not be saved. Your saved draft is retained. Try again.')
+    if compact:
+        return jsonify(errors=dict(field_errors, posting=' '.join(errors)) if errors else field_errors), 400
     record=stored_record(draft.payload)
     if draft.payload.get('_show_validation'):
         field_errors.update(validate_posting_record(record))

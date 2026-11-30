@@ -1,0 +1,561 @@
+"""Evidence requirements, quarterly drafts, frozen exports and OVPREI records."""
+import io
+from collections import Counter
+from datetime import date, datetime, timedelta
+
+from flask_login import current_user
+from sqlalchemy import or_
+
+from app.models import db
+from app.models.event import Attendance, Campus, Event, Milestone, Registration
+from app.models.simple_hub import (ActivityEvidenceDecision, ConsolidatedReport,
+                                   EvidenceTemplate, HubActivityLink, HubReport,
+                                   HubReportItem, OvpreiReceipt, ReportingDeadline,
+                                   ReportingExclusion, ReportExport)
+from app.services import hub_categories as categories
+from app.services import hub_tracking as tracking
+
+FORM_KINDS = ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey')
+FORM_LABELS = {'proposal': 'Proposal', 'post_evaluation': 'Post-activity evaluation',
+               'impact_analysis': 'Impact analysis', 'terminal_report': 'Terminal report',
+               'client_survey': 'Client satisfaction survey'}
+CALCULATION_VERSION = 'simple-hub-frozen-v1'
+UNCONFIGURED_DEADLINE = 'Reporting deadline not configured'
+
+
+def working_days_after(start, days=5, holidays=()):
+    """Count weekdays after the end date, excluding supplied university holidays."""
+    if not isinstance(start, date) or days < 1:
+        raise ValueError('Provide an end date and a positive number of working days.')
+    skipped = set(holidays or ())
+    value, counted = start, 0
+    while counted < days:
+        value += timedelta(days=1)
+        if value.weekday() < 5 and value not in skipped:
+            counted += 1
+    return value
+
+
+def record_report_deadline(link):
+    """Compute the due date only from an imported university calendar."""
+    from app.services import hub_calendar
+    if not link.is_external_agency or not link.event or not link.event.end_date:
+        link.report_due_date = None
+        return None
+    if not hub_calendar.is_configured():
+        link.report_due_date = None
+        return None
+    link.report_due_date = working_days_after(link.event.end_date.date(),
+                                              link.report_deadline_days or 5,
+                                              hub_calendar.holidays())
+    return link.report_due_date
+
+
+def validate_form_statuses(statuses, require_reason=False):
+    """Applicability is categorical, never a decimal score. Not applicable needs a reason."""
+    if not isinstance(statuses, dict):
+        raise ValueError('Record a decision for each form you are supplying.')
+    for kind, value in statuses.items():
+        if kind not in FORM_KINDS or not isinstance(value, dict):
+            raise ValueError('Choose a listed form.')
+        # shortcut: decisions stay words; numeric or decimal scoring is never accepted.
+        if value.get('status') not in ('required', 'not_applicable'):
+            raise ValueError('Choose Required or Not applicable for each form.')
+        reason = (value.get('reason') or '').strip()
+        if require_reason and not reason:
+            raise ValueError('Give a reason for each form decision.')
+        if value['status'] == 'not_applicable' and not reason:
+            raise ValueError('Give a reason when a form is not applicable.')
+        if value['status'] == 'required' and not value.get('document'):
+            raise ValueError('Upload the document for a required form.')
+        value['reason'] = reason[:2000]
+    return statuses
+
+
+def quarter_for(value):
+    return (value.month - 1) // 3 + 1
+
+
+def evidence_count(event_id):
+    return Milestone.query.filter_by(event_id=event_id).count()
+
+
+def attendance_gaps(event_id):
+    """List unrecorded registrations. Cancelled registrations are not counted."""
+    rows = Registration.query.filter_by(event_id=event_id).all()
+    return [f'Attendance not recorded for registration {row.id}' for row in rows
+            if row.status != 'cancelled' and row.attendance_record is None]
+
+
+def evidence_gaps(event_id):
+    """List missing evidence. Coordinator decisions take priority over legacy uploads."""
+    decisions = ActivityEvidenceDecision.query.filter_by(activity_id=event_id).all()
+    required = [row for row in decisions if row.status == 'required']
+    if required:
+        return [f'{row.kind}: required form has no document' for row in required
+                if not row.document]
+    if not evidence_count(event_id):
+        return ['No supporting evidence file recorded']
+    return []
+
+
+def _window(year, quarter):
+    """Calendar quarter window; no quarter means the whole year."""
+    if quarter is None:
+        return datetime(year, 1, 1), datetime(year + 1, 1, 1)
+    start = datetime(year, 3 * (quarter - 1) + 1, 1)
+    end_month = 3 * quarter + 1
+    return start, datetime(year + (1 if end_month == 13 else 0),
+                           1 if end_month == 13 else end_month, 1)
+
+
+def eligible_activities(campus_id, year, quarter, now=None):
+    """Ended, published, non-cancelled activities with complete attendance and evidence."""
+    now = now or datetime.utcnow()
+    start, end = _window(year, quarter)
+    rows = Event.query.filter(Event.campus_id == campus_id,
+                              Event.lifecycle_status == 'approved',
+                              Event.end_date.isnot(None), Event.end_date <= now,
+                              Event.date >= start, Event.date < end).order_by(Event.date, Event.id).all()
+    return [event for event in rows if not attendance_gaps(event.id)
+            and not evidence_gaps(event.id)]
+
+
+def incomplete_activities(campus_id, year, quarter, now=None):
+    """Ended published activities with separate attendance and evidence reasons."""
+    now = now or datetime.utcnow()
+    start, end = _window(year, quarter)
+    query = Event.query.filter(Event.lifecycle_status == 'approved',
+                               Event.end_date.isnot(None), Event.end_date <= now,
+                               Event.date >= start, Event.date < end)
+    if campus_id is not None:
+        query = query.filter(Event.campus_id == campus_id)
+    result = []
+    for event in query.order_by(Event.date, Event.id).all():
+        reasons = attendance_gaps(event.id) + evidence_gaps(event.id)
+        if reasons:
+            result.append(dict(event=event, reasons=reasons,
+                               campus_id=event.campus_id))
+    return result
+
+
+def _code_parts(entry):
+    if isinstance(entry, dict):
+        code = str(entry.get('code', ''))
+        group = str(entry.get('group') or code.split('-', 1)[0])
+        label = str(entry.get('label') or categories.LABELS.get(code, code))
+        return group, code, label
+    code = str(entry)
+    return code.split('-', 1)[0], code, categories.LABELS.get(code, code)
+
+
+def frozen_category_totals(items):
+    """Separate totals per indicator code. One activity counts once per code."""
+    totals = {}
+    for item in items:
+        for entry in item.category_codes or []:
+            parts = _code_parts(entry)
+            totals[parts] = totals.get(parts, 0) + 1
+    return [dict(group=group, code=code, label=label, count=count)
+            for (group, code, label), count in sorted(totals.items())]
+
+
+def excluded_ids(report):
+    return {int(row['activity_id']) for row in (report.exclusions or [])
+            if isinstance(row, dict) and str(row.get('activity_id', '')).isdigit()}
+
+
+def current_reports(reports_rows):
+    """Drop any version that a later correction supersedes."""
+    rows = list(reports_rows)
+    superseded = {row.supersedes_id for row in rows if row.supersedes_id}
+    return [row for row in rows if row.id not in superseded and row.status != 'superseded']
+
+
+def deadline_for(campus_id, year, quarter=None):
+    """Explicit unconfigured state until a dated, referenced deadline is supplied."""
+    exact = ReportingDeadline.query.filter_by(campus_id=campus_id,
+        year=year, quarter=quarter).first()
+    row = exact or ReportingDeadline.query.filter(
+        ReportingDeadline.campus_id.is_(None), ReportingDeadline.year == year,
+        or_(ReportingDeadline.quarter == quarter,
+            ReportingDeadline.quarter.is_(None))).first()
+    if row is None or not (row.endorsement_due or row.submission_due):
+        return dict(configured=False, label=UNCONFIGURED_DEADLINE, reference=None,
+                    endorsement_due=None, submission_due=None)
+    return dict(configured=True,
+                label='Endorsement due ' + row.endorsement_due.strftime('%d %b %Y') if
+                row.endorsement_due else 'Submission due ' + row.submission_due.strftime('%d %b %Y'),
+                reference=row.reference,
+                endorsement_due=row.endorsement_due, submission_due=row.submission_due)
+
+
+def deadline_state(report):
+    return deadline_for(report.campus_id, report.year, report.quarter)
+
+
+def build_exclusions(report, entries):
+    """Validate exclusions against included activities and require a reason."""
+    valid = set(report.activity_ids or [])
+    result = []
+    for entry in entries or []:
+        raw_id = str(entry.get('activity_id', '')).strip()
+        reason = (entry.get('reason') or '').strip()
+        if not raw_id.isdigit() or int(raw_id) not in valid or not reason:
+            raise ValueError('Choose an included activity and give a reason for each exclusion.')
+        activity_id = int(raw_id)
+        if any(row['activity_id'] == activity_id for row in result):
+            continue
+        result.append(dict(activity_id=activity_id, reason=reason[:2000]))
+    return result
+
+
+def build_frozen(report):
+    """Snapshot the selected version. No binaries, rosters or private file paths."""
+    campus = db.session.get(Campus, report.campus_id)
+    excluded = excluded_ids(report)
+    items = [item for item in report.items if item.activity_id not in excluded]
+    by_id = {item.activity_id: item for item in items}
+    events = {}
+    for activity_id in by_id:
+        event = db.session.get(Event, activity_id)
+        if event is not None:
+            events[activity_id] = event
+    totals = {}
+    for item in items:
+        totals[item.category] = totals.get(item.category, 0) + 1
+    activities = []
+    present_by_activity = dict(db.session.query(Attendance.event_id, db.func.count(Attendance.id))
+        .filter(Attendance.event_id.in_(events), Attendance.status == 'present')
+        .group_by(Attendance.event_id).all()) if events else {}
+    for activity_id, item in by_id.items():
+        event = events.get(activity_id)
+        if event is None:
+            continue
+        # shortcut: evidence snapshots keep names only; private paths never enter a frozen row.
+        evidence = {kind: {key: value.get(key) for key in ('name', 'version') if key in value}
+                    for kind, value in (item.evidence_versions or {}).items()
+                    if isinstance(value, dict)}
+        activities.append(dict(title=event.title, start=event.date.isoformat(),
+                               activity_id=activity_id,
+                               reference=tracking.reference_for_activity(activity_id),
+                               category=item.category,
+                               categories=[_code_parts(code)[1] for code in item.category_codes or []],
+                               conducted=item.conducted, participated=item.participated,
+                               beneficiary_encounters=item.beneficiary_encounters,
+                               recorded_present=present_by_activity.get(activity_id, 0),
+                               distinct_person_supported=item.distinct_person_supported,
+                               evidence_versions=evidence))
+    evidence_index = [dict(activity=row['reference'], kind=kind,
+                           document=value.get('name'), version=value.get('version', 1))
+                      for row in activities for kind, value in (row['evidence_versions'] or {}).items()]
+    verified = sum(present_by_activity.values())
+    receipt = OvpreiReceipt.query.filter_by(submission_id=report.id).first()
+    return dict(campus=campus.name if campus else 'Unassigned',
+                period=f'{report.year} Q{report.quarter}' if report.quarter else str(report.year),
+                reference=report.reference, version=report.version, scope=report.scope,
+                status=report.status, title=report.title,
+                endorsed_at=report.endorsed_at.isoformat() if report.endorsed_at else None,
+                endorsement_reference=report.ovprei_reference,
+                calculation_version=report.calculation_version or CALCULATION_VERSION,
+                totals=totals, category_totals=frozen_category_totals(items),
+                overall_count=len({row['activity_id'] for row in activities}),
+                conducted_count=sum(1 for row in activities if row['conducted']),
+                participated_count=sum(1 for row in activities if row['participated']),
+                beneficiary_encounters=sum(row['beneficiary_encounters'] or 0 for row in activities),
+                distinct_person_supported=any(row['distinct_person_supported'] for row in activities),
+                beneficiary_basis=report.beneficiary_basis,
+                exclusions=[dict(row) for row in report.exclusions or []],
+                deadline=deadline_state(report),
+                receipt_reference=receipt.reference if receipt else None,
+                receipt_at=receipt.received_at.isoformat() if receipt else None,
+                activities=activities, evidence_index=evidence_index,
+                expected=report.expected or {}, actual=report.actual or {},
+                reported_volunteers=(report.actual or {}).get('reported_volunteers'),
+                attendance_verified=verified,
+                form_statuses=report.form_statuses or {},
+                documents_excluded=True, rosters_excluded=True)
+
+
+def validate_consolidation_sources(rows):
+    if not rows:
+        raise ValueError('Select at least one current endorsed report.')
+    superseded = {row.supersedes_id for row in HubReport.query.all() if row.supersedes_id}
+    for row in rows:
+        if row.status not in ('endorsed', 'submitted') or not row.frozen:
+            raise ValueError('Only current endorsed campus report versions can be consolidated.')
+        if row.id in superseded:
+            raise ValueError('A corrected version replaces one of the selected reports.')
+
+
+def build_consolidation(selected, year, quarter=None, actor_id=None):
+    """Save a Director selection of current endorsed campus versions for endorsement."""
+    rows = list(selected)
+    validate_consolidation_sources(rows)
+    def in_period(row):
+        if row.year != year:
+            return False
+        if quarter is None or row.quarter == quarter:
+            return True
+        if row.quarter is not None:
+            return False
+        activities = row.frozen.get('activities') or []
+        try:
+            dates = [date.fromisoformat(activity['start'][:10]) for activity in activities]
+        except (KeyError, TypeError, ValueError):
+            return False
+        return bool(dates) and all(day.year == year and quarter_for(day) == quarter for day in dates)
+
+    if not all(in_period(row) for row in rows):
+        raise ValueError('Select source reports from the consolidation period.')
+    rows.sort(key=lambda row: (row.endorsed_at or datetime.min, row.id), reverse=True)
+    sources = [dict(reference=row.reference, version=row.version, campus_id=row.campus_id,
+                    period=row.frozen.get('period'), title=row.title)
+               for row in rows]
+    activities = {}
+    category_counts = {}
+    evidence_index = {}
+    exclusions = {}
+    for row in rows:
+        frozen = row.frozen or {}
+        for index, activity in enumerate(frozen.get('activities') or []):
+            reference, activity_id = activity.get('reference'), activity.get('activity_id')
+            key = ('activity', str(activity_id)) if activity_id is not None else (
+                ('reference', reference) if reference else ('source', row.id, index))
+            record = activities.setdefault(key, {
+                field: activity.get(field) for field in ('activity_id', 'reference', 'title',
+                    'start', 'category', 'conducted', 'participated', 'beneficiary_encounters',
+                    'recorded_present', 'distinct_person_supported')})
+            record.setdefault('campus', frozen.get('campus'))
+            record['categories'] = sorted(set(record.get('categories', []))
+                                          | set(activity.get('categories') or []))
+            evidence = record.setdefault('evidence_versions', {})
+            for kind, document in (activity.get('evidence_versions') or {}).items():
+                if isinstance(document, dict):
+                    evidence.setdefault(kind, {field: document.get(field)
+                        for field in ('name', 'version')})
+        for entry in frozen.get('evidence_index') or []:
+            key = tuple(entry.get(field) for field in ('activity', 'kind', 'document', 'version'))
+            evidence_index[key] = dict(zip(('activity', 'kind', 'document', 'version'), key))
+        for entry in frozen.get('exclusions') or []:
+            key = (entry.get('activity_id'), entry.get('reason'))
+            exclusions[key] = dict(activity_id=key[0], reason=key[1])
+    details = list(activities.values())
+    for activity in details:
+        for code in activity['categories']:
+            category_counts[code] = category_counts.get(code, 0) + 1
+
+    def total(field):
+        values = [activity[field] for activity in details]
+        return sum(values) if values and all(isinstance(value, int) for value in values) else None
+
+    # Report level counts can only be added once complete source lists establish that
+    # they cover different activities. Older versions may lack per-activity attendance.
+    disjoint = sum(len(row.frozen.get('activities') or []) for row in rows) == len(details)
+    complete = all(row.frozen.get('overall_count') == len(row.frozen.get('activities') or [])
+                   for row in rows)
+
+    def report_total(field):
+        if len(rows) == 1:
+            return rows[0].frozen.get(field)
+        values = [str(row.frozen.get(field)) for row in rows]
+        if disjoint and complete and all(value.isdecimal() for value in values):
+            return sum(int(value) for value in values)
+        return None
+
+    attendance_total = total('recorded_present')
+    beneficiary_total = total('beneficiary_encounters')
+
+    included_ids = {str(activity['activity_id']) for activity in details}
+    campus_counts = Counter(activity['campus'] or 'Unassigned' for activity in details)
+    saved_on = datetime.utcnow()
+    frozen = dict(campus='University', period=f'{year} Q{quarter}' if quarter else str(year),
+                  reference='', version=1, scope='consolidated', status='draft',
+                  title=f'{year} consolidated campus reports',
+                  saved_on=saved_on.isoformat(), endorsed_at=None,
+                  calculation_version=CALCULATION_VERSION,
+                  totals={categories.LABELS.get(code, code): count
+                          for code, count in category_counts.items()},
+                  category_totals=[dict(group=code.split('-', 1)[0], code=code,
+                                        label=categories.LABELS.get(code, code), count=count)
+                                   for code, count in sorted(category_counts.items())],
+                  overall_count=len(details) if complete else None, sources=sources, activities=details,
+                  campus_comparison=[dict(campus=campus, activity_count=count)
+                                     for campus, count in sorted(campus_counts.items())],
+                  beneficiary_encounters=beneficiary_total,
+                  attendance_verified=(attendance_total if attendance_total is not None
+                                       else report_total('attendance_verified')),
+                  reported_volunteers=report_total('reported_volunteers'),
+                  selected_references=[row.reference for row in rows],
+                  evidence_index=list(evidence_index.values()),
+                  exclusions=[entry for entry in exclusions.values()
+                              if str(entry['activity_id']) not in included_ids],
+                  documents_excluded=True, rosters_excluded=True,
+                  deadline=UNCONFIGURED_DEADLINE)
+    consolidation = ConsolidatedReport(reference=tracking.next_reference(ConsolidatedReport, 'CR'),
+        version=1, year=year, quarter=quarter,
+        selected_report_ids=[row.id for row in rows], frozen=frozen,
+        status='draft', created_by_id=actor_id, created_at=saved_on)
+    db.session.add(consolidation)
+    frozen['reference'] = consolidation.reference
+    for row in rows:
+        row.consolidated = True
+    return consolidation
+
+
+def reusable_activity_ids(source_reports):
+    """Annual drafts reuse existing activity ids. No re-encoding of evidence."""
+    ids = []
+    for report in source_reports:
+        for activity_id in report.activity_ids or []:
+            if activity_id not in ids:
+                ids.append(activity_id)
+    return ids
+
+
+def record_receipt(report, reference, received_at, document=None):
+    """Receipt is a separate record from the recorded OVPREI submission."""
+    report.ovprei_receipt_reference = reference[:120]
+    report.ovprei_receipt_at = received_at
+    return OvpreiReceipt(submission_id=report.id, reference=reference[:120],
+                         received_at=received_at, document=document)
+
+
+def _totals_table(frozen, styles):
+    from reportlab.platypus import Paragraph
+    from xml.sax.saxutils import escape
+    label = 'Indicator category' if frozen.get('scope') == 'consolidated' else 'Category'
+    return [[Paragraph(label, styles['Normal']), 'Activities']] + [
+        [Paragraph(escape(f'{entry["code"]} · {entry["label"]}'), styles['Normal']),
+         str(entry['count'])] for entry in frozen.get('category_totals', [])]
+
+
+def export_pdf(frozen):
+    from reportlab.platypus import PageBreak, SimpleDocTemplate, Paragraph, Spacer, Table
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.pagesizes import A4, landscape
+    from xml.sax.saxutils import escape
+    styles = getSampleStyleSheet()
+    def recorded(key):
+        value = frozen.get(key)
+        return 'Not recorded' if value is None or value == '' else escape(str(value))
+
+    content = [Paragraph(f'PSU · {escape(str(frozen["title"]))}', styles['Title']),
+               Paragraph(escape(f'{frozen["campus"]} · {frozen["period"]} · {frozen["reference"]} '
+                                f'· Version {frozen["version"]}'), styles['Normal']),
+               Paragraph(f'Endorsed On: {recorded("endorsed_at")}', styles['Normal']),
+               Paragraph(f'Overall activity count: {recorded("overall_count")}', styles['Normal']),
+               Spacer(1, 12)]
+    if frozen.get('saved_on'):
+        content.insert(2, Paragraph(f'Saved On: {recorded("saved_on")}', styles['Normal']))
+    content.append(Table(_totals_table(frozen, styles), repeatRows=1))
+    content.extend([Spacer(1, 12), Paragraph('Reported results', styles['Heading2']),
+                    Paragraph(f'Number of Actual Volunteers: {recorded("reported_volunteers")}', styles['Normal']),
+                    Paragraph(f'Beneficiaries Reached: {recorded("beneficiary_encounters")}', styles['Normal']),
+                    Paragraph('Individuals may be counted across multiple activities.', styles['Normal']),
+                    Paragraph(f'Recorded Present: {recorded("attendance_verified")}', styles['Normal']),
+                    Paragraph('Attendance is evidence of presence, not impact, satisfaction or service hours.',
+                              styles['Normal'])])
+    if frozen.get('deadline'):
+        deadline = frozen['deadline']
+        label = deadline.get('label') if isinstance(deadline, dict) else str(deadline)
+        content.append(Paragraph(f'Reporting deadline: {escape(str(label))}', styles['Normal']))
+    if frozen.get('campus_comparison'):
+        rows = [['Campus', 'Activities']] + [
+            [row['campus'], row['activity_count']] for row in frozen['campus_comparison']]
+        content.extend([Spacer(1, 12), Paragraph('Campus Comparison', styles['Heading2']),
+                        Table(rows, repeatRows=1)])
+    if frozen.get('scope') == 'consolidated':
+        content.append(PageBreak())
+    appendix = [['Activity', 'Category', 'Conducted', 'Participated', 'Means of Verification']]
+    for row in frozen.get('activities', []):
+        appendix.append([Paragraph(escape(str(row['title'])), styles['Normal']),
+                         Paragraph(escape(str(row.get('category') or 'Not recorded')), styles['Normal']),
+                         'Yes' if row['conducted'] else 'No',
+                         'Yes' if row['participated'] else 'No',
+                         Paragraph(escape(', '.join(sorted(row['evidence_versions'] or {}))), styles['Normal'])])
+    content.extend([Spacer(1, 12), Paragraph('Activity appendix', styles['Heading2']),
+                    Table(appendix, colWidths=[220, 120, 80, 80, 220], repeatRows=1)])
+    if frozen.get('evidence_index'):
+        verification = [['Activity Reference', 'Form', 'Document', 'Version']]
+        for row in frozen['evidence_index']:
+            verification.append([
+                Paragraph(escape(str(row.get(field) or 'Not recorded')), styles['Normal'])
+                for field in ('activity', 'kind', 'document', 'version')
+            ])
+        content.extend([Spacer(1, 12), Paragraph('Means of Verification', styles['Heading2']),
+                        Table(verification, colWidths=[160, 160, 340, 60], repeatRows=1)])
+    if frozen.get('exclusions'):
+        content.append(Paragraph('Exclusions', styles['Heading2']))
+        for row in frozen['exclusions']:
+            content.append(Paragraph(escape(f'Activity {row["activity_id"]}: {row["reason"]}'),
+                                     styles['Normal']))
+    output = io.BytesIO()
+    SimpleDocTemplate(output, pagesize=landscape(A4), leftMargin=30, rightMargin=30).build(content)
+    output.seek(0)
+    return output
+
+
+def export_xlsx(frozen):
+    from openpyxl import Workbook
+    book = Workbook()
+    summary = book.active
+    summary.title = 'Summary'
+    for key in ('campus', 'period', 'reference', 'version', 'title', 'status',
+                'saved_on', 'endorsed_at', 'calculation_version', 'reported_volunteers', 'attendance_verified',
+                'overall_count', 'beneficiary_encounters', 'distinct_person_supported',
+                'receipt_reference'):
+        summary.append([key, frozen.get(key)])
+    deadline = frozen.get('deadline')
+    summary.append(['Reporting deadline', deadline.get('label') if isinstance(deadline, dict) else deadline])
+    summary.append(['Beneficiaries Reached', 'Individuals may be counted across multiple activities.'])
+    summary.append([])
+    summary.append(['Indicator code', 'Label', 'Activities'])
+    for entry in frozen.get('category_totals', []):
+        summary.append([entry['code'], entry['label'], entry['count']])
+    summary.append([])
+    summary.append(['Excluded activity', 'Reason'])
+    for row in frozen.get('exclusions', []):
+        summary.append([row['activity_id'], row['reason']])
+    activities = book.create_sheet('Activities')
+    activities.append(['Activity', 'Reference', 'Start', 'Category', 'Conducted', 'Participated',
+                       'Beneficiary encounters', 'Distinct person supported', 'Campus',
+                       'Indicator Codes', 'Recorded Present'])
+    for row in frozen.get('activities', []):
+        activities.append([row['title'], row['reference'], row['start'], row['category'],
+                           row['conducted'], row['participated'], row.get('beneficiary_encounters'),
+                           row.get('distinct_person_supported'), row.get('campus', frozen.get('campus')),
+                           ', '.join(row.get('categories') or []), row.get('recorded_present')])
+    index = book.create_sheet('Means of Verification' if frozen.get('scope') == 'consolidated'
+                              else 'Evidence Index')
+    index.append(['Activity reference', 'Form', 'Document', 'Version'])
+    for row in frozen.get('evidence_index', []):
+        index.append([row['activity'], row['kind'], row['document'], row['version']])
+    if frozen.get('scope') == 'consolidated':
+        comparison = book.create_sheet('Campus Comparison')
+        comparison.append(['Campus', 'Activities'])
+        for row in frozen.get('campus_comparison', []):
+            comparison.append([row['campus'], row['activity_count']])
+        indicators = book.create_sheet('Categories')
+        indicators.append(['Indicator Code', 'Category', 'Activities'])
+        for row in frozen.get('category_totals', []):
+            indicators.append([row['code'], row['label'], row['count']])
+        exclusions = book.create_sheet('Exclusions')
+        exclusions.append(['Activity', 'Reason'])
+        for row in frozen.get('exclusions', []):
+            exclusions.append([row['activity_id'], row['reason']])
+    for sheet in book:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if cell.data_type == 'f':
+                    cell.data_type = 's'
+    output = io.BytesIO()
+    book.save(output)
+    output.seek(0)
+    return output
+
+
+def record_export(report, fmt, actor_id=None):
+    db.session.add(ReportExport(report_id=report.id, format=fmt,
+                                 actor_id=actor_id or current_user.id))
+    db.session.commit()

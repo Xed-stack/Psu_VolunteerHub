@@ -1,4 +1,5 @@
 """Structural regression checks for the shared Bare CSS interface."""
+import re
 from pathlib import Path
 
 
@@ -17,10 +18,19 @@ def test_tailwind_is_not_loaded():
 
 
 def test_templates_inherit_a_shared_layout():
-    pages = [path for path in _templates()
-             if "layouts" not in path.parts and "partials" not in path.parts]
-    for page in pages:
-        assert "{% extends" in page.read_text(encoding="utf-8"), page
+    # Feature-directory fragments (calendar grids, component partials) are
+    # included, not extended. A page is a template that declares Jinja blocks;
+    # every such page must still inherit one of the shared layouts.
+    pages = []
+    for path in _templates():
+        if "layouts" in path.parts or "partials" in path.parts:
+            continue
+        markup = path.read_text(encoding="utf-8")
+        if re.search(r"{%\s*block\s", markup):
+            pages.append((path, markup))
+    assert pages
+    for page, markup in pages:
+        assert "{% extends" in markup, page
 
 
 def test_role_styles_and_local_assets_exist():
@@ -35,20 +45,24 @@ def test_role_styles_and_local_assets_exist():
 
 def test_director_menu_has_no_admin_only_items():
     sidebar = (TEMPLATES / "partials" / "sidebar.html").read_text(encoding="utf-8")
-    director = sidebar.split("current_user.role == 'director'", 1)[1].split(
-        "current_user.role == 'admin'", 1)[0]
-    assert "User Management" not in director
-    assert "Settings" not in director
+    # Administration is merged into Director; there is no separate admin role
+    # branch, and the staff branch exposes Management rather than the retired
+    # User Management/Settings items.
+    assert "current_user.role == 'admin'" not in sidebar
+    staff_navigation = sidebar.split("{% else %}", 1)[1]
+    assert "workspace.management" in staff_navigation
+    assert "User Management" not in staff_navigation
+    assert "Settings" not in staff_navigation
 
 
-def test_admin_menu_hides_analytics_but_preserves_director_access():
+def test_staff_navigation_preserves_director_analytics_access():
     sidebar = (TEMPLATES / "partials" / "sidebar.html").read_text(encoding="utf-8")
-    navigation = sidebar.split('<nav', 1)[1]
-    director = navigation.split("current_user.role == 'director'", 1)[1].split(
-        "{% else %}", 1)[0]
-    admin = navigation.split("{% else %}", 1)[1].split("{% endif %}", 1)[0]
-    assert "Analytics" in director
-    assert "Analytics" not in admin
+    # The removed admin menu no longer hides Reports & Analytics; the shared
+    # staff navigation keeps both report destinations available to Director.
+    staff_navigation = sidebar.split("{% else %}", 1)[1]
+    assert "Analytics" in staff_navigation
+    assert "workspaces.reports" in staff_navigation
+    assert "workspace.reports" in staff_navigation
 
 
 def test_mobile_sidebar_has_a_labeled_logout_action():
@@ -56,7 +70,7 @@ def test_mobile_sidebar_has_a_labeled_logout_action():
     styles = (ROOT / "static" / "styles" / "role-shell.css").read_text(encoding="utf-8")
 
     assert 'class="role-user__logout"' in sidebar
-    assert "Log Out</span>" in sidebar
+    assert "Log Out</button>" in sidebar
     assert ".role-user__logout" in styles
     assert "@media (max-width: 767px)" in styles
 
@@ -80,13 +94,14 @@ def test_auth_navigation_stays_visible_during_scroll():
 
 
 def test_auth_navigation_has_brand_and_link_group():
-    layout = (TEMPLATES / "layouts" / "auth_base.html").read_text(encoding="utf-8")
+    # Navigation moved out of auth_base.html into its own included partial.
+    navigation = (TEMPLATES / "partials" / "auth_nav.html").read_text(encoding="utf-8")
 
-    assert 'class="auth-nav__brand"' in layout
-    assert 'class="auth-nav__links"' in layout
-    assert "url_for('home')" in layout
-    assert "url_for('help_page')" in layout
-    assert 'button button--secondary auth-nav__link' in layout
+    assert 'class="auth-nav__brand"' in navigation
+    assert 'class="auth-nav__links"' in navigation
+    assert "url_for('home')" in navigation
+    assert "url_for('help_page')" in navigation
+    assert 'button button--secondary auth-nav__link' in navigation
 
 
 def test_auth_panel_uses_centered_logo_without_repeated_brand_name():

@@ -15,6 +15,23 @@ Feature evidence is organized under [QA documentation](docs/qa/), operational
 runbooks under [docs/operations/](docs/operations/), and roadmap/release notes
 under [docs/planning/](docs/planning/).
 
+## Compact UI status (30 November 2026)
+
+The compact prototype SPA is **not** the delivery UI. `COMPACT_UI_ENABLED`
+defaults to `false`, so the existing Flask routes render the approved compact
+look while the legacy flow, CSRF, permissions and database writes stay
+authoritative. The old prototype is a design reference only.
+
+Fully cloned onto legacy routes: Home, Proposals, Activities, Reports,
+Analytics, Calendar, Needs Attention and Partners. Compact styling is also
+applied to public/volunteer screens and auth companion pages. AOP Goals was
+removed from navigation; its backend records remain. See the
+[compact legacy screens handoff](HANDOFF.md#current-handoff-compact-legacy-screens-30-november-2026)
+for verification results and backup locations. The architecture is described in
+[System Documentation](docs/SYSTEM_DOCUMENTATION.md#ui-presentation-layer-30-november-2026),
+and the route flow in the
+[Implemented System Flowchart](docs/IMPLEMENTED_SYSTEM_FLOWCHART.md).
+
 ## What it does
 
 - Public landing page, featured activities, opportunity search with multi-campus include/exclude filters, PSU volunteer joining, help guide, and 2020–2025 historical activity directory.

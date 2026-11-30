@@ -1,0 +1,385 @@
+from datetime import date
+
+from flask import Blueprint, jsonify, request, url_for
+from flask_login import current_user
+
+from app.models import db
+from app.models.event import Campus, Event, SdgGoal
+from app.models.simple_hub import ConsolidatedReport, HubReport, HubReportItem, OvpreiReceipt
+from app.services import hub_analytics, hub_reports
+from app.services import hub_tracking
+from app.services.activity_workflow import local_now
+
+api_v1_reports_bp = Blueprint('api_v1_reports', __name__, url_prefix='/api/v1')
+
+
+def _error(message, status):
+    response = jsonify(error=message,
+        sign_in_url=url_for('auth.login') if status == 401 else None)
+    response.status_code = status
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@api_v1_reports_bp.get('/workspaces/reports')
+def workspace_reports():
+    if not current_user.is_authenticated:
+        return _error('Sign in to view this workspace.', 401)
+    if current_user.role not in ('coordinator', 'director', 'admin'):
+        return _error('This workspace is not available for this account.', 403)
+    if current_user.role == 'coordinator' and request.args.get('consolidation_id'):
+        return _error('Consolidation is not available for this account.', 403)
+
+    now = local_now()
+    try:
+        year = int(request.args.get('year') or now.year)
+        quarter = int(request.args.get('quarter') or 0)
+    except (TypeError, ValueError):
+        return _error('Choose a valid reporting period.', 400)
+    if not 2000 <= year <= 9998 or quarter not in (0, 1, 2, 3, 4):
+        return _error('Choose a valid reporting period.', 400)
+
+    campus_id = current_user.campus_id if current_user.role == 'coordinator' else None
+    if current_user.role == 'coordinator' and not campus_id:
+        return _error('Your account is not assigned to a campus.', 403)
+    campus_name = (Campus.query.filter_by(id=campus_id).with_entities(Campus.name).scalar()
+                   if campus_id is not None else None)
+    if current_user.role != 'coordinator' and request.args.get('campus_id'):
+        try:
+            campus_id = int(request.args['campus_id'])
+        except (TypeError, ValueError):
+            return _error('Choose a valid campus.', 400)
+        if not Campus.query.filter_by(id=campus_id).with_entities(Campus.id).scalar():
+            return _error('Choose a valid campus.', 400)
+
+    query = HubReport.query.filter_by(year=year)
+    if quarter:
+        query = query.filter_by(quarter=quarter)
+    if campus_id is not None:
+        query = query.filter_by(campus_id=campus_id)
+    if current_user.role != 'coordinator':
+        # Director and admin may see released versions only; drafts stay campus-private.
+        query = query.filter(HubReport.status.in_(('endorsed', 'submitted', 'superseded')))
+    selected = None
+    if request.args.get('record'):
+        report_id = request.args.get('record', type=int)
+        if not report_id or report_id < 1:
+            return _error('Choose a valid report version.', 400)
+        selected = query.filter_by(id=report_id).first()
+        if selected is None:
+            return _error('Report version not found in this workspace.', 404)
+    reports = query.order_by(HubReport.id.desc()).limit(200).all()
+
+    campus_names = {row.id: row.name for row in Campus.query.all()}
+    def report_row(row):
+        item_count = HubReportItem.query.filter_by(report_id=row.id).count()
+        return dict(
+            id=row.id, reference=row.reference, version=row.version, title=row.title,
+            campus=campus_names.get(row.campus_id, 'Unassigned'), scope=row.scope,
+            year=row.year, quarter=row.quarter, status=row.status.replace('_', ' ').title(),
+            saved_on=row.created_at.isoformat() if row.created_at else None,
+            endorsed_on=row.endorsed_at.isoformat() if row.endorsed_at else None,
+            submitted_on=row.ovprei_submitted_at.isoformat() if row.ovprei_submitted_at else None,
+            receipt_recorded=bool(row.ovprei_receipt_reference),
+            item_count=item_count, exclusion_count=len(row.exclusions or []),
+            url=url_for('workspaces.reports', tab='reports', year=year, quarter=quarter,
+                campus_id=campus_id or '', record=row.id),
+            selection_url=url_for('workspaces.reports', tab='reports', year=year,
+                quarter=quarter, campus_id=campus_id or '', record=row.id, view='react'))
+
+    selected_row = report_row(selected) if selected is not None else None
+    if selected_row is not None:
+        saved = selected.frozen or {}
+        selected_row['results'] = {
+            key: saved.get(key) for key in (
+                'overall_count', 'beneficiary_encounters', 'attendance_verified', 'reported_volunteers')
+        } if saved else None
+        selected_row['export_urls'] = {
+            key: url_for('hub_reports.export', report_id=selected.id, format=key)
+            for key in ('pdf', 'xlsx')
+        } if current_user.role == 'director' and saved else {}
+        editable = current_user.role == 'coordinator' and selected.status == 'draft'
+        items = HubReportItem.query.filter_by(report_id=selected.id).order_by(HubReportItem.id).all()
+        from app.services import hub_categories
+        from app.routes.hub_reports import _form_urls
+        receipt = OvpreiReceipt.query.filter_by(submission_id=selected.id).first()
+        selected_row.update(
+            expected=selected.expected or {}, actual=selected.actual or {},
+            form_statuses={kind: {key: value[key] for key in ('status', 'reason') if key in value}
+                           for kind, value in (selected.form_statuses or {}).items() if isinstance(value, dict)},
+            form_kinds=list(hub_reports.FORM_KINDS), form_labels=hub_reports.FORM_LABELS,
+            form_urls=_form_urls(selected, url_for('workspaces.reports', year=selected.year,
+                quarter=selected.quarter or 0, record=selected.id)),
+            frozen={key: saved[key] for key in ('overall_count', 'attendance_verified', 'beneficiary_encounters')
+                    if key in saved},
+            exclusions=selected.exclusions or [],
+            items=[dict(id=item.id, activity_id=item.activity_id,
+                title=item.event.title if item.event else 'Activity unavailable',
+                category=item.category, conducted=item.conducted,
+                participated=item.participated,
+                beneficiary_encounters=item.beneficiary_encounters,
+                distinct_person_supported=item.distinct_person_supported,
+                category_codes=[hub_reports._code_parts(entry)[1] for entry in item.category_codes or []],
+                save_url=url_for('hub_reports.save_item', report_id=selected.id, item_id=item.id))
+                for item in items],
+            category_groups=[dict(code=group, label=label,
+                items=[dict(code=code, label=name) for code, name in choices])
+                for group, (label, choices) in hub_categories.GROUPS.items()],
+            timeline=[dict(id=entry.id, action=entry.action, actor=entry.actor_label,
+                recorded_at=entry.created_at.isoformat() if entry.created_at else None)
+                for entry in hub_tracking.timeline(selected.reference) if entry.version == selected.version],
+            receipt=(dict(reference=receipt.reference, received_at=receipt.received_at.isoformat())
+                if receipt else None),
+            actions=dict(
+                forms=url_for('hub_reports.save_forms', report_id=selected.id) if editable else None,
+                results=url_for('hub_reports.save_results', report_id=selected.id) if editable else None,
+                exclusions=url_for('hub_reports.exclusions', report_id=selected.id) if editable else None,
+                endorse=url_for('hub_reports.endorse', report_id=selected.id) if editable else None,
+                return_report=(url_for('hub_reports.return_report', report_id=selected.id)
+                    if current_user.role == 'director' and selected.status == 'endorsed' else None),
+                ovprei=(url_for('hub_reports.ovprei', report_id=selected.id)
+                    if current_user.role == 'director' and selected.status == 'endorsed' else None),
+                receipt=(url_for('hub_reports.receipt', report_id=selected.id)
+                    if current_user.role == 'director' and selected.status == 'submitted' and not receipt else None),
+                revise=(url_for('hub_reports.revise', report_id=selected.id)
+                    if current_user.role == 'coordinator' and selected.status == 'returned' else None)))
+
+    consolidations = []
+    consolidation_candidates = []
+    selected_consolidation = None
+    if current_user.role in ('director', 'admin'):
+        versions = ConsolidatedReport.query.filter_by(year=year)
+        if quarter:
+            versions = versions.filter_by(quarter=quarter)
+        for row in versions.order_by(ConsolidatedReport.id.desc()).limit(100):
+            consolidations.append(dict(
+                id=row.id, reference=row.reference, version=row.version,
+                year=row.year, quarter=row.quarter,
+                status='Endorsed Version' if row.status == 'endorsed' else 'Saved Consolidation Version',
+                saved_on=row.created_at.isoformat() if row.created_at else None,
+                url=url_for('hub_reports.consolidation_detail', consolidation_id=row.id)))
+        current_versions = hub_reports.current_reports(HubReport.query.filter(
+            HubReport.status.in_(('endorsed', 'submitted'))).all())
+        consolidation_candidates = [dict(id=row.id, reference=row.reference, version=row.version,
+            title=row.title, campus=campus_names.get(row.campus_id, 'Unassigned'),
+            quarter=row.quarter, scope=row.scope, status=row.status.replace('_', ' ').title(),
+            selected=(row.quarter == quarter if quarter else True))
+            for row in current_versions if row.year == year and
+                (not quarter or row.quarter in (quarter, None))]
+        consolidation_id = request.args.get('consolidation_id', type=int)
+        if request.args.get('consolidation_id') and not consolidation_id:
+            return _error('Choose a valid consolidation version.', 400)
+        if consolidation_id:
+            consolidation = ConsolidatedReport.query.filter_by(id=consolidation_id).first()
+            if consolidation is None:
+                return _error('Consolidation version not found.', 404)
+            selected_consolidation = dict(id=consolidation.id,
+                reference=consolidation.reference, version=consolidation.version,
+                year=consolidation.year, quarter=consolidation.quarter,
+                status=consolidation.status, frozen=consolidation.frozen or {},
+                endorse_url=(url_for('hub_reports.consolidation_endorse',
+                    consolidation_id=consolidation.id) if current_user.role == 'director' and
+                    consolidation.status == 'draft' and consolidation.frozen else None),
+                pdf_url=(url_for('hub_reports.consolidation_export',
+                    consolidation_id=consolidation.id, format='pdf') if current_user.role == 'director' else None),
+                xlsx_url=(url_for('hub_reports.consolidation_export',
+                    consolidation_id=consolidation.id, format='xlsx') if current_user.role == 'director' else None))
+
+    deadline = hub_reports.deadline_for(campus_id, year, quarter or None)
+    directory_query = HubReport.query
+    if campus_id is not None:
+        directory_query = directory_query.filter_by(campus_id=campus_id)
+    if current_user.role != 'coordinator':
+        directory_query = directory_query.filter(
+            HubReport.status.in_(('endorsed', 'submitted', 'superseded')))
+    directory = [report_row(row) for row in directory_query.order_by(
+        HubReport.id.desc()).limit(250).all()]
+
+    annual_progress = None
+    history = []
+    preparation = None
+    if current_user.role == 'coordinator':
+        from app.services import aop_goals
+        annual_rows = aop_goals.rows(year, campus_id)
+        annual_progress = dict(
+            target=sum(int(row['target']) for row in annual_rows),
+            actual=sum(int(row['actual']) for row in annual_rows))
+        history = [report_row(row) for row in HubReport.query.filter_by(
+            campus_id=campus_id, status='superseded').order_by(HubReport.id.desc()).limit(25).all()]
+        from sqlalchemy import extract
+        activities = Event.query.filter_by(campus_id=campus_id, lifecycle_status='approved').filter(
+            extract('year', Event.date) == year).order_by(Event.date.desc(), Event.id.desc()).all()
+        reusable = hub_reports.current_reports(HubReport.query.filter_by(
+            campus_id=campus_id, year=year).filter(
+                HubReport.status.in_(('endorsed', 'submitted'))).order_by(HubReport.id.desc()).all())
+        preparation = dict(
+            quarterly_url=url_for('hub_reports.quarterly_new'),
+            project_url=url_for('hub_reports.project_new'),
+            annual_url=url_for('hub_reports.annual_new'),
+            activities=[dict(id=row.id, title=row.title) for row in activities],
+            reports=[dict(id=row.id, title=row.title, reference=row.reference, version=row.version)
+                     for row in reusable])
+    response = jsonify(role=current_user.role, year=year, quarter=quarter, campus_name=campus_name,
+        campuses=[dict(id=row.id, name=row.name) for row in Campus.query.order_by(Campus.name).all()]
+            if current_user.role in ('director', 'admin') else [],
+        campus_id=campus_id, reports=[report_row(row) for row in reports],
+        selected=selected_row, consolidations=consolidations,
+        consolidation_candidates=consolidation_candidates,
+        selected_consolidation=selected_consolidation,
+        consolidate_url=(url_for('workspaces.reports', tab='consolidation', year=year, quarter=quarter)
+                         if current_user.role == 'director' else None),
+        deadline_url=url_for('hub_reports.deadline_new') if current_user.role == 'director' else None,
+        templates_url=url_for('hub_reports.templates') if current_user.role in ('coordinator', 'director') else None,
+        deadline=deadline, preparation=preparation,
+        annual_progress=annual_progress, history=history, directory=directory,
+        analytics_url=url_for('workspaces.reports', tab='analytics', year=year,
+                              quarter=quarter, campus_id=campus_id or ''))
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Vary'] = 'Cookie'
+    return response
+
+
+@api_v1_reports_bp.get('/workspaces/analytics')
+def workspace_analytics():
+    if not current_user.is_authenticated:
+        return _error('Sign in to view analytics.', 401)
+    if current_user.role not in ('coordinator', 'director', 'admin'):
+        return _error('Analytics is not available for this account.', 403)
+
+    now = local_now()
+    try:
+        year = int(request.args.get('year') or now.year)
+        quarter = int(request.args.get('quarter', (now.month - 1) // 3 + 1) or 0)
+    except ValueError:
+        return _error('Choose a valid reporting period.', 400)
+    if not 2000 <= year <= 9998 or quarter not in range(5):
+        return _error('Choose a valid reporting period.', 400)
+    coordinator = current_user.role == 'coordinator'
+    campus = current_user.campus_id
+    campuses = [] if coordinator else Campus.query.order_by(Campus.name).all()
+    if coordinator and not campus:
+        return _error('Your account is not assigned to a campus.', 403)
+    if not coordinator:
+        campus = request.args.get('campus_id', type=int)
+        if request.args.get('campus_id') and campus not in {row.id for row in campuses}:
+            return _error('Choose a listed campus.', 400)
+
+    category = request.args.get('category', '').strip()[:50]
+    filters = hub_analytics.parse_filters(dict(year=str(year), quarter=str(quarter),
+                                               category=category, campus_id=campus))
+    if not quarter:
+        filters.update(start=date(year, 1, 1), end=date(year, 12, 31))
+    live = hub_analytics.live_metrics(filters, campus, include_views=False, include_drafts=coordinator)
+    endorsed = hub_analytics.endorsed_metrics(filters, campus)
+    annual = dict(filters, quarter=0, category=None, start=date(year, 1, 1), end=date(year, 12, 31))
+    annual_endorsed = hub_analytics.endorsed_metrics(annual, campus) if quarter else endorsed
+    comparison = hub_analytics.comparison_metrics(annual, campus, live=live, endorsed=annual_endorsed)
+    needs = hub_analytics.needs_attention_metrics(filters, campus, live=live, endorsed=endorsed)
+
+    import statistics
+    from datetime import datetime
+    from sqlalchemy import extract, or_
+    from app.models.simple_hub import (ProposalCall, DepartmentProposal,
+                                       ProposalMasterlist, ProposalMasterlistItem)
+
+    call_ids = [row.id for row in ProposalCall.query.filter(
+        or_(ProposalCall.year == year, ProposalCall.year.is_(None)))]
+    proposals = DepartmentProposal.query.filter(
+        DepartmentProposal.call_id.in_(call_ids or [-1]),
+        DepartmentProposal.campus_id == campus).all() if campus else []
+    decisions = [(row.decided_at - row.submitted_at).days for row in proposals
+                 if row.decided_at and row.submitted_at]
+    confirmed = sum(row.status == 'confirmed' for row in proposals)
+    covered = {row.proposal_id for row in ProposalMasterlistItem.query.join(
+        ProposalMasterlist).filter(ProposalMasterlist.status == 'confirmed')}
+    awaiting = sum(row.status == 'confirmed' and row.id not in covered for row in proposals)
+
+    ended_query = Event.query.filter(
+        Event.campus_id == campus, Event.lifecycle_status == 'approved',
+        Event.end_date.isnot(None), Event.end_date <= now,
+        extract('year', Event.date) == year)
+    if quarter:
+        start = datetime(year, 3 * (quarter - 1) + 1, 1)
+        end_month = 3 * quarter + 1
+        end = datetime(year + (1 if end_month == 13 else 0),
+                       1 if end_month == 13 else end_month, 1)
+        ended_query = ended_query.filter(Event.date >= start, Event.date < end)
+    ended = ended_query.all()
+    ready = sum(not hub_reports.attendance_gaps(row.id) and not hub_reports.evidence_gaps(row.id)
+                for row in ended)
+    draft_reports = HubReport.query.filter_by(
+        campus_id=campus, year=year, status='draft').count()
+    endorsed_campuses = HubReport.query.filter(
+        HubReport.status == 'endorsed', HubReport.year == year).filter(
+        HubReport.quarter == quarter if quarter else True).with_entities(
+        HubReport.campus_id).distinct().count()
+    endorsed_scope = HubReport.query.filter(
+        HubReport.status == 'endorsed', HubReport.year == year)
+    if quarter:
+        endorsed_scope = endorsed_scope.filter(HubReport.quarter == quarter)
+    if campus:
+        endorsed_scope = endorsed_scope.filter(HubReport.campus_id == campus)
+    overview = dict(
+        processing_time=(round(statistics.median(decisions), 1) if decisions else None),
+        processing_n=len(decisions), approved=confirmed, proposals_total=len(proposals),
+        evidence_percent=(round(ready / len(ended) * 100) if ended else None),
+        evidence_ready=ready, evidence_ended=len(ended),
+        ended_incomplete=len(ended) - ready, draft_reports=draft_reports,
+        missing_report=0 if endorsed_scope.count() else 1, masterlists_awaiting=awaiting,
+        endorsed_campuses=endorsed_campuses, total_campuses=len(campuses) or Campus.query.count())
+
+    period_args = dict(year=year, quarter=quarter, campus_id=campus)
+    reports_url = url_for('workspaces.reports', tab='reports', **period_args)
+    annual_reports_url = url_for('workspaces.reports', tab='reports', year=year,
+                                 quarter=0, campus_id=campus)
+    campus_ids = {row.name: row.id for row in campuses}
+    if coordinator and current_user.campus:
+        campus_ids[current_user.campus.name] = campus
+    goal_ids = {f'SDG {row.number}': row.id for row in SdgGoal.query.all()}
+    live_args = dict(year=year, campus_id=campus, category=category or None,
+                     view='activities', period='quarterly' if quarter else 'annual', segment=quarter or 1)
+    dimensions = []
+    for label, groups, url in live['groups']:
+        rows = []
+        for name, count in sorted(groups.items()):
+            if label == 'Campus' and name in campus_ids:
+                selected_filters = dict(live_args, campus_id=campus_ids[name])
+            elif label == 'Category' and name != 'General':
+                selected_filters = dict(live_args, category=name)
+            elif label == 'Sustainable Development Goal' and name in goal_ids:
+                selected_filters = dict(live_args, sdg_id=goal_ids[name])
+            else:
+                selected_filters = None
+            rows.append(dict(name=name, count=count, url=(
+                url_for('workspace.report_results', **selected_filters) if selected_filters else None)))
+        dimensions.append(dict(label=label, rows=rows, url=url))
+
+    response = jsonify(
+        year=year, quarter=quarter, campus_id=campus,
+        campus_name=(current_user.campus.name if coordinator and current_user.campus else None),
+        campuses=[dict(id=row.id, name=row.name) for row in campuses],
+        live=live['activities'],
+        dimensions=dimensions,
+        endorsed=dict(
+            activities=endorsed['overall_count'], beneficiaries=endorsed['beneficiary_encounters'],
+            recorded_present=endorsed['attendance_verified'],
+            reported_volunteers=endorsed['reported_volunteers'],
+            versions=endorsed['reports'], history=endorsed['superseded'],
+            categories=endorsed['category_totals']),
+        annual=dict(planning=comparison['planning'],
+                    metrics=[comparison['target'], comparison['commitment_sum'],
+                             dict(comparison['accomplishment'], url=annual_reports_url)],
+                    campuses=comparison['campus_rows']),
+        attention=dict(reporting=[
+                           dict(row, url=url_for('workspaces.reports', tab='reports', year=year,
+                                quarter=quarter, campus_id=campus_ids.get(row['campus'])))
+                           for row in needs['reporting_completeness']],
+                       configuration=needs['unconfigured'],
+                       queue_url=url_for('workspace.follow_up', year=year, campus_id=campus,
+                           period='quarterly' if quarter else 'annual', segment=quarter or 1),
+                       incomplete=[dict(title=row['title'], reference=row['reference'], url=row['url'],
+                                        gaps=len(row['reasons'])) for row in needs['incomplete']]),
+        reports_url=reports_url, overview=overview,
+    )
+    response.headers['Cache-Control'] = 'no-store'
+    return response

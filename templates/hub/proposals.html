@@ -1,0 +1,11 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% block title %}Department Proposals · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <header class="page-heading"><div><h1>Department Proposals</h1><p>Review submissions from your campus.</p></div></header>
+  <form class="panel hub-form hub-form--inline" method="get"><label class="field"><span>Campus call</span><select name="call_id"><option value="">All calls</option>{% for call in calls %}<option value="{{ call.id }}" {{ 'selected' if selected_call == call.id }}>{{ call.reference }}</option>{% endfor %}</select></label><button class="btn btn--outline" type="submit">Apply</button></form>
+  {% if proposals %}<section class="panel"><ul class="hub-list">{% for proposal in proposals %}<li><a href="{{ url_for('hub.proposal_review',proposal_id=proposal.id) }}">{{ proposal.title or proposal.department_name }} · {{ proposal.reference }}</a><span>Current version {{ proposal.version }} · {{ proposal.status|capitalize }}</span>
+    <span class="hub-kind">{{ [proposal.college, proposal.department or proposal.raw_unit_name]|select|join(' · ') if proposal.college or proposal.department or proposal.raw_unit_name else proposal.department_name }}</span>
+    <span class="hub-kind">{{ 'Unit verified' if proposal.unit_verified else ('Uncatalogued, unverified' if proposal.uncatalogued else 'Unit not verified') }}{% if proposal.return_deadline %} · Correction deadline {{ proposal.return_deadline.strftime('%d %b %Y') }}{% endif %}{% if proposal.requires_new_pdf %} · New PDF required{% endif %}</span>
+  </li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>No Proposals in This Scope</h2><p>Open a campus submission period and share its public link. Submitted proposals will appear here.</p></section>{% endif %}
+</div>{% endblock %}

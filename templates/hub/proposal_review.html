@@ -1,0 +1,53 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% from 'hub/components.html' import tracking_strip, document_actions with context %}
+{% block title %}Proposal {{ proposal.reference }} · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub.proposals') }}">Back to Proposals</a>
+  <header class="page-heading"><div><h1>{{ proposal.department_name }}</h1><p>{{ proposal.reference }} · Version {{ proposal.version }} · {{ proposal.status|capitalize }}</p></div></header>
+  <section class="panel"><h2>Submitted Details</h2><dl class="hub-tracking">
+    <div><dt>Title</dt><dd>{{ proposal.title or 'Not recorded' }}</dd></div>
+    <div><dt>College</dt><dd>{{ proposal.college or 'Not recorded' }}</dd></div>
+    <div><dt>Department or program</dt><dd>{{ proposal.department or proposal.raw_unit_name or 'Not applicable at college level' }}</dd></div>
+    <div><dt>Unit verification</dt><dd>{{ 'Verified by Coordinator' if proposal.unit_verified else ('Uncatalogued, unverified' if proposal.uncatalogued else 'Not verified') }}</dd></div>
+    <div><dt>Planning alignment</dt><dd>{{ proposal.planning_alignment or 'Not recorded' }}</dd></div>
+    <div><dt>Proponent</dt><dd>{{ proposal.proponent }}</dd></div>
+    <div><dt>Contact</dt><dd>{{ proposal.contact }}</dd></div>
+    <div><dt>Email</dt><dd>{{ proposal.email }}</dd></div>
+    <div><dt>Submitted</dt><dd>{{ proposal.submitted_at.strftime('%d %b %Y, %I:%M %p') }}</dd></div>
+    {% if proposal.return_deadline %}<div><dt>Correction deadline</dt><dd>{{ proposal.return_deadline.strftime('%d %b %Y') }}</dd></div>{% endif %}
+    {% if proposal.rejection_reason %}<div><dt>Rejection reason</dt><dd>{{ proposal.rejection_reason }}</dd></div>{% endif %}
+  </dl>{{ document_actions(view_url, download_url, proposal.document.name) }}</section>
+  {% if proposal.review_findings %}<section class="panel"><h2>Coordinator Findings</h2><dl class="hub-tracking">
+    <div><dt>Campus ownership</dt><dd>{{ 'Yes' if proposal.review_findings.campus_owned else 'No' }}</dd></div>
+    <div><dt>Complete submission</dt><dd>{{ 'Yes' if proposal.review_findings.complete else 'No' }}</dd></div>
+    <div><dt>Planning alignment</dt><dd>{{ 'Yes' if proposal.review_findings.aligned else 'No' }}</dd></div>
+    <div><dt>Notes</dt><dd>{{ proposal.review_findings.notes or 'None' }}</dd></div>
+  </dl></section>{% endif %}
+  {{ tracking_strip(proposal.reference, state, actions) }}
+  {% if newer_revision_url %}<p>A newer proposal revision was submitted. <a href="{{ newer_revision_url }}">Open the Latest Revision</a></p>{% endif %}
+  {% if current_user.role == 'coordinator' and not newer_revision_url and proposal.status in ('submitted','returned','accepted') %}
+  <section class="panel"><h2>Coordinator Findings</h2>
+    <form method="post" action="{{ url_for('hub.proposal_findings',proposal_id=proposal.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+      <fieldset><legend>Record one finding for each question</legend>
+        <label class="field"><span>Campus-owned submission</span><select name="finding_campus_owned" required><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label class="field"><span>Complete submission</span><select name="finding_complete" required><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label class="field"><span>Aligned with the annual call</span><select name="finding_aligned" required><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label class="field"><span>Finding notes</span><textarea name="finding_notes" rows="2" maxlength="2000"></textarea></label>
+      </fieldset>
+      <button class="btn btn--outline" type="submit">Save Findings</button>
+    </form>
+    <p role="status">A unit is verified only by this review. An uncatalogued unit stays unverified; no catalogue row is created here.</p>
+  </section>{% endif %}
+  {% if current_user.role == 'coordinator' and not newer_revision_url and proposal.status in ('submitted','returned') %}
+  <section class="panel"><h2>Review Decision</h2>
+    <form method="post" action="{{ url_for('hub.proposal_accept',proposal_id=proposal.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit">Accept for Consolidation</button></form>
+    <form method="post" action="{{ url_for('hub.proposal_return',proposal_id=proposal.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+      <label class="field"><span>Correction notes</span><textarea name="note" rows="3" required minlength="3" maxlength="2000"></textarea></label>
+      <label class="field"><span>New PDF required</span><select name="needs_new_pdf" required><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+      <label class="field"><span>Correction deadline</span><input type="date" name="return_deadline" required></label>
+      <button class="btn btn--outline" type="submit">Return With Notes</button>
+    </form>
+    <form method="post" action="{{ url_for('hub.proposal_reject',proposal_id=proposal.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}<label class="field"><span>Rejection reason</span><textarea name="reason" rows="2" required minlength="3" maxlength="2000"></textarea></label><button class="btn btn--outline" type="submit">Reject Proposal</button></form>
+  </section>{% endif %}
+  {% if proposal.decision_note %}<section class="panel"><h2>Correction Notes</h2><p>{{ proposal.decision_note }}</p></section>{% endif %}
+</div>{% endblock %}

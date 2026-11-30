@@ -5,7 +5,7 @@ Creates and configures the Flask application instance.
 """
 import os
 from time import sleep
-from flask import Flask, request, redirect, url_for, session
+from flask import Flask, request, redirect, url_for, session, send_from_directory
 from flask_login import LoginManager, current_user
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -19,6 +19,7 @@ from app.models.event import (Event, Registration, Attendance, Milestone,
 from app.models.notification import Notification
 from app.models.audit import AuditLog
 from app.models.workspace import FormDraft, PartnerAgency, PartnerAgreement, ExternalGroup
+from app.models import simple_hub  # noqa: F401  (registers additive Simple Hub tables)
 from app.models.policy import (TermsRevision, TermsAcceptance, PrivacyRevision,
                                PrivacyAcknowledgement, ParticipationAgreementRevision)
 from app.models.annual_plan import (AnnualPlan, AnnualIndicator, AnnualTarget, AnnualResult,
@@ -87,7 +88,8 @@ def create_app(config_name=None):
     def set_security_headers(response):
         public_asset = request.endpoint == 'favicon' or (
             request.endpoint == 'static' and
-            (request.view_args or {}).get('filename', '').startswith(('styles/', 'scripts/', 'assets/')))
+            (request.view_args or {}).get('filename', '').startswith(
+                ('styles/', 'scripts/', 'assets/', 'build/assets/')))
         if response.status_code >= 400 or (not public_asset and session.get('_user_id')) or request.endpoint in (
                 'auth.session_activity', 'auth.login', 'auth.forgot_password', 'auth.reset_password'):
             response.headers['Cache-Control'] = 'no-store'
@@ -98,6 +100,13 @@ def create_app(config_name=None):
                                         'max-age=31536000; includeSubDomains')
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'DENY')
+        if request.endpoint == 'hub.document_file':
+            # Native inline PDF viewing needs same-origin framing on this response only.
+            response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+            policy = response.headers.get('Content-Security-Policy')
+            if policy:
+                response.headers['Content-Security-Policy'] = policy.replace(
+                    "frame-ancestors 'none'", "frame-ancestors 'self'")
         response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
         return response
 
@@ -118,7 +127,7 @@ def create_app(config_name=None):
     @app.before_request
     def require_current_terms():
         """Keep authenticated users on the active Terms revision."""
-        if request.endpoint in ('static', 'favicon') or getattr(request.routing_exception, 'code', None) == 404:
+        if request.endpoint in ('static', 'favicon', 'prototype_app', 'prototype_session') or getattr(request.routing_exception, 'code', None) == 404:
             return None
         if current_user.is_authenticated and session.get('auth_version') != current_user.auth_version:
             return end_session('Your session expired because your password was changed. Sign in again.')
@@ -129,7 +138,10 @@ def create_app(config_name=None):
         if (not current_user.is_authenticated
                 or request.endpoint in ('static', 'auth.accept_terms',
                                         'auth.accept_privacy', 'auth.complete_sex',
-                                        'auth.logout', 'auth.session_activity')):
+                                        'auth.logout', 'auth.session_activity',
+                                        'auth.signup_meta', 'auth.register', 'auth.login',
+                                        'auth.forgot_password', 'auth.reset_password',
+                                        'auth.request_reactivation')):
             return None
         from app.models.policy import (TermsRevision, TermsAcceptance, PrivacyRevision,
                                        PrivacyAcknowledgement)
@@ -154,7 +166,7 @@ def create_app(config_name=None):
 
     @app.before_request
     def validate_campus_choices():
-        if request.endpoint in ('static', 'favicon') or request.routing_exception:
+        if request.endpoint in ('static', 'favicon', 'prototype_app', 'prototype_session') or request.routing_exception:
             return None
         if request.endpoint in ('volunteer.change_name', 'volunteer.change_campus',
                                 'volunteer.change_password'):
@@ -162,10 +174,16 @@ def create_app(config_name=None):
         from flask import abort
         for source in (request.args, request.form):
             for key in ('campus', 'campus_id', 'follow_up_campus_id'):
+                if key == 'campus_id' and request.endpoint in (
+                        'api_v1.workspace_overview', 'api_v1_proposals.workspace_proposals',
+                        'api_v1_reports.workspace_reports', 'api_v1_reports.workspace_analytics',
+                        'api_v1_activities.workspace_activities', 'api_v1_calendar.workspace_calendar'):
+                    continue
                 # These views already reject bad choices with field/filter feedback.
                 if key == 'campus' and request.endpoint in (
                         'events.opportunities', 'auth.register', 'director.analytics',
                         'director.export_university_csv', 'director.export_university_pdf',
+                        'api_v1_activities.workspace_activities',
                         'director.director_dash'):
                     continue
                 for value in source.getlist(key):
@@ -177,6 +195,35 @@ def create_app(config_name=None):
                         valid = None
                     if valid is None:
                         abort(400, description='Select one of the nine official PSU campuses.')
+
+    COMPACT_PAGES = {
+        '/': '/home', '/dashboard': '/home', '/director_dash': '/home',
+        '/coordinator_dash': '/home', '/volunteer_dash': '/volunteer',
+        '/workspaces/home': '/home', '/workspaces/annual': '/proposals',
+        '/workspaces/activities': '/activities', '/workspaces/reports': '/reports',
+        '/workspaces/calendar': '/calendar', '/workspace/follow-up': '/attention',
+        '/workspace/partners': '/partners', '/annual-goals/workspace': '/aop',
+        '/workspace/management': '/management', '/help': '/help',
+    }
+
+    @app.before_request
+    def compact_ui_switchover():
+        """Route legacy page entry points to the approved compact prototype.
+
+        API, authentication, document and mutation routes are untouched. Set
+        COMPACT_UI_ENABLED=false to restore the legacy page routes.
+        """
+        if not app.config.get('COMPACT_UI_ENABLED'):
+            return None
+        if request.endpoint in ('static', 'favicon', 'prototype_app', 'prototype_session'):
+            return None
+        target = COMPACT_PAGES.get(request.path)
+        if target is None and request.path.startswith('/workspaces/'):
+            target = '/home'
+        if target is None:
+            return None
+        query = request.query_string.decode('utf-8', 'replace')
+        return redirect('/prototype/#' + target + (('?' + query) if query else ''))
 
     # Register blueprints
     from app.routes.auth import auth_bp
@@ -201,6 +248,65 @@ def create_app(config_name=None):
     app.register_blueprint(notifications_bp)
     from app.routes.proposal import proposal_bp
     app.register_blueprint(proposal_bp)
+    from app.routes.simple_hub import hub_bp
+    app.register_blueprint(hub_bp)
+    from app.routes.hub_public import public_bp
+    app.register_blueprint(public_bp)
+    from app.routes.hub_reports import reports_bp
+    app.register_blueprint(reports_bp)
+    from app.routes.workspaces import workspaces_bp
+    app.register_blueprint(workspaces_bp)
+    from app.routes.api_v1 import api_v1_bp
+    app.register_blueprint(api_v1_bp)
+    from app.routes.api_v1_proposals import api_v1_proposals_bp
+    app.register_blueprint(api_v1_proposals_bp)
+    from app.routes.api_v1_public import api_v1_public_bp
+    app.register_blueprint(api_v1_public_bp)
+    from app.routes.api_v1_volunteer import api_v1_volunteer_bp
+    app.register_blueprint(api_v1_volunteer_bp)
+    from app.routes.api_v1_activities import api_v1_activities_bp
+    app.register_blueprint(api_v1_activities_bp)
+    from app.routes.api_v1_reports import api_v1_reports_bp
+    app.register_blueprint(api_v1_reports_bp)
+    from app.routes.api_v1_calendar import api_v1_calendar_bp, calendar_workspace_bp
+    app.register_blueprint(api_v1_calendar_bp)
+    app.register_blueprint(calendar_workspace_bp)
+    from app.routes.api_v1_staff import api_v1_staff_bp
+    app.register_blueprint(api_v1_staff_bp)
+
+    @app.route('/prototype/')
+    @app.route('/prototype/<path:filename>')
+    def prototype_app(filename='index.html'):
+        """Serve the compact prototype from the same origin as the Flask APIs."""
+        response = send_from_directory(os.path.join(app.static_folder, 'prototype'), filename)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.route('/prototype/session')
+    def prototype_session():
+        """Anonymous-safe session/CSRF handshake for the prototype adapter."""
+        from flask import jsonify
+        from flask_wtf.csrf import generate_csrf
+        identity = None
+        if current_user.is_authenticated:
+            role = current_user.role
+            permissions = {
+                'volunteer': ['opportunities', 'registrations', 'profile'],
+                'coordinator': ['campus_workspaces', 'prepare_activity', 'campus_reports'],
+                'director': ['university_workspaces', 'confirm_approval', 'consolidation',
+                             'analytics', 'administrator'],
+                'admin': ['administrator'],
+            }.get(role, [])
+            if role == 'coordinator' and not current_user.campus_id:
+                permissions = []
+            identity = {'id': current_user.id, 'name': current_user.name, 'role': role,
+                        'campus_id': current_user.campus_id,
+                        'campus_name': current_user.campus.name if current_user.campus else None,
+                        'permissions': permissions}
+        response = jsonify(backend=True, identity=identity,
+                           csrf_token=generate_csrf(), sign_in_url=url_for('auth.login'))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @app.context_processor
     def inject_session_idle():
@@ -257,7 +363,24 @@ def create_app(config_name=None):
         from app.models.event import Event, HistoricalActivity, capacity_query
 
         from app.services.activity_workflow import local_now
+        from app.services.hub_analytics import endorsed_metrics
+        from app.models.event import Campus
         now = local_now()
+        try:
+            analytics_year = int(request.args.get('year', now.year))
+        except (TypeError, ValueError):
+            analytics_year = now.year
+        if not 2000 <= analytics_year <= now.year:
+            analytics_year = now.year
+        try:
+            analytics_campus = int(request.args.get('campus_id', ''))
+        except (TypeError, ValueError):
+            analytics_campus = None
+        campus_options = Campus.query.order_by(Campus.name).all()
+        if analytics_campus not in {campus.id for campus in campus_options}:
+            analytics_campus = None
+        public_analytics = endorsed_metrics(dict(year=analytics_year, quarter=0,
+            campus_id=analytics_campus, category=None, start=None, end=None))
         featured_events = capacity_query(Event.query).filter(
             Event.date > now,
             Event.slots > 0,
@@ -277,6 +400,10 @@ def create_app(config_name=None):
             featured_events=featured_events,
             completed_events=completed_events,
             historical_summary=historical_summary,
+            public_analytics=public_analytics,
+            analytics_year=analytics_year,
+            analytics_campus=analytics_campus,
+            campus_options=campus_options,
             footer_year=now.year,
         )
 
@@ -304,6 +431,11 @@ def create_app(config_name=None):
     def help_page(slug=None):
         from flask import render_template
         from app.help_center import help_context
+        if current_user.is_authenticated and current_user.role in ('coordinator', 'director', 'admin'):
+            from app.ui import staff_vite_entry
+            return render_template('workspaces/react_staff.html', staff_screen='help',
+                staff_title='Help and Guides', staff_api_url=url_for('api_v1_staff.help_workspace'),
+                staff_slug=slug or '', vite_entry=staff_vite_entry('ui/staff/main.tsx'))
         return render_template('workspace/help.html', **help_context(slug))
 
     @app.route('/favicon.ico')

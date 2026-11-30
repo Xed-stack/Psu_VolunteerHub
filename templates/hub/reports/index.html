@@ -1,0 +1,69 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% block title %}Reports and Evidence · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <header class="page-heading"><div><h1>Reports and Evidence</h1><p>Quarterly, project and annual reports built from recorded activities and evidence.</p></div>
+    {% if current_user.role == 'director' %}<a class="btn btn--outline" href="{{ url_for('hub_reports.templates') }}">Working Form Templates</a>{% endif %}
+  </header>
+  <section class="panel" role="status"><h2>Reporting deadline</h2>
+    <p>{{ deadline.label }}{% if deadline.reference %} · Reference: {{ deadline.reference }}{% endif %}</p>
+    {% if not deadline.configured %}<p class="scope-note">Dates are shown only after they are supplied with a reference. No date is assumed from the calendar quarter.</p>{% endif %}
+  </section>
+  {% if current_user.role == 'coordinator' %}
+    <section class="panel"><h2>Generate a Quarterly Draft</h2>
+      <form method="post" action="{{ url_for('hub_reports.quarterly_new') }}" class="hub-form hub-form--inline">{% include 'partials/csrf_field.html' %}
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <label class="field"><span>Calendar quarter</span><select name="quarter"><option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option></select></label>
+        <button class="btn btn--primary" type="submit">Generate Draft</button>
+      </form>
+    </section>
+    <section class="panel"><h2>Generate an Annual Draft</h2>
+      <p>Annual reports reuse the activity records from endorsed reports. No activity or evidence is entered again.</p>
+      <form method="post" action="{{ url_for('hub_reports.annual_new') }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+        <label class="field"><span>Title</span><input name="title" maxlength="200" required></label>
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <fieldset><legend>Current endorsed reports to reuse</legend>
+          {% set sources = reports|selectattr('status','in',['endorsed','submitted'])|list %}
+          {% if sources %}{% for row in sources %}<label class="hub-check"><input type="checkbox" name="source_report_id" value="{{ row.id }}"> {{ row.title }} · {{ row.reference }} v{{ row.version }}</label>{% endfor %}
+          {% else %}<p>No endorsed report is available to reuse yet.</p>{% endif %}
+        </fieldset>
+        <button class="btn btn--outline" type="submit" {% if not sources %}disabled{% endif %}>Create Annual Draft</button>
+      </form>
+    </section>
+    <section class="panel"><h2>Ended but Incomplete</h2>
+      <p>Activities that ended without complete attendance or required evidence. They are not eligible for endorsement.</p>
+      {% if incomplete %}<ul class="hub-list">{% for row in incomplete %}<li><div><strong>{{ row.event.title }}</strong><span class="hub-kind">{{ row.reasons|join(' · ') }}</span></div><a class="btn btn--outline" href="{{ url_for('workspace.activity',event_id=row.event.id) }}">Open Activity</a></li>{% endfor %}</ul>
+      {% else %}<p role="status">No ended activity in this year is missing attendance or evidence.</p>{% endif %}
+    </section>
+  {% endif %}
+  {% if current_user.role == 'director' %}
+    <section class="panel"><h2>Record Reporting Dates</h2>
+      <p>Use this only when the campus endorsement and university submission dates and their reference have been supplied.</p>
+      <form method="post" action="{{ url_for('hub_reports.deadline_new') }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+        <label class="field"><span>Reference</span><input name="reference" maxlength="120" required></label>
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <label class="field"><span>Calendar quarter, if applicable</span><select name="quarter"><option value="">Annual or not set</option><option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option></select></label>
+        <label class="field"><span>Campus, if campus-specific</span><select name="campus_id"><option value="">University-wide</option></select></label>
+        <label class="field"><span>Endorsement due</span><input type="date" name="endorsement_due"></label>
+        <label class="field"><span>Submission due</span><input type="date" name="submission_due"></label>
+        <button class="btn btn--outline" type="submit">Save Reporting Dates</button>
+      </form>
+    </section>
+    <section class="panel"><h2>Consolidate Campus Reports</h2>
+      <p>Only current endorsed campus versions can be selected. Superseded corrections are not offered.</p>
+      <form method="post" action="{{ url_for('hub_reports.consolidate') }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <fieldset><legend>Current endorsed versions</legend>
+          {% if consolidation_candidates %}{% for row in consolidation_candidates %}<label class="hub-check"><input type="checkbox" name="report_id" value="{{ row.id }}"> {{ row.reference }} v{{ row.version }} · Campus {{ row.campus_id }} · {{ row.year }}{% if row.quarter %} Q{{ row.quarter }}{% endif %}</label>{% endfor %}
+          {% else %}<p>No endorsed campus report is available to consolidate yet.</p>{% endif %}
+        </fieldset>
+        <button class="btn btn--primary" type="submit" {% if not consolidation_candidates %}disabled{% endif %}>Save Consolidation Version</button>
+      </form>
+    </section>
+    {% if consolidations %}<section class="panel"><h2>Consolidation Versions</h2><ul class="hub-list">{% for row in consolidations %}<li><div><strong><a href="{{ url_for('hub_reports.consolidation_detail',consolidation_id=row.id) }}">{{ row.reference }} v{{ row.version }}</a></strong><span class="hub-kind">{{ row.year }}{% if row.quarter %} Q{{ row.quarter }}{% endif %} · {{ 'Endorsed Version' if row.status == 'endorsed' else 'Saved Consolidation Version' }} · {{ row.selected_report_ids|length }} source reports</span></div></li>{% endfor %}</ul></section>{% endif %}
+  {% endif %}
+  {% if reports %}<section class="panel"><ul class="hub-list">{% for row in reports %}<li>
+    <div><a href="{{ url_for('hub_reports.detail',report_id=row.id) }}">{{ row.title }}</a><span class="hub-kind">{{ row.reference }} · Version {{ row.version }} · {{ row.status|capitalize }}{% if row.consolidated %} · Consolidated{% endif %}</span></div>
+    <a class="btn btn--outline" href="{{ url_for('hub_reports.detail',report_id=row.id) }}">Open Report</a>
+  </li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>No Reports Yet</h2><p>{% if current_user.role == 'coordinator' %}Generate a quarterly draft after activities end and evidence is complete.{% else %}Endorsed campus reports appear here for consolidation and export.{% endif %}</p></section>{% endif %}
+</div>{% endblock %}

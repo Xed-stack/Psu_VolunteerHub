@@ -18,11 +18,12 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
     >
   <link rel="stylesheet" href="{{ url_for('static', filename='styles/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-auth.css') }}">
   </head>
   <body class="auth-page{% block auth_page_class %}{% endblock %}" {% if session.pop('clear_signup_draft', false) %}data-clear-signup-draft{% endif %}>
     <a class="auth-skip-link" href="#main-content">Skip to Main Content</a>
     {% include 'partials/report_demo_notice.html' %}
-    {% block auth_navigation %}{% include 'partials/auth_nav.html' %}{% endblock %}
+    {% block auth_navigation %}{% include 'partials/auth_flow_bar.html' %}{% endblock %}
     {% block auth_messages %}{% include 'partials/flash_messages.html' %}{% endblock %}
     {% block body %}{% endblock %}
     {% include 'partials/csrf_forms_script.html' %}

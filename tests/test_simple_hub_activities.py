@@ -1,0 +1,197 @@
+"""Focused checks for Step 2: proposal-driven activity drafts and publication."""
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+from flask import g
+
+from app import create_app
+from app.models import db
+from app.models.event import ActivityCategory, Campus, Event
+from app.models.user import User
+from app.models.workspace import FormDraft
+from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
+                                   ProposalMasterlist, HubActivityLink, WorkflowAction)
+from app.services import hub_tracking as tracking
+
+
+@pytest.fixture
+def app(tmp_path):
+    instance = create_app('testing')
+    instance.config['PRIVATE_UPLOAD_FOLDER'] = str(tmp_path)
+    instance.config['SERVER_NAME'] = 'localhost'
+    with instance.app_context():
+        db.create_all()
+        campuses = Campus.query.order_by(Campus.id).limit(2).all()
+        if not ActivityCategory.query.filter_by(name='General').first():
+            db.session.add(ActivityCategory(name='General'))
+        users = {}
+        for key, role, campus_id in (('director', 'director', campuses[0].id),
+                                     ('coordinator_a', 'coordinator', campuses[0].id),
+                                     ('coordinator_b', 'coordinator', campuses[1].id),
+                                     ('volunteer', 'volunteer', campuses[0].id)):
+            user = User(name=key, email=f'{key}@test.com', role=role,
+                        campus_id=campus_id, sex='male')
+            user.set_password('a-strong-password')
+            db.session.add(user)
+            db.session.flush()
+            users[key] = user.id
+        memo = CallMemorandum(reference='MEM-2026-0001', title='Test call',
+            target_campuses=[campuses[0].id], document={'path': 'approved.pdf', 'name': 'Call.pdf'},
+            status='released')
+        call = ProposalCall(reference='CALL-2026-0001', memorandum_id=memo.id,
+            campus_id=campuses[0].id, opens_at=datetime.utcnow() - timedelta(days=1),
+            deadline_at=datetime.utcnow() + timedelta(days=5),
+            public_token='test-token', is_open=True)
+        db.session.add_all([memo, call])
+        db.session.commit()
+        folder = Path(instance.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'approved.pdf').write_bytes(b'%PDF-1.4 sample')
+        instance.extra = dict(users=users, campus_a=campuses[0].id,
+                              campus_b=campuses[1].id, call_id=call.id)
+        yield instance
+
+
+def login(client, app, key):
+    g.pop('_login_user', None)
+    if key is None:
+        return client
+    user = db.session.get(User, app.extra['users'][key])
+    with client.session_transaction() as session:
+        session['_user_id'] = str(user.id)
+        session['_fresh'] = True
+        session['auth_version'] = user.auth_version
+    return client
+
+
+def make_confirmed(app, status='confirmed', name='Office A'):
+    proposal = DepartmentProposal(reference=f'DP-{name}-0001', version=1, status=status,
+        call_id=app.extra['call_id'], campus_id=app.extra['campus_a'], department_name=name,
+        proponent='Juan', contact='123', email='a@psu.edu', receipt_token=f'r-{name}',
+        document={'path': 'approved.pdf', 'name': 'Approved proposal.pdf'})
+    db.session.add(proposal)
+    db.session.flush()
+    tracking.record_action(proposal.reference, 1, status, 'Test setup', actor_label=name)
+    db.session.commit()
+    return proposal
+
+
+def make_link(app, proposal, status='draft', title='Approved outreach'):
+    event = Event(title=title, description='Activity from approved proposal.',
+                  date=datetime.utcnow() + timedelta(days=3),
+                  end_date=datetime.utcnow() + timedelta(days=4),
+                  slots=10, category='General', campus_id=proposal.campus_id,
+                  lifecycle_status=status)
+    db.session.add(event)
+    db.session.flush()
+    link = HubActivityLink(reference=f'ACT-{proposal.reference}-{event.id}', event_id=event.id,
+        proposal_id=proposal.id, proposal_version=proposal.version,
+        campus_id=proposal.campus_id)
+    db.session.add(link)
+    db.session.flush()
+    tracking.record_action(link.reference, 1, 'activity_draft', 'Created activity draft',
+                           actor_id=app.extra['users']['coordinator_a'])
+    db.session.commit()
+    return link
+
+
+def test_activity_start_gating_and_prefill(app):
+    client = login(app.test_client(), app, 'coordinator_a')
+    pending = make_confirmed(app, status='submitted', name='Pending')
+    bad = client.post('/hub/activities/new', data={'proposal_id': str(pending.id)})
+    assert bad.status_code == 400
+    approved = make_confirmed(app, name='Approved')
+    good = client.post('/hub/activities/new', data={'proposal_id': str(approved.id)})
+    assert good.status_code == 302
+    draft = FormDraft.query.filter_by(user_id=app.extra['users']['coordinator_a'],
+                                      key='activity:new').first()
+    assert draft.payload['_hub_proposal_id'] == approved.id
+    assert draft.payload['_hub_proposal_version'] == 1
+    assert draft.payload['conducting_department'] == ['Approved']
+    assert draft.payload['title'] == ['Approved proposal']
+    assert draft.payload['_proposal'] == approved.document
+
+
+def test_multiple_activities_per_proposal(app):
+    proposal = make_confirmed(app)
+    first = make_link(app, proposal, title='First session')
+    second = make_link(app, proposal, title='Second session')
+    assert first.proposal_id == second.proposal_id
+    links = HubActivityLink.query.filter_by(proposal_id=proposal.id).all()
+    assert len(links) == 2
+    client = login(app.test_client(), app, 'coordinator_a')
+    assert client.post(f'/hub/activities/{first.id}/publish').status_code == 302
+    assert first.event.lifecycle_status == 'approved'
+    assert second.event.lifecycle_status == 'draft'
+
+
+def test_publication_visibility_on_volunteer_surfaces(app):
+    proposal = make_confirmed(app)
+    link = make_link(app, proposal)
+    volunteer = login(app.test_client(), app, 'volunteer')
+    listing = volunteer.get('/opportunities')
+    assert listing.status_code == 200
+    assert b'Approved outreach' not in listing.data
+    assert volunteer.get(f'/opportunities/{link.event_id}').status_code == 404
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    assert coordinator.get(f'/hub/activities/{link.id}', follow_redirects=True).status_code == 200
+    assert coordinator.post(f'/hub/activities/{link.id}/publish').status_code == 302
+    volunteer = login(volunteer, app, 'volunteer')
+    assert volunteer.get(f'/opportunities/{link.event_id}').status_code == 200
+    listing = volunteer.get('/opportunities')
+    assert b'Approved outreach' in listing.data
+
+
+def test_role_and_campus_authorization(app):
+    proposal = make_confirmed(app)
+    link = make_link(app, proposal)
+    outsider = login(app.test_client(), app, 'coordinator_b')
+    assert outsider.get(f'/hub/activities/{link.id}').status_code == 403
+    assert outsider.post(f'/hub/activities/{link.id}/publish').status_code == 403
+    volunteer = login(app.test_client(), app, 'volunteer')
+    assert volunteer.get('/hub/activities').status_code == 403
+    director = login(app.test_client(), app, 'director')
+    assert director.get(f'/hub/activities/{link.id}').status_code == 403
+
+
+def test_publication_gating_on_stale_or_unapproved_proposal(app):
+    proposal = make_confirmed(app)
+    link = make_link(app, proposal)
+    client = login(app.test_client(), app, 'coordinator_a')
+    assert client.get(f'/hub/activities/{link.id}', follow_redirects=True).status_code == 200
+    proposal.status = 'returned'
+    db.session.commit()
+    response = client.post(f'/hub/activities/{link.id}/publish')
+    assert response.status_code == 409
+    assert link.event.lifecycle_status == 'draft'
+    proposal.status = 'confirmed'
+    link.proposal_version = 2
+    db.session.commit()
+    assert client.post(f'/hub/activities/{link.id}/publish').status_code == 409
+
+
+def test_external_agency_requirement_and_tracking(app):
+    proposal = make_confirmed(app)
+    link = make_link(app, proposal)
+    client = login(app.test_client(), app, 'coordinator_a')
+    result = client.post(f'/hub/activities/{link.id}/external', data={
+        'is_external_agency': '1', 'presidential_approval_reference': 'PA-2026-01',
+        'presidential_approval_date': '2026-11-20',
+        'endorsement_reference': 'END-01',
+        'report_deadline_note': 'Report due within five working days after the activity.'})
+    assert result.status_code == 302
+    assert link.is_external_agency is True
+    assert link.presidential_approval_reference == 'PA-2026-01'
+    assert link.report_deadline_days == 5
+    assert link.report_deadline_note
+    bad = client.post(f'/hub/activities/{link.id}/external', data={
+        'presidential_approval_date': 'not-a-date'})
+    assert bad.status_code == 400
+    client.post(f'/hub/activities/{link.id}/publish')
+    state = tracking.tracking_state(link)
+    assert state['stage'] == 'Published'
+    assert state['responsible'] == 'coordinator'
+    actions = WorkflowAction.query.filter_by(reference=link.reference).all()
+    assert len(actions) >= 3
+    assert any(row.action == 'Published activity for volunteers' for row in actions)

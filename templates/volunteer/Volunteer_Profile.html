@@ -8,6 +8,7 @@
 {% block content %}
   {% set profile_view = 'account' if account_section else 'preferences' if errors else request.args.get('section','account') %}
   <div class="profile-workspace">
+  <p class="vb-eyebrow"><span>{{ current_user.campus.name if current_user.campus else 'University-Wide' }} · Volunteer</span></p>
   <header class="profile-heading"><h1>Your Profile</h1><p>Manage your account, volunteer preferences, and participation.</p></header>
   <section class="profile-identity" aria-labelledby="profile-name">
     {% if current_user.profile_image_path %}<img class="profile-photo" width="96" height="96" src="{{ url_for('static',filename=current_user.profile_image_path) }}" alt="Profile photo">{% else %}<span class="avatar profile-photo" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>{% endif %}

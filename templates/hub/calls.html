@@ -1,0 +1,10 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% block title %}Proposal Calls · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <header class="page-heading"><div><h1>Proposal Calls</h1><p>Call memoranda and campus submission periods.</p></div>{% if current_user.role == 'director' and not workspace_shell %}<a class="btn btn--primary" href="{{ url_for('hub.call_new') }}">Upload Call Memorandum</a>{% endif %}</header>
+  {% if calls %}<section class="panel"><ul class="hub-list">{% for memo in calls %}<li><a href="{{ url_for('hub.call_detail',call_id=memo.id) }}">{{ memo.title }}</a><span>{{ memo.year or 'Year not configured' }} · {{ 'Released' if memo.status == 'released' else 'Draft' }} · {{ memo.reference }}</span>
+      <span class="hub-kind">{{ (memo.planning_reference or 'Extension Agenda') }}{% if memo.planning_reference_id %} · {{ memo.planning_reference_id }}{% else %} · Planning reference not configured{% endif %}</span>
+      <span class="hub-kind">{% if planning[memo.id].target %}Target {{ planning[memo.id].target }} · Recorded {{ planning[memo.id].total }}{% if planning[memo.id].unrecorded %} · Unrecorded: {{ planning[memo.id].unrecorded|join(', ') }}{% endif %}{% else %}University target not configured{% endif %}</span>
+    </li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>No Call Memoranda Yet</h2><p>{% if current_user.role == 'director' %}Upload a call memorandum to start the proposal cycle.{% else %}The Director has not uploaded a call memorandum yet.{% endif %}</p></section>{% endif %}
+</div>{% endblock %}

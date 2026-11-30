@@ -1,0 +1,38 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% from 'hub/components.html' import tracking_strip with context %}
+{% block title %}{{ event.title if event else link.reference }} · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub.activities') }}">Back to Activity Drafts</a>
+  <header class="page-heading"><div><h1>{{ event.title if event else link.reference }}</h1><p>{{ link.reference }} · Proposal {{ link.proposal.reference }} version {{ link.proposal_version }}</p></div>
+    {% if event and event.lifecycle_status == 'draft' %}<form method="post" action="{{ url_for('hub.activity_publish',link_id=link.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit">Publish Activity</button></form>{% endif %}
+  </header>
+  {% if not event %}<section class="panel" role="alert"><h2>Activity Unavailable</h2><p>The linked activity record no longer exists. Return to Activity Drafts.</p></section>{% else %}
+  {{ tracking_strip(link.reference, state, actions) }}
+  <section class="panel"><h2>Posted Details</h2><p>{{ event.description }}</p><p>{{ event.date.strftime('%d %b %Y, %I:%M %p') }} · {{ event.location or 'Location not recorded' }} · {{ event.slots }} volunteer slots</p>
+    <p><a href="{{ url_for('workspace.activity',event_id=event.id) }}">Open Activity Workspace</a> · <a href="{{ url_for('workspace.activity_documents',event_id=event.id) }}">Documents</a> · <a href="{{ url_for('coordinator.attendance',event_id=event.id) }}">Attendance</a></p>
+  </section>
+  <section class="panel"><h2>Carried From the Confirmed Proposal</h2><dl class="hub-tracking">
+    <div><dt>Campus</dt><dd>{{ link.campus or 'Not recorded' }}</dd></div>
+    <div><dt>Implementing unit</dt><dd>{{ link.unit or 'Not recorded' }}</dd></div>
+    <div><dt>Annual cycle</dt><dd>{{ link.annual_cycle or 'Not recorded' }}</dd></div>
+    <div><dt>Planning alignment</dt><dd>{{ link.planning_alignment or 'Not recorded' }}</dd></div>
+  </dl></section>
+  <section class="panel"><h2>External-Agency Engagement</h2><p>Post-activity reports for external-agency engagements are due within five working days. Record only references you hold. No approval is inferred by the system.</p>
+    {% if link.is_external_agency %}<dl class="hub-tracking">
+      <div><dt>Reporting deadline</dt><dd>{{ link.report_due_date.strftime('%d %b %Y') if link.report_due_date else 'Reporting deadline not configured' }}</dd></div>
+      <div><dt>University calendar</dt><dd>{{ link.calendar_reference or ('University calendar not configured' if not calendar_configured else 'Calendar reference not recorded') }}</dd></div>
+      <div><dt>Participant clearances</dt><dd>{{ link.participant_clearance|join(', ') if link.participant_clearance else 'None recorded' }}</dd></div>
+    </dl>{% if not calendar_configured %}<p role="status">No holiday is counted until a university calendar file is supplied. The five-working-day deadline is calculated only from that calendar.</p>{% endif %}{% endif %}
+    <form method="post" action="{{ url_for('hub.external_agency_record',link_id=link.id) }}" class="hub-form">{% include 'partials/csrf_field.html' %}
+      <label class="hub-check"><input type="checkbox" name="is_external_agency" value="1" {{ 'checked' if link.is_external_agency }}> This engagement involves an external agency</label>
+      <label class="field"><span>Presidential approval reference</span><input name="presidential_approval_reference" maxlength="120" value="{{ link.presidential_approval_reference or '' }}"></label>
+      <label class="field"><span>Presidential approval date</span><input type="date" name="presidential_approval_date" value="{{ link.presidential_approval_date.isoformat() if link.presidential_approval_date else '' }}"></label>
+      <label class="field"><span>Endorsement reference</span><input name="endorsement_reference" maxlength="120" value="{{ link.endorsement_reference or '' }}"></label>
+      <label class="field"><span>Report timing note</span><textarea name="report_deadline_note" rows="2" maxlength="2000">{{ link.report_deadline_note or '' }}</textarea></label>
+      <label class="field"><span>Participant clearance references (one per line)</span><textarea name="participant_clearance" rows="3" maxlength="2000">{{ link.participant_clearance|join('\n') if link.participant_clearance else '' }}</textarea></label>
+      <button class="btn btn--outline" type="submit">Save References</button>
+    </form>
+  </section>
+  {% if event.lifecycle_status == 'approved' %}<section class="panel"><p role="status">Published. Volunteers can view and register for this activity.</p></section>{% endif %}
+  {% endif %}
+</div>{% endblock %}

@@ -1,11 +1,39 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
+    "add-lang": {
+      "source": "colbymchenry/codegraph",
+      "commit": "73c6cff66e525a92bff65675b6b0c46687e91ef1",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/add-lang/SKILL.md",
+      "computedHash": "3d650c6106aa6117926dc3ee948491e79b522ef9584a297b1e77131beabfea71"
+    },
+    "agent-eval": {
+      "source": "colbymchenry/codegraph",
+      "commit": "73c6cff66e525a92bff65675b6b0c46687e91ef1",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/agent-eval/SKILL.md",
+      "computedHash": "ce559ff6a89d8acfd9ad5c2c47f1ed22fe573d64d2a65966a08682953468b65d"
+    },
+    "caveman": {
+      "source": "JuliusBrussee/caveman",
+      "commit": "e74a11ccdb38b98d15c9f9545787c907dd15f0ab",
+      "sourceType": "github",
+      "skillPath": "skills/caveman/SKILL.md",
+      "computedHash": "b51af74aacdadbc3c2d6bb79f05db58dc521854b87f7ffabd48faf286a81ed31"
+    },
+    "headroom": {
+      "source": "headroomlabs-ai/headroom",
+      "commit": "6a50f22cb38df8a57ff628db6540a54932bb786e",
+      "sourceType": "github",
+      "skillPath": "skills/headroom/SKILL.md",
+      "computedHash": "a8eaac845279b8e3c094d2cd905fe39aed92d492db2dd0c0f23528bf733c725f"
+    },
     "security-audit": {
       "source": "cloudflare/security-audit-skill",
       "sourceType": "github",
       "skillPath": "skills/security-audit/SKILL.md",
-      "computedHash": "e6b2e317de75da97e9de18d842982994803f3a67a4a6d8154a82323dc3de8528"
+      "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5"
     }
   }
 }

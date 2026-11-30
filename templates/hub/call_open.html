@@ -1,0 +1,29 @@
+{% extends 'layouts/role_base.html' %}
+{% from 'workspace/document_components.html' import errors as form_errors with context %}
+{% block title %}Open Campus Submission · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ url_for('hub.call_detail',call_id=memo.id) }}">Back to Call</a>
+  <header class="page-heading"><div><h1>Open Campus Submission Period</h1><p>{{ memo.title }}</p></div></header>
+  {{ form_errors(errors) }}
+  <section class="panel"><h2>Call Context</h2><dl class="hub-tracking">
+    <div><dt>Annual cycle</dt><dd>{{ memo.year or 'Year not configured' }}</dd></div>
+    <div><dt>Planning reference</dt><dd>{{ memo.planning_reference or 'Extension Agenda' }} · {{ memo.planning_reference_id or 'Planning reference not configured' }}</dd></div>
+    <div><dt>University target</dt><dd>{{ planning.target or 'University target not configured' }}</dd></div>
+    <div><dt>Recorded commitments</dt><dd>{{ planning.total }}{% if planning.unrecorded %} · Unrecorded: {{ planning.unrecorded|join(', ') }}{% endif %}</dd></div>
+  </dl></section>
+  <form method="post" class="panel hub-form">
+    {% include 'partials/csrf_field.html' %}
+    <label class="field"><span>Opens at (Philippine time)</span><input type="datetime-local" name="opens_at" value="{{ values.get('opens_at','') }}" required></label>
+    <label class="field"><span>Deadline (Philippine time)</span><input type="datetime-local" name="deadline_at" value="{{ values.get('deadline_at','') }}" required></label>
+    <button class="btn btn--primary" type="submit">Save and Open</button>
+  </form>
+  {% if call %}<section class="panel"><h2>Campus Commitment</h2>
+    <form method="post" action="{{ url_for('hub.call_commitment',call_id=memo.id) }}" enctype="multipart/form-data" class="hub-form">{% include 'partials/csrf_field.html' %}
+      <label class="field"><span>Campus commitment</span><input type="number" name="campus_commitment" min="1" autocomplete="off" value="{{ call.campus_commitment or '' }}" required></label>
+      <label class="hub-check"><input type="checkbox" name="received_memorandum" value="1" {{ 'checked' if call.received_memorandum }}> Campus memorandum received</label>
+      <label class="field"><span>Campus memorandum file (optional)</span><input type="file" name="campus_memorandum" accept=".pdf,.docx"></label>
+      <button class="btn btn--outline" type="submit">Save Commitment</button>
+    </form>
+  </section>{% else %}<p role="status">Save the submission period first, then record the campus commitment.</p>{% endif %}
+  {% if public_url %}<section class="panel"><h2>Public Submission Link</h2><p>Share this link with departments. Campus is resolved from the link.</p><p><a href="{{ public_url }}">{{ public_url }}</a></p></section>{% endif %}
+</div>{% endblock %}

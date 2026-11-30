@@ -1,0 +1,53 @@
+/* Phase 5 — compact design on public-facing Flask pages. */
+body.public-page { background: #f9f9ff; color: #111c2c; font-family: Inter, sans-serif; }
+body.public-page .public-nav,
+body.public-page .site-nav,
+body.public-page .auth-nav {
+  background: #001a41;
+  padding: 8px 16px;
+}
+body.public-page .public-nav a,
+body.public-page .public-nav__links a,
+body.public-page .btn,
+body.public-page .button,
+body.public-page .button--primary,
+body.public-page .btn--primary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: 600 14px/20px Inter, sans-serif;
+  text-decoration: none;
+}
+body.public-page .btn--primary,
+body.public-page .button--primary { background: #00408b; color: #fff; border: 1px solid #00408b; }
+body.public-page .btn--primary:hover,
+body.public-page .button--primary:hover { background: #001a41; }
+body.public-page .landing-section,
+body.public-page .public-section,
+body.public-page .panel,
+body.public-page .card,
+body.public-page .featured-card {
+  background: #fff;
+  border: 1px solid #dee2f0;
+  border-radius: 12px;
+  padding: 16px;
+}
+body.public-page .section-top h2,
+body.public-page .landing-section h2,
+body.public-page h2 { color: #001a41; font: 600 20px/28px Inter, sans-serif; }
+body.public-page .landing-section p,
+body.public-page .section-sub,
+body.public-page .scope-note { color: #424752; font: 400 14px/20px Inter, sans-serif; }
+body.public-page input,
+body.public-page select {
+  min-height: 44px;
+  border: 1px solid #c2c6d4;
+  border-radius: 8px;
+  padding: 0 12px;
+  background: #fff;
+  color: #111c2c;
+  font: 400 14px/20px Inter, sans-serif;
+}
+body.public-page :focus-visible { outline: 2px solid #00408b; outline-offset: 2px; }

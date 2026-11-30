@@ -1,0 +1,23 @@
+<p class="hub-state" role="status" aria-live="polite" data-workspace-state hidden>Saving…</p>
+<section class="workspace-fragment" aria-label="Workspace content">{% block content %}{% endblock %}</section>
+<script>
+(function () {
+  var state = document.querySelector('[data-workspace-state]');
+  if (state) {
+    document.addEventListener('submit', function (event) {
+      if (event.target && event.target.tagName === 'FORM') {
+        state.textContent = 'Saving…';
+        state.hidden = false;
+      }
+    }, true);
+  }
+  var key = 'ws-scroll:' + location.pathname + location.search;
+  window.addEventListener('pagehide', function () {
+    sessionStorage.setItem(key, String(window.scrollY));
+  });
+  window.addEventListener('DOMContentLoaded', function () {
+    var saved = sessionStorage.getItem(key);
+    if (saved) window.scrollTo(0, Number(saved) || 0);
+  });
+})();
+</script>

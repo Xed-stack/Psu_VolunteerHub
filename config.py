@@ -7,6 +7,9 @@ load_dotenv(os.path.join(basedir, '.env'))
 
 
 class Config:
+    COMPACT_UI_ENABLED = os.environ.get('COMPACT_UI_ENABLED', 'false').lower() == 'true'
+    REACT_OVERVIEW_ENABLED = os.environ.get('REACT_OVERVIEW_ENABLED', 'true').lower() == 'true'
+    REACT_PROPOSALS_ENABLED = os.environ.get('REACT_PROPOSALS_ENABLED', 'true').lower() == 'true'
     FINDING_REVIEWS_ENABLED = os.environ.get('FINDING_REVIEWS_ENABLED', 'false').lower() == 'true'
     SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-fallback-key')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
@@ -124,6 +127,7 @@ class ProductionConfig(Config):
 
 class TestingConfig(Config):
     TESTING = True
+    COMPACT_UI_ENABLED = False
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
     WTF_CSRF_ENABLED = False
     MAIL_SUPPRESS_SEND = True

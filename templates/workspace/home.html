@@ -32,16 +32,35 @@
         <p class="landing-photo-caption">Service starts with people working together.</p>
       </div>
     </section>
+    <section class="landing-section landing-events" aria-labelledby="upcoming-title">
+      <header class="section-top">
+        <h2 id="upcoming-title">Upcoming Campus Activities</h2>
+        <a class="btn btn--outline" href="{{ url_for('events.opportunities') }}">View All Activities</a>
+      </header>
+      {% if featured_events %}
+      <div class="landing-activity-grid">
+        {% for event in featured_events %}
+        <article class="featured-card">
+          {% if event.cover_image_path %}
+          <div class="landing-card-media"><img src="{{ url_for('static', filename=event.cover_image_path) }}" alt="" width="640" height="400" loading="lazy"></div>
+          {% endif %}
+          <div class="landing-card-body">
+            <p class="journey-meta">{{ event.campus.name if event.campus else 'Campus not specified' }}{% if event.category %} · {{ event.category }}{% endif %}</p>
+            <h3><a href="{{ url_for('events.opportunity_detail', event_id=event.id) }}">{{ event.title }}</a></h3>
+            <p><time datetime="{{ event.date.isoformat() }}+08:00">{{ event.date.strftime('%d %b %Y, %I:%M %p') }}</time> · Philippine time</p>
+            {% set remaining = event.slots_remaining() %}
+            <p class="landing-activity-capacity">{{ remaining }} {{ 'slot' if remaining == 1 else 'slots' }} available{% if not remaining %} · Full{% endif %}</p>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+        <p class="empty-state">No upcoming activities are available yet.</p>
+      {% endif %}
+    </section>
     <section class="landing-section landing-features" aria-label="How to Participate">
       {% for icon,title,description in [('person_search','Choose Your Cause','Select interests and skills to discover activities that match.'),('volunteer_activism','Find Your Activity','Review the schedule, campus, requirements, and agreement before joining.'),('fact_check','Follow Your Commitment','Keep upcoming activities in your calendar and track verified participation.')] %}
       <article><span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span><div><h2>{{ title }}</h2><p>{{ description }}</p></div></article>{% endfor %}
-    </section>
-    <section class="landing-section landing-events" aria-labelledby="upcoming-title">
-      <header class="section-top"><div><h2 id="upcoming-title">Upcoming Campus Activities</h2><p class="mt-2 text-slate-600">Open an activity for the complete details.</p></div><div class="flex flex-wrap gap-3"><a class="btn btn--outline" href="{{ url_for('events.opportunities') }}">View All Activities</a>{% if featured_events %}<div class="landing-carousel-controls" data-carousel-controls hidden><button class="btn btn--outline" type="button" data-carousel-prev aria-label="Previous Activity"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><button class="btn btn--outline" type="button" data-carousel-next aria-label="Next Activity"><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button></div>{% endif %}</div></header>
-      {% if featured_events %}<div class="featured-carousel" data-carousel tabindex="0" role="region" aria-label="Upcoming Campus Activities">{% for event in featured_events %}<article class="featured-card">
-        <div class="landing-card-media">{% if event.cover_image_path %}<img src="{{ url_for('static',filename=event.cover_image_path) }}" alt="Cover for {{ event.title }}" width="640" height="400" loading="lazy">{% else %}<div class="landing-event-art" aria-hidden="true"><span class="material-symbols-outlined">diversity_3</span></div>{% endif %}{% if event.category %}<span class="landing-card-category">{{ event.category }}</span>{% endif %}</div>
-        <div class="landing-card-body"><p class="text-sm font-semibold text-psu">{{ event.campus.name if event.campus else 'University' }}</p><h3><a href="{{ url_for('events.opportunity_detail',event_id=event.id) }}">{{ event.title }}</a></h3><p class="text-sm text-slate-600">{{ event.date.strftime('%d %b %Y, %I:%M %p') }} · Philippine time</p><a class="btn btn--outline mt-5" href="{{ url_for('events.opportunity_detail',event_id=event.id) }}">View Activity</a></div>
-      </article>{% endfor %}</div>{% else %}<p class="empty-state">No upcoming activities are available yet. Check back for new campus activities.</p>{% endif %}
     </section>
     <section class="landing-impact" aria-labelledby="impact-title"><div class="landing-section"><div><h2 id="impact-title">PSU’s Documented Service</h2><p class="mt-4">Historical source records are reported separately from live participation and annual-plan evidence.</p><a class="btn landing-on-dark mt-5" href="{{ url_for('historical_activities') }}">Review Source Records</a></div><dl><div><dt>Historical Activity Records</dt><dd>{{ '{:,}'.format(historical_summary.activities) }}</dd></div><div><dt>Known Reported Participations</dt><dd>{{ '{:,}'.format(historical_summary.participants) if historical_summary.participants is not none else 'Not recorded' }}</dd></div></dl><p class="landing-impact-note">Aggregate participations are not unique volunteers. {{ historical_summary.activities - historical_summary.known_counts }} records have no recorded participation count.</p></div></section>
     <section class="landing-section" aria-labelledby="stories-title"><header class="section-top"><div><h2 id="stories-title">Service in Action</h2><p class="mt-2 text-slate-600">Past approved activities with a recorded end time.</p></div></header><div class="landing-stories">{% for event in completed_events %}<article class="landing-story">

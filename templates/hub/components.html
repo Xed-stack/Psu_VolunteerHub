@@ -1,0 +1,22 @@
+{% macro tracking_strip(reference, state, actions=none) %}
+<section class="panel" aria-label="Tracking for {{ reference }}">
+  <h2>Tracking · {{ reference }}</h2>
+  <dl class="hub-tracking">
+    <div><dt>Reference</dt><dd>{{ state.reference if state.reference is defined else reference }}</dd></div>
+    <div><dt>Current stage</dt><dd>{{ state.stage }}</dd></div>
+    <div><dt>Responsible role and campus</dt><dd>{{ state.responsible|capitalize }} · {{ state.campus }}</dd></div>
+    <div><dt>Waiting since</dt><dd>{{ state.waiting_since.strftime('%d %b %Y, %I:%M %p') if state.waiting_since else 'Not recorded' }}</dd></div>
+    <div><dt>Next action</dt><dd>{{ state.next_action }}</dd></div>
+  </dl>
+  {% if state.stage == 'Open for Submission' %}<p class="scope-note">Opening a submission period does not record approval.</p>{% endif %}
+  {% if state.overdue and state.deadline is defined and state.deadline %}<p role="status">Overdue: the explicit submission deadline {{ state.deadline.strftime('%d %b %Y, %I:%M %p') }} has passed.</p>{% endif %}
+  {% set entries = actions if actions is not none else (state.history if state.history is defined else none) %}
+  {% if entries is not none %}<details class="hub-timeline"><summary>Actor, time, action and revision history</summary><ol>
+    {% for row in entries %}<li><strong>{{ row.action }}</strong> · {{ row.actor_label if row.actor_label is defined else 'Staff' }} · {{ row.created_at.strftime('%d %b %Y, %I:%M %p') if row.created_at else 'Time not recorded' }} · Revision {{ row.version if row.version is defined else '1' }}{% if row.stage is defined %} · {{ row.stage|replace('_', ' ')|title }}{% endif %}{% if row.reason %} · {{ row.reason }}{% endif %}</li>
+    {% else %}<li>No actions recorded yet.</li>{% endfor %}
+  </ol></details>{% endif %}
+</section>
+{% endmacro %}
+{% macro document_actions(view_url, download_url, name, compact=false) %}
+<div class="hub-actions">{% if view_url %}<a class="btn {{ 'btn--outline' if compact else 'btn--primary' }}" href="{{ view_url }}">View document<span class="sr-only"> {{ name }}</span></a>{% endif %}{% if download_url %}<a class="btn btn--outline" href="{{ download_url }}">Download<span class="sr-only"> {{ name }}</span></a>{% endif %}</div>
+{% endmacro %}

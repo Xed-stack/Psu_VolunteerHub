@@ -1,0 +1,311 @@
+"""Focused checks for Simple Hub step 1: intake, masterlists, coverage, tracking."""
+import io
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from flask import g
+
+from app import create_app
+from app.models import db
+from app.models.event import Campus
+from app.models.user import User
+from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
+                                   ProposalMasterlist, ProposalMasterlistItem, ApprovalRecord,
+                                   WorkflowAction)
+from app.services import hub_documents as docs
+from app.services import hub_tracking as tracking
+
+
+@pytest.fixture
+def app(tmp_path):
+    instance = create_app('testing')
+    instance.config['PRIVATE_UPLOAD_FOLDER'] = str(tmp_path)
+    instance.config['SERVER_NAME'] = 'localhost'
+    with instance.app_context():
+        db.create_all()
+        campuses = Campus.query.order_by(Campus.id).limit(2).all()
+        users = {}
+        for key, role, campus_id in (('director', 'director', campuses[0].id),
+                                     ('coordinator_a', 'coordinator', campuses[0].id),
+                                     ('coordinator_b', 'coordinator', campuses[1].id),
+                                     ('volunteer', 'volunteer', campuses[0].id)):
+            user = User(name=key, email=f'{key}@test.com', role=role,
+                        campus_id=campus_id, sex='male')
+            user.set_password('a-strong-password')
+            db.session.add(user)
+            db.session.flush()
+            users[key] = user.id
+        instance.extra = dict(users=users, campus_a=campuses[0].id, campus_b=campuses[1].id)
+        yield instance
+
+
+def login(client, app, key=None):
+    g.pop('_login_user', None)
+    if key is None:
+        return client
+    user = db.session.get(User, app.extra['users'][key])
+    with client.session_transaction() as session:
+        session['_user_id'] = str(user.id)
+        session['_fresh'] = True
+        session['auth_version'] = user.auth_version
+    return client
+
+
+def pdf(name='proposal.pdf'):
+    return (io.BytesIO(b'%PDF-1.4 sample'), name)
+
+
+def make_call(app, opens=None, deadline=None, is_open=True):
+    with app.app_context():
+        memo = CallMemorandum(reference='MEM-2026-0001', title='Call for proposals',
+                              target_campuses=[app.extra['campus_a']],
+                              document={'path': 'memo.pdf', 'name': 'Memo.pdf'},
+                              status='released')
+        call = ProposalCall(reference='CALL-2026-0001', memorandum_id=memo.id,
+                            campus_id=app.extra['campus_a'], opens_at=opens or datetime.utcnow() - timedelta(days=1),
+                            deadline_at=deadline or datetime.utcnow() + timedelta(days=2),
+                            public_token='public-token-1', is_open=is_open)
+        db.session.add_all([memo, call])
+        db.session.commit()
+        return call.id, memo.id
+
+
+def make_proposal(app, call_id, status='submitted', name='Office A', version=1,
+                  replaces_id=None, receipt='receipt-a'):
+    with app.app_context():
+        call = db.session.get(ProposalCall, call_id)
+        proposal = DepartmentProposal(reference=f'DP-{receipt}-{version:04d}', version=version,
+            call_id=call_id, campus_id=call.campus_id, department_name=name,
+            proponent='Juan', contact='123', email='a@psu.edu', status=status,
+            replaces_id=replaces_id, receipt_token=receipt,
+            document={'path': f'{receipt}.pdf', 'name': f'{name}.pdf'})
+        db.session.add(proposal)
+        db.session.flush()
+        tracking.record_action(proposal.reference, version, status, 'Test setup',
+                               actor_label=name)
+        db.session.commit()
+        folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f'{receipt}.pdf').write_bytes(b'%PDF-1.4 sample')
+        return proposal.id
+
+
+def test_intake_deadline_and_file_validation(app):
+    client = login(app.test_client(), app, 'director')
+    response = client.post('/hub/calls/new', data={
+        'title': 'Call for proposals', 'campuses': str(app.extra['campus_a']),
+        'document': pdf('call.pdf')}, content_type='multipart/form-data')
+    assert response.status_code == 302
+    memo = CallMemorandum.query.first()
+    assert memo.status == 'draft'
+    assert client.post(f'/hub/calls/{memo.id}/release').status_code == 302
+    assert CallMemorandum.query.first().status == 'released'
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    response = coordinator.post(f'/hub/calls/{memo.id}/open', data={
+        'opens_at': (datetime.utcnow() - timedelta(hours=1)).isoformat(timespec='minutes'),
+        'deadline_at': (datetime.utcnow() + timedelta(days=1)).isoformat(timespec='minutes')})
+    assert response.status_code == 302
+    call = ProposalCall.query.first()
+    assert call.is_open and call.public_token
+    anonymous = login(app.test_client(), app, None)
+    page = anonymous.get(f'/public/proposals/{call.public_token}')
+    assert page.status_code == 200
+    bad = anonymous.post(f'/public/proposals/{call.public_token}', data={
+        'department_name': '', 'proponent': 'Juan', 'contact': '123', 'email': 'a@psu.edu',
+        'proposal': pdf()}, content_type='multipart/form-data')
+    assert bad.status_code == 200
+    assert 'Enter your department' in bad.get_data(as_text=True)
+    good = anonymous.post(f'/public/proposals/{call.public_token}', data={
+        'department_name': 'Office A', 'proponent': 'Juan', 'contact': '123',
+        'email': 'a@psu.edu', 'proposal': pdf()}, content_type='multipart/form-data')
+    assert good.status_code == 200
+    assert 'Submission Received' in good.get_data(as_text=True)
+    assert DepartmentProposal.query.count() == 1
+
+
+def test_return_and_revision_keep_history(app):
+    call_id, _ = make_call(app)
+    proposal_id = make_proposal(app, call_id)
+    client = login(app.test_client(), app, 'coordinator_a')
+    result = client.post(f'/hub/proposals/{proposal_id}/return', data={
+        'note': 'Fix the budget page', 'needs_new_pdf': 'yes',
+        'return_deadline': (date.today() + timedelta(days=3)).isoformat()})
+    assert result.status_code == 302
+    original = db.session.get(DepartmentProposal, proposal_id)
+    assert original.status == 'returned'
+    assert original.decision_note == 'Fix the budget page A new PDF is required.'
+    assert original.requires_new_pdf is True
+    assert original.return_deadline is not None
+    anonymous = login(app.test_client(), app, None)
+    revised = anonymous.post(f'/public/proposals/status/{original.receipt_token}/revise', data={
+        'department_name': 'Office A', 'proponent': 'Juan', 'contact': '123',
+        'email': 'a@psu.edu', 'proposal': pdf('revised.pdf')},
+        content_type='multipart/form-data')
+    assert revised.status_code == 302
+    versions = DepartmentProposal.query.filter_by(receipt_token=original.receipt_token).order_by(
+        DepartmentProposal.version).all()
+    assert [row.version for row in versions] == [1, 2]
+    assert versions[1].replaces_id == original.id
+    assert original.status == 'returned'
+    assert len(WorkflowAction.query.filter_by(reference=original.reference).all()) >= 2
+
+
+def test_masterlist_endorsement_freezes_versions(app):
+    call_id, _ = make_call(app)
+    first = make_proposal(app, call_id, status='accepted', name='Office A')
+    second = make_proposal(app, call_id, status='accepted', name='Office B', receipt='receipt-b')
+    client = login(app.test_client(), app, 'coordinator_a')
+    result = client.post('/hub/masterlists', data={'call_id': str(call_id),
+        'proposal_id': [str(first), str(second)]})
+    assert result.status_code == 302
+    masterlist = ProposalMasterlist.query.first()
+    assert [item.proposal_version for item in masterlist.items] == [1, 1]
+    assert client.post(f'/hub/masterlists/{masterlist.id}/endorse').status_code == 302
+    assert masterlist.status == 'endorsed'
+    assert all(db.session.get(DepartmentProposal, item.proposal_id).status == 'endorsed'
+               for item in masterlist.items)
+
+
+def test_masterlist_return_retains_version(app):
+    call_id, _ = make_call(app)
+    proposal_id = make_proposal(app, call_id, status='accepted', name='Office A')
+    client = login(app.test_client(), app, 'coordinator_a')
+    client.post('/hub/masterlists', data={'call_id': str(call_id),
+                                          'proposal_id': [str(proposal_id)]})
+    masterlist = ProposalMasterlist.query.first()
+    client.post(f'/hub/masterlists/{masterlist.id}/endorse')
+    director = login(app.test_client(), app, 'director')
+    result = director.post(f'/hub/masterlists/{masterlist.id}/return',
+                           data={'note': 'Attach the missing endorsement'})
+    assert result.status_code == 302
+    assert masterlist.status == 'returned'
+    client = login(client, app, 'coordinator_a')
+    revised = client.post(f'/hub/masterlists/{masterlist.id}/revise')
+    assert revised.status_code == 302
+    versions = ProposalMasterlist.query.filter_by(reference=masterlist.reference).order_by(
+        ProposalMasterlist.version).all()
+    assert [row.version for row in versions] == [1, 2]
+    assert versions[1].replaces_id == masterlist.id
+    assert masterlist.status == 'returned'
+
+
+def test_approval_coverage_gates_confirmation(app):
+    call_id, _ = make_call(app)
+    first = make_proposal(app, call_id, status='accepted', name='Office A')
+    second = make_proposal(app, call_id, status='accepted', name='Office B', receipt='receipt-b')
+    client = login(app.test_client(), app, 'coordinator_a')
+    client.post('/hub/masterlists', data={'call_id': str(call_id),
+        'proposal_id': [str(first), str(second)]})
+    masterlist = ProposalMasterlist.query.first()
+    client.post(f'/hub/masterlists/{masterlist.id}/endorse')
+    director = login(app.test_client(), app, 'director')
+    assert director.post(f'/hub/masterlists/{masterlist.id}/confirm',
+                         data={'confirmation_reference': 'C-1'}).status_code == 409
+    result = director.post(f'/hub/masterlists/{masterlist.id}/approval', data={
+        'proposal_id': str(first), 'approving_authority': 'Office of the President',
+        'approval_identifier': 'APP-1', 'decision_date': '2026-11-20',
+        'covered_revision': '1', 'supporting_document': pdf('support.pdf')},
+        content_type='multipart/form-data')
+    assert result.status_code == 302
+    assert ApprovalRecord.query.count() == 1
+    assert director.post(f'/hub/masterlists/{masterlist.id}/confirm',
+                         data={'confirmation_reference': 'C-1'}).status_code == 409
+    assert director.post(f'/hub/masterlists/{masterlist.id}/approval', data={
+        'proposal_id': str(second), 'approving_authority': 'Office of the President',
+        'approval_identifier': 'APP-2', 'decision_date': '2026-11-21',
+        'covered_revision': '1', 'supporting_document': pdf('support2.pdf')},
+        content_type='multipart/form-data').status_code == 302
+    assert director.post(f'/hub/masterlists/{masterlist.id}/confirm',
+                         data={'confirmation_reference': 'C-1'}).status_code == 302
+    assert ProposalMasterlist.query.first().status == 'confirmed'
+    assert ProposalMasterlist.query.first().confirmation_reference == 'C-1'
+    assert all(db.session.get(DepartmentProposal, item.proposal_id).status == 'confirmed'
+               for item in masterlist.items)
+
+
+def test_public_json_context_uses_call_token(app):
+    make_call(app)
+    response = app.test_client().get('/api/v1/public/submission/public-token-1')
+    assert response.status_code == 200
+    assert response.json['open'] is True
+    assert response.json['submit_url'].endswith('/public/proposals/public-token-1')
+
+
+def test_public_json_status_and_revision_use_latest_version(app):
+    call_id, memo_id = make_call(app)
+    make_proposal(app, call_id, status='returned', version=1, receipt='receipt-latest')
+    make_proposal(app, call_id, status='returned', version=2, receipt='receipt-latest')
+    client = app.test_client()
+    status = client.get('/api/v1/public/status/receipt-latest')
+    assert status.status_code == 200
+    assert status.json['version'] == 2
+    assert status.json['call_token'] == 'public-token-1'
+    assert len(status.json['versions']) == 2
+
+    response = client.post('/public/proposals/status/receipt-latest/revise', data={
+        'department_name': 'Office A', 'proponent': 'Juan', 'contact': '123',
+        'email': 'a@psu.edu', 'title': 'Revised', 'planning_alignment': 'Priority 1',
+        'proposal': pdf('revised.pdf')}, content_type='multipart/form-data')
+    assert response.status_code == 302
+    with app.app_context():
+        versions = DepartmentProposal.query.filter_by(receipt_token='receipt-latest').order_by(
+            DepartmentProposal.version).all()
+        assert [row.version for row in versions] == [1, 2, 3]
+        assert versions[-1].status == 'submitted'
+
+
+def test_tracking_state_is_derived(app):
+    call_id, memo_id = make_call(app, deadline=datetime.utcnow() - timedelta(days=1))
+    proposal_id = make_proposal(app, call_id)
+    with app.app_context():
+        call = db.session.get(ProposalCall, call_id)
+        proposal = db.session.get(DepartmentProposal, proposal_id)
+        state = tracking.tracking_state(proposal)
+        assert state['stage'] == 'Coordinator Review'
+        assert state['responsible'] == 'coordinator'
+        assert state['waiting_since'] is not None
+        assert state['next_action']
+        assert not proposal.is_approved
+        call_state = tracking.tracking_state(call)
+        assert call_state['stage'] == 'Open for Submission' and call_state['overdue'] is True
+        call.is_open = False
+        db.session.commit()
+        assert tracking.tracking_state(call)['overdue'] is False
+        covered = tracking.coverage(ProposalMasterlist(reference='ML-X', call_id=call_id,
+                                                       campus_id=app.extra['campus_a']))
+        assert covered['complete'] is False
+
+
+def test_role_campus_authorization_and_document_access(app):
+    call_id, memo_id = make_call(app)
+    proposal_id = make_proposal(app, call_id)
+    other_id = make_proposal(app, call_id, name='Office B', receipt='receipt-b')
+    with app.app_context():
+        other = db.session.get(DepartmentProposal, other_id)
+        other.campus_id = app.extra['campus_b']
+        db.session.commit()
+    token = docs.make_token('proposal', db.session.get(DepartmentProposal, proposal_id))
+    client = login(app.test_client(), app, 'coordinator_b')
+    assert client.get(f'/hub/proposals/{proposal_id}').status_code == 403
+    assert client.get(f'/hub/documents/view/{token}').status_code == 403
+    director = login(app.test_client(), app, 'director')
+    assert director.get(f'/hub/documents/file/{token}').status_code == 403
+    volunteer = login(app.test_client(), app, 'volunteer')
+    assert volunteer.get('/hub/tracking').status_code == 403
+    own = login(app.test_client(), app, 'coordinator_a')
+    viewer = own.get(f'/hub/documents/view/{token}')
+    assert viewer.status_code == 200
+    assert 'Version 1' in viewer.get_data(as_text=True)
+    inline = own.get(f'/hub/documents/file/{token}')
+    assert inline.mimetype == 'application/pdf'
+    assert inline.headers['Content-Disposition'].startswith('inline;')
+    assert inline.headers['X-Frame-Options'] == 'SAMEORIGIN'
+    download = own.get(f'/hub/documents/file/{token}/download')
+    assert download.headers['Content-Disposition'].startswith('attachment;')
+    assert 'receipt-a.pdf' not in token and 'proposals/' not in token
+    anonymous = login(app.test_client(), app, None)
+    public_token = docs.make_token('proposal', db.session.get(DepartmentProposal, proposal_id),
+                                   public=True)
+    assert anonymous.get(f'/hub/documents/view/{public_token}').status_code == 200
+    assert anonymous.get(f'/public/proposals/status/{db.session.get(DepartmentProposal, proposal_id).receipt_token}').status_code == 200

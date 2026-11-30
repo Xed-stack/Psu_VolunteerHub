@@ -1,0 +1,16 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% block title %}Activity Drafts · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <header class="page-heading"><div><h1>Activity Drafts</h1><p>Reviewed activities wait here until a Coordinator publishes them.</p></div><a class="btn btn--primary" href="{{ url_for('hub.activity_start') }}">Create From Approved Proposal</a></header>
+  <section class="panel"><h2>Ended but Incomplete</h2>
+    {% if incomplete %}<ul class="hub-list">{% for row in incomplete %}<li>
+      <a href="{{ url_for('workspace.activity',event_id=row.event.id) }}">{{ row.event.title }}</a>
+      <span class="hub-kind">{{ row.reasons|join(' · ') }}</span>
+    </li>{% endfor %}</ul>{% else %}<p role="status">No ended activities are missing attendance or required evidence.</p>{% endif %}
+  </section>
+  {% if links %}<section class="panel"><ul class="hub-list">{% for link in links %}<li>
+    <div><a href="{{ url_for('hub.activity_review',link_id=link.id) }}">{{ link.event.title if link.event else link.reference }}</a><span class="hub-kind">{{ link.reference }} · {{ 'Published' if link.event and link.event.lifecycle_status == 'approved' else 'Draft' }}</span></div>
+    <a class="btn btn--outline" href="{{ url_for('hub.activity_review',link_id=link.id) }}">Review and Publish</a>
+  </li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>No Activity Drafts Yet</h2><p>Approve a masterlist, then create an activity from one of its proposals. Existing activities remain in the Activities workspace.</p></section>{% endif %}
+</div>{% endblock %}

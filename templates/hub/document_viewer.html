@@ -1,0 +1,18 @@
+{% extends 'layouts/public_base.html' if public else 'layouts/role_base.html' %}
+{% from 'hub/components.html' import document_actions with context %}
+{% block title %}{{ 'Document Unavailable' if not document else document.name }} · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <a class="activity-back" href="{{ back }}">Back to Document Record</a>
+  <header class="page-heading"><div><h1>{{ document.name if document else 'Document Unavailable' }}</h1>
+    {% if document %}<p>{{ document.label }} · Reference {{ document.reference }} · Version {{ document.version }}</p>{% else %}<p role="alert">{{ error }}</p>{% endif %}</div>
+    {% if document %}{{ document_actions(none, document.download_url, document.name, compact=true) }}{% endif %}</header>
+  {% if not document %}
+  <section class="panel" role="alert"><h2>Open the Current Attachment</h2><p>{{ error }}</p><p>Return to the record and choose the current document. Earlier revisions stay on their own record.</p></section>
+  {% elif document.inline and document.mime == 'application/pdf' %}
+  <section class="panel"><iframe class="hub-doc-frame" title="Preview of {{ document.name }}" src="{{ document.file_url }}"></iframe><p>Preview not showing? <a href="{{ document.file_url }}">Open it in this browser</a> or <a href="{{ document.download_url }}">download the document</a>.</p></section>
+  {% elif document.inline %}
+  <section class="panel"><img class="hub-doc-image" src="{{ document.file_url }}" alt="Preview of {{ document.name }}" width="1200" height="900"><p>Image not showing? <a href="{{ document.file_url }}">Open the image</a> or <a href="{{ document.download_url }}">download it</a>.</p></section>
+  {% else %}
+  <section class="panel"><h2>Download to View</h2><p>This file type cannot be shown in the browser. Download it to open it with an installed application.</p>{{ document_actions(none, document.download_url, document.name, compact=true) }}</section>
+  {% endif %}
+</div>{% endblock %}

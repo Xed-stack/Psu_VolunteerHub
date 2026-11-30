@@ -1,0 +1,26 @@
+{% extends 'layouts/public_base.html' %}
+{% from 'hub/components.html' import tracking_strip, document_actions with context %}
+{% block title %}Submission Status · PSU Volunteer Hub{% endblock %}
+{% block content %}
+{% include 'partials/opportunity_public_nav.html' %}
+<main id="main-content" class="public-form-page" tabindex="-1"><div class="public-card">
+  <h1>Submission Status</h1>
+  <p>Reference {{ proposal.reference }} · Current version {{ proposal.version }}. This link shows only your submission.</p>
+  <p class="hub-state" role="status">Current state: {{ state.stage }}. {{ state.next_action }}</p>
+  {% if proposal.status == 'returned' %}
+    {% if revision_open %}<p><a class="btn btn--primary" href="{{ url_for('public.revise',token=proposal.receipt_token) }}">Submit a Revision</a></p>
+    {% else %}<p role="status">The revision window is closed. Contact your campus Coordinator.</p>{% endif %}
+  {% endif %}
+  {% if proposal.decision_note %}<section><h2>Correction Notes</h2><p>{{ proposal.decision_note }}</p></section>{% endif %}
+  {% if proposal.rejection_reason %}<section><h2>Return Decision</h2><p>{{ proposal.rejection_reason }}</p></section>{% endif %}
+  <dl class="hub-tracking">
+    {% if proposal.title %}<div><dt>Proposal title</dt><dd>{{ proposal.title }}</dd></div>{% endif %}
+    {% if proposal.planning_alignment %}<div><dt>Planning alignment</dt><dd>{{ proposal.planning_alignment }}</dd></div>{% endif %}
+    <div><dt>Unit</dt><dd>{{ proposal.raw_unit_name or proposal.college or proposal.department_name }}{% if proposal.uncatalogued %} · Uncatalogued, awaiting verification{% else %} · Awaiting Coordinator verification{% endif %}</dd></div>
+    {% if proposal.return_deadline %}<div><dt>Correction deadline</dt><dd>{{ proposal.return_deadline.strftime('%d %b %Y, %I:%M %p') }}</dd></div>{% endif %}
+    {% if proposal.requires_new_pdf %}<div><dt>New PDF</dt><dd>Required for the next version</dd></div>{% endif %}
+  </dl>
+  {{ document_actions(view_url, download_url, proposal.document.name) }}
+  {{ tracking_strip(proposal.reference, state, actions) }}
+  <section><h2>Versions</h2><ul class="hub-list">{% for row in versions %}<li>{{ row.reference }} · Version {{ row.version }} · {{ row.status|capitalize }}{% if row.id == proposal.id %} · Current{% endif %} · {{ row.submitted_at.strftime('%d %b %Y, %I:%M %p') }}</li>{% endfor %}</ul></section>
+</div></main>{% endblock %}

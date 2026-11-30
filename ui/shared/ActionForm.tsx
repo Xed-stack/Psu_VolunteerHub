@@ -1,0 +1,66 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+
+export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult }: {
+  action: string; csrf: string; label: string; children: ReactNode; className?: string; confirm?: string;
+  submitName?: string; submitValue?: string;
+  onResult?: (result: Record<string, unknown>) => boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const feedback = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
+  const dirty = useRef(false);
+
+  useEffect(() => {
+    function warn(event: BeforeUnloadEvent) {
+      if (!dirty.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current || (confirm && !window.confirm(confirm))) return;
+    const form = event.currentTarget;
+    const body = new FormData(form, (event.nativeEvent as SubmitEvent).submitter);
+    submitting.current = true;
+    setBusy(true);
+    setErrors([]);
+    try {
+      const response = await fetch(action, { method: 'POST', body, credentials: 'same-origin',
+        redirect: 'follow', headers: { Accept: 'application/json' } });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && typeof result.redirect_url === 'string') {
+        dirty.current = false;
+        location.assign(result.redirect_url);
+        return;
+      }
+      if (response.ok && onResult?.(result)) return;
+      if (response.status === 401 || response.redirected) {
+        setErrors(['Sign in again before saving this form.']);
+      } else {
+        const fields = Object.values(result.errors || {}).filter((value): value is string => typeof value === 'string');
+        setErrors(fields.length ? fields : [result.error || 'Could not save. Review the form and try again.']);
+      }
+    } catch {
+      setErrors(['Could not reach the server. Check your connection and try again.']);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+      requestAnimationFrame(() => feedback.current?.focus());
+    }
+  }
+
+  return <form className={className} method="post" action={action} encType="multipart/form-data"
+    autoComplete="off" onChange={() => { dirty.current = true; }} onSubmit={submit} aria-busy={busy}>
+    {errors.length > 0 && <div ref={feedback} role="alert" tabIndex={-1}>
+      {errors.map((error, index) => <p key={index}>{error}</p>)}
+    </div>}
+    <input type="hidden" name="csrf_token" value={csrf} />
+    {children}
+    <button type="submit" name={submitName} value={submitValue} disabled={busy}>{busy ? 'Saving…' : label}</button>
+  </form>;
+}

@@ -1,3 +1,20 @@
+## Headroom
+
+Always use the installed `headroom` skill for this project. Read and apply
+`.agents/skills/headroom/SKILL.md` for project tasks, especially whenever code
+handles LLM context, tool outputs, logs, JSON, search results, or long chat
+history. Follow the skill's documented scope and do not force compression onto
+data that does not benefit from it.
+
+## Modern Web Guidance
+
+Always use the installed `modern-web-guidance` plugin for this project. For
+HTML, CSS, or client-side JavaScript work, run its search workflow first and
+retrieve the relevant guidance before implementing or changing the code.
+Follow the plugin's browser-support, fallback, verification, and disclosure
+requirements. Do not invoke it for backend, infrastructure, tooling, tests,
+or other work outside its documented scope.
+
 <!-- antislop:start -->
 ## UI design workflow
 

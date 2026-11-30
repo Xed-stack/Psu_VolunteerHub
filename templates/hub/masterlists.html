@@ -1,0 +1,14 @@
+{% extends workspace_base|default('layouts/role_base.html') %}
+{% block title %}Proposal Masterlists · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page">
+  <header class="page-heading"><div><h1>Proposal Masterlists</h1><p>Consolidate accepted proposals and endorse them to the Director.</p></div></header>
+  {% if current_user.role == 'coordinator' and calls %}<section class="panel"><h2>Create a Masterlist</h2>
+    <form method="post" class="hub-form">{% include 'partials/csrf_field.html' %}
+      <label class="field"><span>Campus call</span><select name="call_id">{% for call in calls %}<option value="{{ call.id }}">{{ call.reference }}</option>{% endfor %}</select></label>
+      <fieldset><legend>Accepted proposals, current revision only</legend>{% for proposal in accepted %}<label class="hub-check"><input type="checkbox" name="proposal_id" value="{{ proposal.id }}"> {{ proposal.reference }} · {{ proposal.department_name }} · Version {{ proposal.version }}</label>{% else %}<p>No accepted proposals are available yet.</p>{% endfor %}</fieldset>
+      <button class="btn btn--primary" type="submit">Create Draft Masterlist</button>
+    </form>
+  </section>{% endif %}
+  {% if masterlists %}<section class="panel"><ul class="hub-list">{% for item in masterlists %}<li><a href="{{ url_for('hub.masterlist_detail',masterlist_id=item.id) }}">{{ item.reference }}</a><span>Version {{ item.version }} · {{ item.status|capitalize }}</span></li>{% endfor %}</ul></section>
+  {% else %}<section class="panel"><h2>No Masterlists Yet</h2><p>Accept a proposal, then create a masterlist for its campus call.</p></section>{% endif %}
+</div>{% endblock %}

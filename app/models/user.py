@@ -83,7 +83,7 @@ class User(UserMixin, db.Model):
     )
     college_affiliation = db.Column(db.String(150), nullable=True)
     password_hash = db.Column(db.String(256), nullable=False)
-    role = db.Column(db.Enum('volunteer', 'coordinator', 'director',
+    role = db.Column(db.Enum('volunteer', 'coordinator', 'director', 'admin',
                      name='user_roles'), default='volunteer')
     campus_id = db.Column(db.Integer, db.ForeignKey(
         'campuses.id', ondelete='SET NULL'))

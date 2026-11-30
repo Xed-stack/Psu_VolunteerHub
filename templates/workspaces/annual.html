@@ -1,0 +1,33 @@
+{% extends 'layouts/role_base.html' %}
+{% macro tab_link(key, label) %}<a href="{{ url_for('workspaces.annual', tab=key, **state_params) }}"{{ ' aria-current="page"' if tab == key else '' }}>{{ label }}</a>{% endmacro %}
+{% block title %}Annual Proposals · PSU Volunteer Hub{% endblock %}
+{% block content %}<div class="proposal-page workspace-shell">
+  <header class="page-heading"><div><p class="scope-note">{{ 'Extension Services Director · approval coverage and batch review' if current_user.role != 'coordinator' else 'Campus submissions and masterlist review' }}</p></div>
+    <a class="btn btn--outline" href="{{ url_for('workspaces.home') }}">Back to Home</a>
+  </header>
+  <nav class="workspace-tabs" aria-label="Annual Proposals sections">{{ tab_link('call','Annual Call') }}{{ tab_link('submissions','Submissions') }}{{ tab_link('masterlist','Campus Masterlist') }}</nav>
+
+  {% if tab == 'call' %}
+    {% if memo %}{% with memo=memo, call=call, planning=planning, document=document, download=download, actions=actions, state=state, campuses=campuses, workspace_shell=workspace_shell %}{% include 'hub/call_detail.html' %}{% endwith %}{% else %}{% with calls=calls, planning=planning, workspace_shell=workspace_shell %}{% include 'hub/calls.html' %}{% endwith %}{% endif %}
+    <aside class="panel workspace-context" aria-label="Annual call context"><h2>Annual call context</h2>
+      <p class="scope-note">The planning reference is the Extension Agenda. Its document and identifier stay unverified until supplied.</p>
+      {% if memo %}<a class="btn btn--outline" href="{{ url_for('workspaces.annual', tab='call') }}">Back to calls</a>{% endif %}
+    </aside>
+  {% elif tab == 'submissions' %}
+    {% if proposal %}{% with proposal=proposal, view_url=view_url, download_url=download_url, actions=actions, state=state, previous_id=previous_id, next_id=next_id, workspace_shell=workspace_shell %}{% include 'hub/proposal_review.html' %}{% endwith %}{% else %}{% with proposals=proposals, calls=calls, selected_call=selected_call, tracking_items=tracking_items, workspace_shell=workspace_shell %}{% include 'hub/proposals.html' %}{% endwith %}{% endif %}
+    <aside class="panel workspace-context" aria-label="Review queue"><h2>Review queue</h2>
+      <p class="scope-note">PDF and review details stay together. Use Previous or Next to continue consecutive reviews.</p>
+      <div class="hub-actions">
+        {% if previous_id %}<a class="btn btn--outline" href="{{ url_for('workspaces.annual', tab='submissions', record=previous_id) }}">Previous submission</a>{% endif %}
+        {% if next_id %}<a class="btn btn--outline" href="{{ url_for('workspaces.annual', tab='submissions', record=next_id) }}">Next submission</a>{% endif %}
+        {% if proposal %}<a class="btn btn--outline" href="{{ url_for('workspaces.annual', tab='submissions') }}">Back to list</a>{% endif %}
+      </div>
+    </aside>
+  {% else %}
+    {% if masterlist %}{% with masterlist=masterlist, coverage=coverage, records=records, coverage_urls=coverage_urls, actions=actions, state=state, proposals=proposals, workspace_shell=workspace_shell %}{% include 'hub/masterlist_detail.html' %}{% endwith %}{% else %}{% with masterlists=masterlists, calls=calls, accepted=accepted, tracking_items=tracking_items, workspace_shell=workspace_shell %}{% include 'hub/masterlists.html' %}{% endwith %}{% endif %}
+    <aside class="panel workspace-context" aria-label="Masterlist context"><h2>Masterlist context</h2>
+      <p class="scope-note">Endorsement freezes membership and revisions. Confirmation needs authority, identifier, date, document and exact revision for every included proposal.</p>
+      {% if masterlist %}<a class="btn btn--outline" href="{{ url_for('workspaces.annual', tab='masterlist') }}">Back to masterlists</a>{% endif %}
+    </aside>
+  {% endif %}
+</div>{% endblock %}

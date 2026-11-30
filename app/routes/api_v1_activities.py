@@ -1,0 +1,468 @@
+from flask import Blueprint, abort, current_app, jsonify, request, url_for
+from flask_login import current_user, login_required
+from sqlalchemy import extract, func
+
+from app.models.event import Attendance, Campus, Event, EventAnnouncement, Milestone, Registration
+from app.models.simple_hub import DepartmentProposal, HubActivityLink, HubReport, HubReportItem
+from app.services import hub_reports
+from app.services.activity_workflow import attendance_open, external_registration_open, local_now
+
+
+api_v1_activities_bp = Blueprint('api_v1_activities', __name__, url_prefix='/api/v1')
+
+
+@api_v1_activities_bp.get('/workspaces/activities')
+@login_required
+def workspace_activities():
+    role = current_user.role
+    if role not in ('coordinator', 'director', 'admin'):
+        abort(403)
+
+    try:
+        year = int(request.args.get('year') or local_now().year)
+    except (TypeError, ValueError):
+        abort(400, description='Year must be a calendar year.')
+    if not 2000 <= year <= 9999:
+        abort(400, description='Year must be a calendar year.')
+
+    if request.args.get('record') and request.args.get('record', type=int) is None:
+        abort(400, description='Record must be a valid activity ID.')
+
+    tab = request.args.get('tab', 'all')
+    if tab not in ('all', 'upcoming', 'ongoing', 'past', 'cancelled'):
+        abort(400, description='Choose a valid activity status.')
+    detail = request.args.get('detail', 'summary')
+    if detail not in ('summary', 'participants', 'attendance', 'documents', 'results'):
+        abort(400, description='Choose a valid activity view.')
+    detail_page = request.args.get('detail_page', 1, type=int)
+    if detail_page < 1:
+        abort(400, description='Choose a valid activity detail page.')
+    record = request.args.get('record', type=int)
+    campus_id = None
+    if role == 'coordinator':
+        campus_id = current_user.campus_id
+        if not campus_id:
+            abort(403)
+    elif request.args.get('campus'):
+        campus_id = request.args.get('campus', type=int)
+        if not campus_id or not db_campus_exists(campus_id):
+            abort(400, description='Choose a listed campus.')
+
+    now = local_now()
+    query = Event.query.filter(extract('year', Event.date) == year)
+    if campus_id is not None:
+        query = query.filter(Event.campus_id == campus_id)
+    # Director and Admin may see published activity records and their cancellations.
+    if role in ('director', 'admin'):
+        query = query.filter(Event.lifecycle_status.in_(('approved', 'cancelled')))
+    if tab == 'upcoming':
+        query = query.filter(Event.date > now, Event.lifecycle_status == 'approved')
+    elif tab == 'ongoing':
+        query = query.filter(Event.date <= now, Event.end_date > now,
+                             Event.lifecycle_status == 'approved')
+    elif tab == 'past':
+        query = query.filter(func.coalesce(Event.end_date, Event.date) <= now)
+    elif tab == 'cancelled':
+        query = query.filter(Event.lifecycle_status == 'cancelled')
+
+    category = request.args.get('category', '').strip()
+    if category:
+        query = query.filter(Event.category == category)
+    total = query.count()
+    events = query.order_by(Event.date.desc(), Event.id.desc()).limit(250).all()
+    selected = None
+    if record:
+        selected_query = Event.query.filter(Event.id == record, extract('year', Event.date) == year)
+        if campus_id is not None:
+            selected_query = selected_query.filter(Event.campus_id == campus_id)
+        if role in ('director', 'admin'):
+            selected_query = selected_query.filter(Event.lifecycle_status.in_(('approved', 'cancelled')))
+        selected = selected_query.first()
+    if record and selected is None:
+        # Distinguish scope denial from a genuinely missing record without revealing existence.
+        abort(404)
+
+    workflow = None
+    detail_data = None
+    if selected is not None:
+        link = HubActivityLink.query.filter_by(event_id=selected.id).first()
+        status = selected.lifecycle_status
+        ended = bool(selected.end_date and selected.end_date <= now)
+        requirements = []
+        publish_blockers = []
+        attendance_missing = 0
+        evidence_missing = []
+        if status == 'approved' and ended:
+            attendance_missing = len(hub_reports.attendance_gaps(selected.id))
+            evidence_missing = hub_reports.evidence_gaps(selected.id)
+            if attendance_missing:
+                requirements.append(
+                    f'{attendance_missing} attendance outcome'
+                    f'{"s are" if attendance_missing != 1 else " is"} not recorded.')
+            requirements.extend(evidence_missing)
+        elif status == 'approved' and not selected.end_date:
+            requirements.append('An activity end time is required to assess report readiness.')
+
+        if role == 'coordinator' and status == 'draft' and link:
+            if link.campus_id != current_user.campus_id:
+                publish_blockers.append('This activity is not owned by your campus.')
+            else:
+                from app.services import hub_activity
+                if hub_activity.approved_proposal(
+                        link.proposal_id, current_user.campus_id, link.proposal_version) is None:
+                    publish_blockers.append(
+                        'The linked proposal is no longer approved. Recheck the masterlist.')
+            if selected.lifecycle_status != 'draft':
+                publish_blockers.append('Only a draft activity can be published here.')
+            if not selected.date or selected.date <= now:
+                publish_blockers.append(
+                    'The activity must start in the future before publication.')
+
+        stage = {'draft': 'Preparation', 'cancelled': 'Cancelled'}.get(status, 'Scheduled')
+        if status == 'approved' and ended:
+            stage = 'Reporting Requirements' if requirements else 'Ready for Reporting'
+        elif (status == 'approved' and selected.end_date
+              and selected.date <= now < selected.end_date):
+            stage = 'Delivery'
+        workflow = dict(
+            stage=stage, requirements=requirements,
+            publish_blockers=publish_blockers,
+            attendance_missing=attendance_missing,
+            evidence_missing_count=len(evidence_missing),
+            attendance_url=(url_for('workspaces.activities', tab='all', year=selected.date.year,
+                                    record=selected.id, detail='attendance', view='react')
+                            if role == 'coordinator' and status == 'approved' and ended else None),
+            documents_url=(url_for('workspaces.activities', tab='all', year=selected.date.year,
+                                   record=selected.id, detail='documents', view='react')
+                           if role == 'coordinator' and status == 'approved' and ended else None),
+            publish_url=(url_for('hub.activity_publish', link_id=link.id)
+                         if role == 'coordinator' and status == 'draft' and link
+                         and not publish_blockers else None),
+            preview_url=(url_for('workspaces.activities', tab='all', year=selected.date.year,
+                                 record=selected.id, detail='summary', preview='1', view='react')
+                         if role == 'coordinator' and status == 'draft' and link else None),
+            reference=link.reference if link else None,
+        )
+        if role == 'coordinator' and detail == 'summary' and status == 'approved':
+            if not selected.end_date or selected.end_date > now:
+                workflow['cancel_url'] = url_for('workspace.cancel_activity', event_id=selected.id)
+            if selected.date > now:
+                from app.routes.coordinator import _activity_form_context
+                form = _activity_form_context(event=selected)
+                workflow['edit'] = dict(
+                    action=url_for('coordinator.edit_activity', event_id=selected.id),
+                    title=selected.title, description=selected.description, date=selected.date.isoformat(),
+                    end_date=selected.end_date.isoformat() if selected.end_date else None,
+                    location=selected.location, category=selected.category, department=selected.conducting_department,
+                    slots=selected.slots, max_slots=form['max_slots'], target=selected.target_participants,
+                    partner_target=(selected.audience or {}).get('expected_partner_participants'),
+                    withdrawal_days=(selected.date - (selected.cancellation_deadline or selected.date)).days,
+                    cover=selected.cover_image_name, categories=form['categories'],
+                    departments=sorted({*form['departments'], *([selected.conducting_department] if selected.conducting_department else [])}),
+                    skills=[dict(key=row.name, label=row.name) for row in form['skill_choices']],
+                    selected_skills=[row.name for row in selected.required_skills_rel],
+                    sdgs=[dict(key=str(row.id), label=f'SDG {row.number} · {row.name}') for row in form['sdgs']],
+                    selected_sdgs=[str(row.id) for row in selected.sdgs],
+                    goals=[dict(key=str(row.id), label=row.name) for row in form['aop_goals']],
+                    selected_goals=form['selected_aop_goals'])
+        if link and detail == 'summary':
+            from app.services.hub_calendar import configured
+            calendar = configured()
+            workflow['preparation'] = dict(
+                proposal=link.proposal.reference if link.proposal else None,
+                proposal_version=link.proposal_version, campus=link.campus,
+                unit=link.unit, annual_cycle=link.annual_cycle,
+                planning_alignment=link.planning_alignment,
+                external_agency=link.is_external_agency,
+                approval_reference=link.presidential_approval_reference,
+                approval_date=link.presidential_approval_date.isoformat()
+                    if link.presidential_approval_date else None,
+                endorsement=link.endorsement_reference,
+                deadline_note=link.report_deadline_note,
+                clearances=link.participant_clearance or [],
+                due_date=link.report_due_date.isoformat() if link.report_due_date else None,
+                calendar_reference=link.calendar_reference,
+                calendar_configured=calendar is not None,
+                save_url=url_for('hub.external_agency_record', link_id=link.id)
+                    if role == 'coordinator' and link.campus_id == campus_id else None)
+        if detail in ('participants', 'attendance'):
+            from app.services.attendance_state import state
+            roster_query = Registration.query.filter_by(event_id=selected.id)
+            noncancelled = roster_query.filter(Registration.status != 'cancelled')
+            summary = dict(registered=noncancelled.count(),
+                external=noncancelled.filter(Registration.external_participant_id.isnot(None)).count(),
+                present=noncancelled.filter(Registration.attendance_record.has(Attendance.status == 'present')).count())
+            external_attendance = request.args.get('roster') == 'external'
+            if detail == 'attendance':
+                roster_query = noncancelled.filter(Registration.external_participant_id.isnot(None)
+                    if external_attendance else Registration.user_id.isnot(None))
+            total = roster_query.count()
+            page_size = 50 if detail == 'attendance' else 25
+            pages = max(1, (total + page_size - 1) // page_size)
+            if detail_page > pages:
+                abort(404)
+            registrations = roster_query.order_by(Registration.id.desc()).offset(
+                (detail_page - 1) * page_size).limit(page_size).all()
+            if role != 'coordinator':
+                registrations = []
+            def registration_data(row):
+                mark = state(row, now)
+                return dict(id=row.id,
+                    name=(row.participant.name if row.participant and row.participant.name else
+                          'External participant' if row.external_participant_id else 'Volunteer'),
+                    email=(row.participant.email if row.participant else None),
+                    kind='External participant' if row.external_participant_id else 'PSU volunteer',
+                    registration_status=row.status.replace('_', ' ').title(),
+                    attendance_status=mark['status'] or '', attendance_default=mark['basis'] == 'system_default')
+            detail_data = dict(total=total, page=detail_page, pages=pages,
+                summary=summary, aggregate_only=role != 'coordinator',
+                can_edit=(detail == 'attendance' and role == 'coordinator' and
+                          attendance_open(selected, now)),
+                submit_url=(url_for('workspace.external', event_id=selected.id)
+                    if external_attendance else url_for('coordinator.attendance')),
+                external_attendance=external_attendance,
+                registrations=[registration_data(row) for row in registrations])
+            if detail == 'participants' and role == 'coordinator' and external_registration_open(selected, now):
+                from app.models.workspace import PartnerAgency
+                detail_data['external_form'] = dict(
+                    action=url_for('workspace.external_new', event_id=selected.id),
+                    mark_present=attendance_open(selected, now),
+                    agencies=[dict(id=row.id, label=row.name) for row in
+                        PartnerAgency.query.filter_by(campus_id=campus_id).order_by(PartnerAgency.name)])
+        elif detail == 'documents':
+            from app.services.activity_documents import ANNOUNCEMENT_LABELS
+            from app.services.attendance_state import state as attendance_state
+            from app.models.simple_hub import ActivityEvidenceDecision
+            milestone_query = Milestone.query.filter_by(event_id=selected.id).order_by(
+                Milestone.uploaded_at.desc(), Milestone.id.desc())
+            announcement_query = EventAnnouncement.query.filter_by(event_id=selected.id).order_by(
+                EventAnnouncement.created_at.desc(), EventAnnouncement.id.desc())
+            milestone_count = milestone_query.count()
+            announcement_count = announcement_query.count()
+            pages = max(1, (max(milestone_count, announcement_count) + 24) // 25)
+            if detail_page > pages:
+                abort(404)
+            offset = (detail_page - 1) * 25
+            milestones = milestone_query.offset(offset).limit(25).all()
+            announcements = announcement_query.offset(offset).limit(25).all()
+
+            noncancelled = Registration.query.filter_by(event_id=selected.id).filter(
+                Registration.status != 'cancelled')
+            attendance_summary = dict(
+                registered=noncancelled.count(),
+                external=noncancelled.filter(Registration.external_participant_id.isnot(None)).count(),
+                present=noncancelled.filter(Registration.attendance_record.has(
+                    Attendance.status == 'present')).count())
+            roster = []
+            for row in noncancelled.order_by(Registration.id.desc()).limit(25).all():
+                mark = attendance_state(row, now)
+                roster.append(dict(id=row.id,
+                    name=(row.participant.name if row.participant and row.participant.name else
+                          'External participant' if row.external_participant_id else 'Volunteer'),
+                    kind='External participant' if row.external_participant_id else 'PSU volunteer',
+                    registration_status=row.status.replace('_', ' ').title(),
+                    attendance_status=mark['status'] or '',
+                    attendance_default=mark['basis'] == 'system_default'))
+
+            decisions = [dict(kind=row.kind, status=row.status, reason=row.reason,
+                              document=row.document)
+                         for row in ActivityEvidenceDecision.query.filter_by(
+                             activity_id=selected.id).order_by(ActivityEvidenceDecision.id)]
+
+            reports_query = HubReport.query.filter_by(campus_id=selected.campus_id)
+            if role in ('director', 'admin'):
+                reports_query = reports_query.filter(HubReport.status.in_(
+                    ('endorsed', 'submitted', 'superseded')))
+            item_query = HubReportItem.query.filter_by(activity_id=selected.id).filter(
+                HubReportItem.report_id.in_(reports_query.with_entities(HubReport.id).statement)
+            ).order_by(HubReportItem.id.desc())
+            results = [dict(reference=item.report.reference, version=item.report.version,
+                            status=item.report.status.replace('_', ' ').title(),
+                            category=item.category, conducted=item.conducted,
+                            participated=item.participated,
+                            beneficiary_encounters=item.beneficiary_encounters,
+                            category_codes=[hub_reports._code_parts(entry)[1]
+                                            for entry in item.category_codes or []],
+                            url=url_for('workspaces.reports', record=item.report_id,
+                                        year=item.report.year, quarter=item.report.quarter or 0))
+                       for item in item_query.limit(25).all()]
+
+            detail_data = dict(
+                page=detail_page, pages=pages,
+                documents=[dict(id=row.id, filename=row.filename, category=row.category,
+                    uploaded_at=row.uploaded_at.isoformat() if row.uploaded_at else None,
+                    unavailable=(row.upload_path or '').startswith('uploads/'),
+                    download_url=(url_for('coordinator.download_milestone', milestone_id=row.id)
+                        if not (row.upload_path or '').startswith('uploads/') else None))
+                    for row in milestones],
+                announcements=[dict(id=row.id, kind=row.announcement_type.replace('_', ' ').title(),
+                    message=row.message, created_at=row.created_at.isoformat() if row.created_at else None)
+                    for row in announcements],
+                upload_url=(url_for('workspace.document_upload', event_id=selected.id)
+                    if role == 'coordinator' else None),
+                announcement_url=(url_for('workspace.announcement_new', event_id=selected.id)
+                    if role == 'coordinator' else None),
+                announcement_types=ANNOUNCEMENT_LABELS,
+                max_upload_bytes=current_app.config['MILESTONE_MAX_BYTES'],
+                attendance_summary=attendance_summary,
+                attendance_gaps=len(hub_reports.attendance_gaps(selected.id)),
+                evidence_gaps=hub_reports.evidence_gaps(selected.id),
+                roster=roster,
+                evidence_decisions=decisions,
+                results=results,
+                details=dict(location=selected.location,
+                             department=selected.conducting_department,
+                             campus=selected.campus.name if selected.campus else None,
+                             reference=link.reference if link else None,
+                             approval_reference=(link.presidential_approval_reference
+                                                 if link else None)))
+        elif detail == 'results':
+            reports_query = HubReport.query.filter_by(campus_id=selected.campus_id)
+            if role in ('director', 'admin'):
+                reports_query = reports_query.filter(HubReport.status.in_(
+                    ('endorsed', 'submitted', 'superseded')))
+            item_query = HubReportItem.query.filter_by(activity_id=selected.id).filter(
+                HubReportItem.report_id.in_(reports_query.with_entities(HubReport.id).statement)
+            ).order_by(HubReportItem.id.desc())
+            total = item_query.count()
+            pages = max(1, (total + 24) // 25)
+            if detail_page > pages:
+                abort(404)
+            items = item_query.offset((detail_page - 1) * 25).limit(25).all()
+            detail_data = dict(page=detail_page, pages=pages,
+                results=[dict(reference=item.report.reference,
+                version=item.report.version, status=item.report.status.replace('_', ' ').title(),
+                category=item.category, conducted=item.conducted, participated=item.participated,
+                beneficiary_encounters=item.beneficiary_encounters,
+                category_codes=[hub_reports._code_parts(entry)[1] for entry in item.category_codes or []],
+                url=url_for('workspaces.reports', record=item.report_id,
+                    year=item.report.year, quarter=item.report.quarter or 0))
+                for item in items])
+
+    rows = []
+    for event in events:
+        registered_query = Registration.query.filter_by(event_id=event.id).filter(
+            Registration.status != 'cancelled')
+        registered = registered_query.count()
+        present = registered_query.filter(Registration.attendance_record.has(
+            Attendance.status == 'present')).count()
+        uploaded = Milestone.query.filter_by(event_id=event.id).count()
+        evidence_gaps = hub_reports.evidence_gaps(event.id)
+        attendance_gaps = len(hub_reports.attendance_gaps(event.id))
+        ended = bool((event.end_date or event.date) and
+                     (event.end_date or event.date) <= now)
+        if event.lifecycle_status == 'cancelled':
+            stage = 'Cancelled'
+            next_action = 'Inspect record'
+        elif ended and (evidence_gaps or attendance_gaps):
+            stage = 'Ended — Incomplete'
+            next_action = 'Complete evidence'
+        elif ended:
+            stage = 'Report Ready'
+            next_action = 'View report'
+        else:
+            stage = event.lifecycle_status.replace('_', ' ').title()
+            next_action = 'Edit details'
+        rows.append({
+            'id': event.id,
+            'title': event.title,
+            'date': event.date.isoformat() if event.date else None,
+            'end_date': event.end_date.isoformat() if event.end_date else None,
+            'status': event.lifecycle_status,
+            'category': event.category,
+            'department': event.conducting_department,
+            'campus': event.campus.name if role in ('director', 'admin') and event.campus else None,
+            'detail_url': url_for('workspace.activity', event_id=event.id),
+            'summary': dict(registered=registered, present=present, uploaded=uploaded,
+                            gaps=len(evidence_gaps) + attendance_gaps, stage=stage,
+                            next_action=next_action),
+        })
+    compose_id = request.args.get('compose', type=int)
+    start = None
+    if role == 'coordinator':
+        from app.routes.workspace import draft_for
+        draft = draft_for('activity:new')
+        payload = (draft.payload or {}) if draft else {}
+        saved_id = payload.get('_hub_proposal_id')
+        proposals = DepartmentProposal.query.filter_by(campus_id=campus_id, status='confirmed').order_by(
+            DepartmentProposal.id.desc()).all()
+        start = dict(
+            proposals=[dict(id=row.id, label=f'{row.reference} · {row.title or row.department_name}')
+                       for row in proposals],
+            saved_id=saved_id, has_other_draft=bool(payload and not saved_id),
+            saved_drafts_url=url_for('workspace.draft_list'), form=None)
+        if request.args.get('compose'):
+            proposal = next((item for item in proposals if item.id == compose_id), None)
+            if not proposal:
+                abort(404)
+            if payload and saved_id != compose_id:
+                abort(409, description='Resume or discard your existing activity draft first.')
+            from pathlib import Path
+            from app.models.event import SdgGoal
+            from app.models.user import Skill
+            from app.models.workspace import PartnerAgency
+            from app.routes.coordinator import _activity_categories, _max_event_slots
+            from app.routes.proposal import stored_record
+            from app.routes.workspace import ACTIVITY_FIELDS, audience_departments
+            from app.services.aop_goals import choices
+            from app.services.proposal_record import POSTING_CAPTURE_KEYS, POSTING_RECORD_KEYS
+
+            agencies = PartnerAgency.query.filter_by(campus_id=campus_id).order_by(PartnerAgency.name).all()
+            goals = choices(campus_id)
+            record = stored_record(payload)
+            start['form'] = dict(
+                proposal_id=proposal.id, proposal_reference=proposal.reference,
+                proposal_version=proposal.version, proposal_title=proposal.title or
+                    Path(proposal.document['name']).stem,
+                unit=proposal.department_name, action=url_for('hub.activity_start'),
+                values={key: payload[key] for key in ACTIVITY_FIELDS - {'proposal_record'} if key in payload},
+                partnership={key: record[key] for key in POSTING_RECORD_KEYS if key in record},
+                capture_checks=[key for key, value in payload.get('_capture', {}).items()
+                                if key in POSTING_CAPTURE_KEYS and value.get('state') == 'Needs Review'],
+                cover=(payload.get('_files', {}).get('cover_image') or {}).get('name'),
+                categories=_activity_categories(), max_slots=_max_event_slots(),
+                departments=audience_departments(),
+                sdgs=[dict(id=row.id, label=f'SDG {row.number} · {row.name}')
+                      for row in SdgGoal.query.order_by(SdgGoal.number)],
+                skills=[dict(id=row.id, label=row.name) for row in Skill.query.filter_by(
+                    is_active=True).order_by(Skill.name)],
+                goals=[dict(id=row.id, label=row.name) for row in goals],
+                agencies=[dict(id=row.id, label=row.name) for row in agencies],
+                agreements=[dict(id=agreement.id, agency_id=row.id,
+                    label=f'{row.name} · {agreement.reference} ({agreement.valid_from} to {agreement.valid_until})')
+                    for row in agencies for agreement in row.agreements])
+    elif request.args.get('compose'):
+        abort(403)
+
+    result = {
+        'year': year, 'tab': tab, 'campus_id': campus_id,
+        'campuses': ([{'id': campus.id, 'name': campus.name}
+                      for campus in Campus.query.order_by(Campus.name).all()]
+                     if role in ('director', 'admin') else []),
+        'items': rows, 'total': total, 'truncated': total > len(rows),
+        'selected': ({'id': selected.id, 'title': selected.title,
+                      'date': selected.date.isoformat() if selected.date else None,
+                      'end_date': selected.end_date.isoformat() if selected.end_date else None,
+                      'status': selected.lifecycle_status, 'category': selected.category,
+                      'department': selected.conducting_department,
+                      'description': selected.description,
+                      'location': selected.location,
+                      'slots': selected.slots,
+                      'workflow': workflow,
+                      'detail': detail,
+                      'detail_data': detail_data,
+                      'campus': selected.campus.name if role in ('director', 'admin') and selected.campus else None,
+                      'detail_url': url_for('workspace.activity', event_id=selected.id)}
+                     if selected else None),
+        'session_activity_url': url_for('auth.session_activity'),
+        'calendar_url': url_for('calendar_workspace.calendar'),
+        'start': start,
+    }
+    response = jsonify(result)
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Vary'] = 'Cookie'
+    return response
+
+
+def db_campus_exists(campus_id):
+    return Campus.query.filter_by(id=campus_id).first() is not None

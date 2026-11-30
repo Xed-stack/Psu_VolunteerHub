@@ -10,10 +10,11 @@
     <main id="main-content" tabindex="-1">
   {% endif %}
   <div class="opportunities-page">
+  <p class="vb-eyebrow"><span>{{ current_user.campus.name if current_user.is_authenticated and current_user.campus else 'University-Wide' }} · {{ 'Volunteer' if current_user.is_authenticated and current_user.role == 'volunteer' else current_user.role|capitalize if current_user.is_authenticated else 'Public portal' }}</span></p>
   <header class="page-heading">
     <div>
       <h1>Volunteer Activities</h1>
-      <p>Choose an activity, review its requirements, and join when the schedule works for you.</p>
+      <p>Browse upcoming activities by campus or category.</p>
     </div>
   </header>
   <form class="panel filter-form mb-6" method="get">{{ context_fields(['search','category','campus','campus_mode']) }}<div class="filter-grid">{{ search_input('search','Search Activities','Activity title or description') }}</div>{% call more(['category','campus'],invalid=filter_error) %}<label class="field">Category<select class="select" name="category"><option value="">All Categories</option>{% for category in categories %}<option
@@ -48,11 +49,11 @@
     {% for event in events %}
       {% set state = opportunity_states[event.id] %}
       <article class="journey-activity-row">
-        <span class="schedule-date"><strong>{{ event.date.strftime('%d') }}</strong>{{ event.date.strftime('%b') }}</span>
+        <span class="schedule-date" aria-hidden="true"><strong>{{ event.date.strftime('%d') }}</strong>{{ event.date.strftime('%b') }}</span>
         {% if event.cover_image_path %}<div class="journey-activity-row__cover">
           <img
   src="{{ url_for('static', filename=event.cover_image_path) }}"
-  alt="Cover for {{ event.title }}"
+  alt=""
   loading="lazy"
   width="640"
   height="360"
@@ -67,7 +68,7 @@
             <li><strong>Location</strong> {{ event.location or 'Location not provided' }}</li>
           </ul>
         </div>
-        <div class="journey-activity-row__action"><p class="opportunity-status opportunity-status--{{ state.code }}">{{ {'available':'Open for Joining','registered':'Registered','full':'Full','closed':'Registration Closed'}.get(state.code,state.label) }}</p><p>{% if event.slots > 0 %}{{ state.remaining }} slots remaining{% else %}No capacity limit{% endif %}</p><a class="btn btn--outline" href="{{ url_for('events.opportunity_detail', event_id=event.id, **dict(listing_query,return_to=request.full_path.rstrip('?'))) }}" aria-label="View Details for {{ event.title }}">View Details</a></div>
+        <div class="journey-activity-row__action"><p class="opportunity-status opportunity-status--{{ state.code }}">{{ {'available':'Open for Joining','registered':'Registered','full':'Full','closed':'Registration Closed'}.get(state.code,state.label) }}</p><p>{% if event.slots > 0 %}{{ state.remaining }} slots remaining{% else %}No capacity limit{% endif %}</p></div>
       </article>
     {% else %}
       <div class="empty-state">

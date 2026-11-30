@@ -205,6 +205,9 @@ def _director_calendar(year, month, campus_id=None, category='', dashboard=False
 @login_required
 @roles_required('director', 'admin')
 def director_dash():
+    from app.ui import vite_entry
+    if not request.args and vite_entry('ui/overview/main.tsx'):
+        return redirect(url_for('workspaces.home'))
     from app.services.workspace_reports import legacy_report_url
     return redirect(legacy_report_url(dashboard=True))
 

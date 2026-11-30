@@ -18,6 +18,8 @@
     >
     {% block styles %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='styles/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-public.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-volunteer.css') }}">
   </head>
   <body class="public-page">
     {% include 'partials/report_demo_notice.html' %}
