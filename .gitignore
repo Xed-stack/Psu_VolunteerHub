@@ -41,3 +41,14 @@ node_modules/
 .uv-cache/
 
 /pytest-cache-files-*/
+
+# ignore local QA scratch workspaces and review artifacts
+.qa-*/
+/.codex/
+/anti-slop/
+/output/
+/tmp/
+/review-*.jpg
+
+# the restored design prototype is kept outside the delivery repo
+/static/prototype/
