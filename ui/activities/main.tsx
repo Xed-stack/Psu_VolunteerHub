@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { ActionForm } from '../shared/ActionForm';
 import './activities.css';
 
+const LIST_PAGE_SIZE = 5;
+
 type Item = { id: number; title: string; date: string | null; end_date: string | null;
   status: string; category: string | null; department: string | null; campus: string | null;
   detail_url: string;
@@ -72,15 +74,19 @@ type Payload = { year: number; tab: string; campus_id: number | null;
 type Failure = { message: string; signIn?: string };
 const root = document.getElementById('activities-root');
 
-function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, recordUrl, detailUrl }: {
+function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, recordUrl, detailUrl, listUrl }: {
   payload: Payload; filters: ReturnType<typeof stateFromUrl>;
   apply: (event: React.FormEvent<HTMLFormElement>) => void;
   tabUrl: (tab: string) => string;
   openRecord: (id: number) => void;
   recordUrl: (id: number, detail?: string) => string;
   detailUrl: (detail: string, page?: number) => string;
+  listUrl: (page: number) => string;
 }) {
   const items = payload.items || [];
+  const pages = Math.max(1, Math.ceil(items.length / LIST_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(filters.page) || 1), pages);
+  const visible = items.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
   const states = [['all', 'All schedule states'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'],
     ['past', 'Ended'], ['cancelled', 'Cancelled']];
@@ -112,7 +118,7 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
     <div className="ac-table-wrap" tabIndex={0} role="region" aria-label="Activity records">
       <table><thead><tr><th scope="col">Activity title</th><th scope="col">Unit</th><th scope="col">Schedule range</th>
         <th scope="col">Workflow state</th><th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
-        <tbody>{items.length ? items.map(item => <tr key={item.id} onClick={() => openRecord(item.id)}>
+        <tbody>{visible.length ? visible.map(item => <tr key={item.id} onClick={() => openRecord(item.id)}>
           <th scope="row"><span className="ac-row-title">{item.title}</span>
             <span className="ac-row-meta">{item.campus || 'Campus not recorded'} · {item.department || item.category || 'Unit not recorded'}</span></th>
           <td>{item.department || item.category || 'Not recorded'}</td>
@@ -123,6 +129,7 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
         </tr>) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
     </div>
+    <ActivityListPager page={page} pages={pages} total={items.length} url={listUrl} />
     {payload.selected ? <div className="ac-inline-detail">
       <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'director'}
@@ -143,11 +150,11 @@ function stateFromUrl(href: string = location.href) {
     tab: detailTab ? 'all' : requestedTab, campus: params.get('campus') || '', category: params.get('category') || '',
     record: params.get('record') || '',
     detail: params.get('detail') || (requestedTab === 'details' ? 'summary' : detailTab ? requestedTab : 'summary'),
-    detailPage: params.get('detail_page') || '1', compose: params.get('compose') || '',
+    detailPage: params.get('detail_page') || '1', page: params.get('page') || '1', compose: params.get('compose') || '',
     preview: params.get('preview') === '1', roster: params.get('roster') || 'psu' };
 }
 
-function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl, openRecord, detailUrl, onPrepare }: {
+function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl, openRecord, detailUrl, onPrepare, listUrl }: {
   payload: Payload; filters: ReturnType<typeof stateFromUrl>;
   apply: (event: React.FormEvent<HTMLFormElement>) => void;
   tabUrl: (tab: string) => string;
@@ -155,8 +162,12 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   openRecord: (id: number) => void;
   detailUrl: (detail: string, page?: number) => string;
   onPrepare: (id: number) => void;
+  listUrl: (page: number) => string;
 }) {
   const items = payload.items || [];
+  const pages = Math.max(1, Math.ceil(items.length / LIST_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(filters.page) || 1), pages);
+  const visible = items.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
   const quarter = Math.ceil((new Date().getMonth() + 1) / 3);
   const schedule = [['all', 'All schedule states'], ['upcoming', 'Upcoming'],
@@ -203,7 +214,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
       <table><thead><tr><th scope="col">Activity title</th><th scope="col">Unit</th>
         <th scope="col">Schedule range</th><th scope="col">Workflow state</th>
         <th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
-        <tbody>{items.length ? items.map(item => {
+        <tbody>{visible.length ? visible.map(item => {
           const summary = item.summary || { registered: 0, present: 0, uploaded: 0, gaps: 0, stage: item.status, next_action: 'Edit details' };
           return <tr key={item.id} className="ac-selectable-row" onClick={() => openRecord(item.id)}
             onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openRecord(item.id); } }}
@@ -223,6 +234,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
     </div>
     <div className="ac-table-foot"><span>{items.length} records · campus scope</span>
       <span>Attendance is presence only; impact is not inferred.</span></div>
+    <ActivityListPager page={page} pages={pages} total={items.length} url={listUrl} />
     {start?.form ? <div className="ac-inline-detail">
       <ActivityComposer data={start.form} csrf={root?.dataset.csrfToken || ''} />
     </div> : payload.selected ? <div className="ac-inline-detail">
@@ -261,6 +273,7 @@ function ActivitiesApp() {
     const category = values.get('category');
     if (category !== null) category ? next.searchParams.set('category', String(category)) : next.searchParams.delete('category');
     next.searchParams.delete('record'); next.searchParams.delete('detail'); next.searchParams.delete('detail_page');
+    next.searchParams.delete('page');
     next.searchParams.set('view', 'react');
     go(next.toString());
   };
@@ -301,6 +314,14 @@ function ActivitiesApp() {
     next.searchParams.delete('record');
     next.searchParams.delete('detail');
     next.searchParams.delete('detail_page');
+    next.searchParams.delete('page');
+    return next.toString();
+  }
+
+  function listUrl(page: number) {
+    const next = new URL(location.href);
+    if (page > 1) next.searchParams.set('page', String(page)); else next.searchParams.delete('page');
+    next.searchParams.set('view', 'react');
     return next.toString();
   }
 
@@ -380,17 +401,21 @@ function ActivitiesApp() {
     if (role === 'director' || role === 'admin') {
       return <div className="activities-page" aria-busy={busy}>
         <DirectorActivitiesBoard payload={payload} filters={filters} apply={apply} tabUrl={tabUrl}
-          openRecord={openRecord} recordUrl={recordUrl} detailUrl={detailUrl} />
+          openRecord={openRecord} recordUrl={recordUrl} detailUrl={detailUrl} listUrl={listUrl} />
       </div>;
     }
     if (role === 'coordinator') {
       return <div className="activities-page" aria-busy={busy}>
       <CoordinatorActivitiesBoard payload={payload} filters={filters} apply={apply} tabUrl={tabUrl}
-        recordUrl={recordUrl} openRecord={openRecord} detailUrl={detailUrl}
+        recordUrl={recordUrl} openRecord={openRecord} detailUrl={detailUrl} listUrl={listUrl}
         onPrepare={id => go(composeUrl(id))} />
       </div>;
     }
   }
+  const listItems = payload?.items || [];
+  const listPages = Math.max(1, Math.ceil(listItems.length / LIST_PAGE_SIZE));
+  const listPage = Math.min(Math.max(1, Number(filters.page) || 1), listPages);
+  const visibleItems = listItems.slice((listPage - 1) * LIST_PAGE_SIZE, listPage * LIST_PAGE_SIZE);
   return <div className="activities-page" aria-busy={busy}>
     <p className="activities-live" role="status" aria-live="polite">{busy ? 'Loading activities…' : `${payload?.items.length || 0} of ${payload?.total || 0} activities for ${filters.year}.`}</p>
     <header className="activities-header"><div><p className="activities-kicker">{role === 'coordinator' ? 'Campus workspace' : 'University workspace'} · {filters.year}</p>
@@ -425,9 +450,10 @@ function ActivitiesApp() {
       <section className="activities-list" aria-label="Activity records"><h2>Activity records</h2>
         {!busy && payload?.items.length === 0 && <p className="activities-empty">No activity records match this year and status.</p>}
         {payload?.truncated && <p className="activities-empty">Showing newest 250 records. Narrow year, status, or campus to find another activity.</p>}
-        <ul>{payload?.items.map(item => <li key={item.id}><a href={`${location.pathname}?${new URLSearchParams({ year: filters.year, tab: filters.tab, view: 'react', ...(filters.campus ? { campus: filters.campus } : {}), record: String(item.id) })}`} aria-current={filters.record === String(item.id) ? 'true' : undefined}>
+        <ul>{visibleItems.map(item => <li key={item.id}><a href={`${location.pathname}?${new URLSearchParams({ year: filters.year, tab: filters.tab, view: 'react', ...(filters.campus ? { campus: filters.campus } : {}), record: String(item.id) })}`} aria-current={filters.record === String(item.id) ? 'true' : undefined}>
           <span className="activities-row-title">{item.title}</span><span>{item.date ? formatDate(item.date) : 'Date not recorded'} · {item.status}</span>
           {item.campus && <span>{item.campus}</span>}</a></li>)}</ul>
+        <ActivityListPager page={listPage} pages={listPages} total={listItems.length} url={listUrl} />
       </section>
       <section className="activities-detail" aria-label="Selected activity">
         {selected ? <>{root?.dataset.calendarReturn && <a href={root.dataset.calendarReturn}>Back to selected calendar day</a>}
@@ -1219,6 +1245,15 @@ function ExternalRegistration({ data, csrf }: {
       {data.mark_present && <label><input type="checkbox" name="mark_present" value="yes" /> Mark these participants present</label>}
     </ActionForm>
   </details>;
+}
+
+function ActivityListPager({ page, pages, total, url }: { page: number; pages: number; total: number; url: (page: number) => string }) {
+  if (pages <= 1) return null;
+  return <nav className="activities-detail-pager ac-list-pager" aria-label={`Activity list pages, ${LIST_PAGE_SIZE} per page`}>
+    {page > 1 ? <a href={url(page - 1)}>Previous</a> : <span aria-disabled="true">Previous</span>}
+    <span>Page {page} of {pages} · {total} activities</span>
+    {page < pages ? <a href={url(page + 1)}>Next</a> : <span aria-disabled="true">Next</span>}
+  </nav>;
 }
 
 function DetailPager({ detail, page, pages }: { detail: string; page: number; pages: number }) {
