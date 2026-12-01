@@ -88,12 +88,30 @@ The formulas and counting rules are documented in
 ## Requirements
 
 - Python 3.10+
+- Node.js 20.19+ (or 22.12+) to build the React workspaces
 - MySQL 8.x or MariaDB 10.4+ for the shared database
 - XAMPP MySQL is supported for local Windows development
 
 SQLite can be used only for a self-contained local development database.
 
 ## Run locally
+
+### One-command Windows setup (SQLite)
+
+On a new Windows machine, from the project root:
+
+```powershell
+.\setup-windows.cmd
+```
+
+This creates `.venv`, installs `requirements.txt`, builds the React assets when
+Node.js is available, seeds `instance\seed-2026.db`, and starts the server at
+`http://127.0.0.1:5000`. Sign in with `director@psu.edu` / `password`.
+
+Options: `-Port 5001`, `-Database path\to\file.db`, `-Reset` (move an existing
+database aside before seeding), `-SkipFrontend`, `-SkipServer`. Without Node.js
+the server still starts, but staff React pages return 503 until the Vite build
+is run.
 
 ### PowerShell with MySQL
 
