@@ -157,6 +157,7 @@ def live_metrics(filters, campus_id=None, *, include_views=True, include_drafts=
     campus_groups = {}
     category_groups = {}
     sdg_groups = {}
+    sex_groups = {}
     unit_groups = {}
     event_ids = [row['event_id'] for row in rows]
     for row in rows:
@@ -169,6 +170,33 @@ def live_metrics(filters, campus_id=None, *, include_views=True, include_drafts=
                 sdg_groups[goal] = sdg_groups.get(goal, 0) + 1
     links = (HubActivityLink.query.filter(HubActivityLink.event_id.in_(event_ids)).all()
              if event_ids else [])
+    # Sex-disaggregated verified presence across the in-scope activities.
+    if event_ids:
+        from app.models import db
+        from sqlalchemy import case, cast, String, func
+        from app.services.workspace_reports import SEX_LABELS
+        from app.models.user import User
+        from app.models.event import ExternalParticipant, Attendance, Registration
+        recorded_sex = case((Registration.user_id.isnot(None), cast(User.sex, String)),
+                            else_=cast(ExternalParticipant.sex, String))
+        sex_bucket = case((recorded_sex.in_(tuple(SEX_LABELS)), recorded_sex),
+                          else_='unrecorded')
+        sex_rows = (db.session.query(sex_bucket, func.count(Attendance.id))
+                    .select_from(Attendance)
+                    .join(Registration, Attendance.registration_id == Registration.id)
+                    .outerjoin(User, User.id == Registration.user_id)
+                    .outerjoin(ExternalParticipant,
+                               ExternalParticipant.id == Registration.external_participant_id)
+                    .filter(Attendance.status == 'present',
+                            Registration.status.in_(('confirmed', 'completed')),
+                            Attendance.event_id.in_(event_ids))
+                    .group_by(sex_bucket).all())
+        for key, label in SEX_LABELS.items():
+            sex_groups[label] = 0
+        for bucket, count in sex_rows:
+            label = SEX_LABELS.get(bucket)
+            if label is not None:
+                sex_groups[label] = sex_groups.get(label, 0) + (count or 0)
     for link in links:
         unit = link.unit or (link.proposal.department_name if link.proposal else None) or 'Unassigned'
         unit_groups[unit] = unit_groups.get(unit, 0) + 1
@@ -229,6 +257,7 @@ def live_metrics(filters, campus_id=None, *, include_views=True, include_drafts=
             ('Campus', campus_groups, activity_url),
             ('Category', category_groups, activity_url),
             ('Sustainable Development Goal', sdg_groups, activity_url),
+            ('Sex', sex_groups, activity_url),
         ],
         gaps=[
             _source('Required forms without a document', missing_forms,

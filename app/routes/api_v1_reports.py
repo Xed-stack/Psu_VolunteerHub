@@ -349,6 +349,7 @@ def workspace_analytics():
     if coordinator and current_user.campus:
         campus_ids[current_user.campus.name] = campus
     goal_ids = {f'SDG {row.number}': row.id for row in SdgGoal.query.all()}
+    from app.services.workspace_reports import SEX_LABELS
     live_args = dict(year=year, campus_id=campus, category=category or None,
                      view='activities', period='quarterly' if quarter else 'annual', segment=quarter or 1)
     dimensions = []
@@ -361,6 +362,13 @@ def workspace_analytics():
                 selected_filters = dict(live_args, category=name)
             elif label == 'Sustainable Development Goal' and name in goal_ids:
                 selected_filters = dict(live_args, sdg_id=goal_ids[name])
+            elif label == 'Sex':
+                sex_key = next((key for key, value in SEX_LABELS.items()
+                                if value == name), None)
+                if sex_key:
+                    selected_filters = dict(live_args, sex=sex_key)
+                else:
+                    selected_filters = None
             else:
                 selected_filters = None
             rows.append(dict(name=name, count=count, url=(
