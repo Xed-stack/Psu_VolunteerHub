@@ -84,9 +84,25 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
   listUrl: (page: number) => string;
 }) {
   const items = payload.items || [];
-  const pages = Math.max(1, Math.ceil(items.length / LIST_PAGE_SIZE));
-  const page = Math.min(Math.max(1, Number(filters.page) || 1), pages);
-  const visible = items.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+  const query = debouncedSearch.trim().toLowerCase();
+  const filteredItems = query ? items.filter(item =>
+    item.title.toLowerCase().includes(query) ||
+    (item.campus || '').toLowerCase().includes(query) ||
+    (item.category || '').toLowerCase().includes(query) ||
+    (item.department || '').toLowerCase().includes(query) ||
+    (item.status || '').toLowerCase().includes(query)) : items;
+  const [searchPage, setSearchPage] = useState(1);
+  useEffect(() => { setSearchPage(1); }, [query]);
+  const pages = Math.max(1, Math.ceil(filteredItems.length / LIST_PAGE_SIZE));
+  const page = query ? Math.min(Math.max(1, searchPage), pages)
+    : Math.min(Math.max(1, Number(filters.page) || 1), pages);
+  const visible = filteredItems.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
   const states = [['all', 'All schedule states'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'],
     ['past', 'Ended'], ['cancelled', 'Cancelled']];
@@ -115,6 +131,12 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
       <button className="ac-button" type="submit">Apply filters</button>
       <span className="ac-hint">{role === 'director' || role === 'admin' ? 'Director view excludes unpublished drafts.' : 'Campus view shows authorized records only.'}</span>
     </form>
+    <div className="ac-live-search">
+      <input type="search" aria-label="Search activities" placeholder="Search activities (live)…"
+        value={searchInput} onChange={event => setSearchInput(event.target.value)} />
+      {searchInput && <button type="button" className="ac-button ac-button--quiet" onClick={() => setSearchInput('')}>Clear</button>}
+      {query && <span className="ac-hint">{filteredItems.length} match{filteredItems.length === 1 ? '' : 'es'}</span>}
+    </div>
     <div className="ac-table-wrap" tabIndex={0} role="region" aria-label="Activity records">
       <table><thead><tr><th scope="col">Activity title</th><th scope="col">Unit</th><th scope="col">Schedule range</th>
         <th scope="col">Workflow state</th><th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
@@ -129,7 +151,8 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
         </tr>) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
     </div>
-    <ActivityListPager page={page} pages={pages} total={items.length} url={listUrl} />
+    <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl}
+      onPage={query ? setSearchPage : undefined} />
     {payload.selected ? <div className="ac-inline-detail">
       <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'director'}
@@ -165,9 +188,25 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   listUrl: (page: number) => string;
 }) {
   const items = payload.items || [];
-  const pages = Math.max(1, Math.ceil(items.length / LIST_PAGE_SIZE));
-  const page = Math.min(Math.max(1, Number(filters.page) || 1), pages);
-  const visible = items.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+  const query = debouncedSearch.trim().toLowerCase();
+  const filteredItems = query ? items.filter(item =>
+    item.title.toLowerCase().includes(query) ||
+    (item.campus || '').toLowerCase().includes(query) ||
+    (item.category || '').toLowerCase().includes(query) ||
+    (item.department || '').toLowerCase().includes(query) ||
+    (item.status || '').toLowerCase().includes(query)) : items;
+  const [searchPage, setSearchPage] = useState(1);
+  useEffect(() => { setSearchPage(1); }, [query]);
+  const pages = Math.max(1, Math.ceil(filteredItems.length / LIST_PAGE_SIZE));
+  const page = query ? Math.min(Math.max(1, searchPage), pages)
+    : Math.min(Math.max(1, Number(filters.page) || 1), pages);
+  const visible = filteredItems.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
   const quarter = Math.ceil((new Date().getMonth() + 1) / 3);
   const schedule = [['all', 'All schedule states'], ['upcoming', 'Upcoming'],
@@ -210,6 +249,12 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
       <button className="ac-button" type="submit">Apply</button>
       <span className="ac-hint">Simultaneous activities across campuses are shown independently.</span>
     </form>
+    <div className="ac-live-search">
+      <input type="search" aria-label="Search activities" placeholder="Search activities (live)…"
+        value={searchInput} onChange={event => setSearchInput(event.target.value)} />
+      {searchInput && <button type="button" className="ac-button ac-button--quiet" onClick={() => setSearchInput('')}>Clear</button>}
+      {query && <span className="ac-hint">{filteredItems.length} match{filteredItems.length === 1 ? '' : 'es'}</span>}
+    </div>
     <div className="ac-table-wrap" tabIndex={0} role="region" aria-label="Activity records">
       <table><thead><tr><th scope="col">Activity title</th><th scope="col">Unit</th>
         <th scope="col">Schedule range</th><th scope="col">Workflow state</th>
@@ -232,9 +277,10 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
         }) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
     </div>
-    <div className="ac-table-foot"><span>{items.length} records · campus scope</span>
+    <div className="ac-table-foot"><span>{filteredItems.length} records · campus scope</span>
       <span>Attendance is presence only; impact is not inferred.</span></div>
-    <ActivityListPager page={page} pages={pages} total={items.length} url={listUrl} />
+    <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl}
+      onPage={query ? setSearchPage : undefined} />
     {start?.form ? <div className="ac-inline-detail">
       <ActivityComposer data={start.form} csrf={root?.dataset.csrfToken || ''} />
     </div> : payload.selected ? <div className="ac-inline-detail">
@@ -251,6 +297,14 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
 
 function ActivitiesApp() {
   const [filters, setFilters] = useState<ReturnType<typeof stateFromUrl>>(stateFromUrl);
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+  const [searchPage, setSearchPage] = useState(1);
+  useEffect(() => { setSearchPage(1); }, [debouncedSearch]);
   const [payload, setPayload] = useState<Payload | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(true);
@@ -413,9 +467,17 @@ function ActivitiesApp() {
     }
   }
   const listItems = payload?.items || [];
-  const listPages = Math.max(1, Math.ceil(listItems.length / LIST_PAGE_SIZE));
-  const listPage = Math.min(Math.max(1, Number(filters.page) || 1), listPages);
-  const visibleItems = listItems.slice((listPage - 1) * LIST_PAGE_SIZE, listPage * LIST_PAGE_SIZE);
+  const searchQuery = debouncedSearch.trim().toLowerCase();
+  const filteredListItems = searchQuery ? listItems.filter(item =>
+    item.title.toLowerCase().includes(searchQuery) ||
+    (item.campus || '').toLowerCase().includes(searchQuery) ||
+    (item.category || '').toLowerCase().includes(searchQuery) ||
+    (item.department || '').toLowerCase().includes(searchQuery) ||
+    (item.status || '').toLowerCase().includes(searchQuery)) : listItems;
+  const listPages = Math.max(1, Math.ceil(filteredListItems.length / LIST_PAGE_SIZE));
+  const listPage = searchQuery ? Math.min(Math.max(1, searchPage), listPages)
+    : Math.min(Math.max(1, Number(filters.page) || 1), listPages);
+  const visibleItems = filteredListItems.slice((listPage - 1) * LIST_PAGE_SIZE, listPage * LIST_PAGE_SIZE);
   return <div className="activities-page" aria-busy={busy}>
     <p className="activities-live" role="status" aria-live="polite">{busy ? 'Loading activities…' : `${payload?.items.length || 0} of ${payload?.total || 0} activities for ${filters.year}.`}</p>
     <header className="activities-header"><div><p className="activities-kicker">{role === 'coordinator' ? 'Campus workspace' : 'University workspace'} · {filters.year}</p>
@@ -448,12 +510,19 @@ function ActivitiesApp() {
     </section>}
     <div className="activities-grid">
       <section className="activities-list" aria-label="Activity records"><h2>Activity records</h2>
-        {!busy && payload?.items.length === 0 && <p className="activities-empty">No activity records match this year and status.</p>}
+        <div className="ac-live-search">
+          <input type="search" aria-label="Search activities" placeholder="Search activities (live)…"
+            value={searchInput} onChange={event => setSearchInput(event.target.value)} />
+          {searchInput && <button type="button" className="activities-button activities-button--quiet" onClick={() => setSearchInput('')}>Clear</button>}
+          {searchQuery && <span className="activities-empty">{filteredListItems.length} match{filteredListItems.length === 1 ? '' : 'es'}</span>}
+        </div>
+        {!busy && filteredListItems.length === 0 && <p className="activities-empty">No activity records match this search.</p>}
         {payload?.truncated && <p className="activities-empty">Showing newest 250 records. Narrow year, status, or campus to find another activity.</p>}
         <ul>{visibleItems.map(item => <li key={item.id}><a href={`${location.pathname}?${new URLSearchParams({ year: filters.year, tab: filters.tab, view: 'react', ...(filters.campus ? { campus: filters.campus } : {}), record: String(item.id) })}`} aria-current={filters.record === String(item.id) ? 'true' : undefined}>
           <span className="activities-row-title">{item.title}</span><span>{item.date ? formatDate(item.date) : 'Date not recorded'} · {item.status}</span>
           {item.campus && <span>{item.campus}</span>}</a></li>)}</ul>
-        <ActivityListPager page={listPage} pages={listPages} total={listItems.length} url={listUrl} />
+        <ActivityListPager page={listPage} pages={listPages} total={filteredListItems.length} url={listUrl}
+          onPage={searchQuery ? setSearchPage : undefined} />
       </section>
       <section className="activities-detail" aria-label="Selected activity">
         {selected ? <>{root?.dataset.calendarReturn && <a href={root.dataset.calendarReturn}>Back to selected calendar day</a>}
@@ -1247,12 +1316,20 @@ function ExternalRegistration({ data, csrf }: {
   </details>;
 }
 
-function ActivityListPager({ page, pages, total, url }: { page: number; pages: number; total: number; url: (page: number) => string }) {
+function ActivityListPager({ page, pages, total, url, onPage }: {
+  page: number; pages: number; total: number; url: (page: number) => string;
+  onPage?: (page: number) => void }) {
   if (pages <= 1) return null;
+  const previous = onPage
+    ? <button type="button" onClick={() => onPage(page - 1)}>Previous</button>
+    : <a href={url(page - 1)}>Previous</a>;
+  const next = onPage
+    ? <button type="button" onClick={() => onPage(page + 1)}>Next</button>
+    : <a href={url(page + 1)}>Next</a>;
   return <nav className="activities-detail-pager ac-list-pager" aria-label={`Activity list pages, ${LIST_PAGE_SIZE} per page`}>
-    {page > 1 ? <a href={url(page - 1)}>Previous</a> : <span aria-disabled="true">Previous</span>}
+    {page > 1 ? previous : <span aria-disabled="true">Previous</span>}
     <span>Page {page} of {pages} · {total} activities</span>
-    {page < pages ? <a href={url(page + 1)}>Next</a> : <span aria-disabled="true">Next</span>}
+    {page < pages ? next : <span aria-disabled="true">Next</span>}
   </nav>;
 }
 
