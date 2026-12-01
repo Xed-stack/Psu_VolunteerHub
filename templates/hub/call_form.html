@@ -1,24 +1,21 @@
 {% extends 'layouts/role_base.html' %}
 {% from 'workspace/document_components.html' import errors as form_errors with context %}
-{% block title %}Upload Call Memorandum · PSU Volunteer Hub{% endblock %}
+{% block title %}Annual Call · PSU Volunteer Hub{% endblock %}
 {% block content %}<div class="proposal-page">
   <a class="activity-back" href="{{ url_for('hub.calls') }}">Back to Proposal Calls</a>
-  <header class="page-heading"><div><h1>{{ 'Edit Annual Call' if memo else 'Upload Call Memorandum' }}</h1><p>Use the approved institutional memorandum. Release it when the selected campuses are ready.</p></div></header>
+  <header class="page-heading"><div><h1>{{ 'Edit Annual Call' if memo else 'Create Annual Call' }}</h1><p>Saving publishes the call and notifies coordinators at all campuses.</p></div></header>
   {{ form_errors(errors) }}
   <form method="post" enctype="multipart/form-data" class="panel hub-form">
     {% include 'partials/csrf_field.html' %}
     <label class="field"><span>Call title</span><input name="title" value="{{ values.get('title',[''])[0] }}" required maxlength="200"></label>
     <label class="field"><span>Annual cycle year</span><input type="number" name="year" min="2000" max="2100" autocomplete="off" value="{{ values.get('year',[''])[0] }}" required></label>
-    <fieldset><legend>Campuses</legend>{% for campus in campuses %}<label class="hub-check"><input type="checkbox" name="campuses" value="{{ campus.id }}" {{ 'checked' if campus.id|string in values.get('campuses',[]) }}> {{ campus.name }}</label>{% endfor %}</fieldset>
-    <label class="field"><span>Memorandum file (PDF or DOCX, 10 MB maximum)</span><input type="file" name="document" accept=".pdf,.docx" {{ '' if memo else 'required' }}></label>
     <fieldset><legend>Planning reference</legend>
       <label class="field"><span>Reference title</span><input name="planning_reference_title" value="{{ values.get('planning_reference_title',['Extension Agenda'])[0] }}" maxlength="200"></label>
       <label class="field"><span>Reference document (PDF or DOCX, optional)</span><input type="file" name="planning_reference_document" accept=".pdf,.docx"></label>
       <label class="field"><span>Reference identifier</span><input name="planning_reference_id" autocomplete="off" value="{{ values.get('planning_reference_id',[''])[0] }}" maxlength="120"></label>
       <p role="status">The planning reference stays unverified until both its document and identifier are supplied. No identifier is invented here.</p>
     </fieldset>
-    <label class="field"><span>Priority summary</span><textarea name="priority_summary" rows="3" maxlength="2000">{{ values.get('priority_summary',[''])[0] }}</textarea></label>
-    <label class="field"><span>University activity target</span><input type="number" name="university_target" min="1" autocomplete="off" value="{{ values.get('university_target',[''])[0] }}"></label>
-    <button class="btn btn--primary" type="submit">{{ 'Save Annual Call Changes' if memo else 'Save Memorandum' }}</button>
+    <label class="field"><span>University activity target</span><input type="number" name="university_target" min="1" autocomplete="off" value="{{ values.get('university_target',[''])[0] }}" required></label>
+    <button class="btn btn--primary" type="submit">{{ 'Save Annual Call Changes' if memo and memo.status != 'draft' else 'Save & Publish Annual Call' }}</button>
   </form>
 </div>{% endblock %}

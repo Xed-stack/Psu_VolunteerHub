@@ -21,6 +21,9 @@ type ProposalRow = {
   item_count?: number;
   url: string;
   workspace_url?: string;
+  next_action?: string;
+  include?: string | null;
+  call_actions?: Partial<Record<'initialize', string>>;
 };
 
 type ProposalAction = { action: string; actor_label: string; created_at: string | null;
@@ -39,9 +42,9 @@ type ProposalWorkspace = {
     campus?: string; department?: string; college?: string; status?: string; status_label?: string;
     submitted_at?: string; return_deadline?: string | null; requires_new_pdf?: boolean;
     unit_verified?: boolean; url: string;
-    target_campuses?: string[]; priority_summary?: string | null;
+    target_campuses?: string[];
     target_campus_ids?: number[]; received_memorandum?: boolean;
-    call_actions?: Partial<Record<'edit' | 'release' | 'open' | 'commitment' | 'close' | 'public' | 'submissions', string>>;
+    call_actions?: Partial<Record<'edit' | 'open' | 'commitment' | 'close' | 'public' | 'submissions' | 'initialize', string>>;
     planning_reference_title?: string | null; planning_reference_identifier?: string | null;
     university_target?: number | null; planning_verified?: boolean; released_at?: string | null;
     periods?: Array<{ campus: string; is_open: boolean; opens_at: string | null;
@@ -55,6 +58,7 @@ type ProposalWorkspace = {
     shared_documents?: Array<{ id: number; reference: string }>;
     masterlist_actions?: Record<string, string | null>;
     review?: ReviewActions; findings?: ReviewFindings | null;
+    include_action?: string | null;
     newer_revision_url?: string | null;
     decision_note?: string | null; rejection_reason?: string | null;
     document?: { view_url: string; download_url: string } | null;
@@ -120,7 +124,21 @@ function OverviewApp() {
           throw { message: body.error ?? 'Proposal workspace could not be loaded.',
             signIn: body.sign_in_url } satisfies Failure;
         }
-        setData(await response.json());
+        let workspace: ProposalWorkspace = await response.json();
+        const call = workspace.selected?.kind === 'call' ? workspace.selected : workspace.rows[0];
+        const initialize = workspace.role === 'coordinator' && workspace.tab === 'call'
+          ? call?.call_actions?.initialize : undefined;
+        if (initialize) {
+          const prepared = await fetch(initialize, { method: 'POST', credentials: 'same-origin', signal,
+            headers: { Accept: 'application/json', 'X-CSRFToken': session.csrf_token } });
+          if (!prepared.ok) throw { message: 'Could not prepare the campus submission link. Refresh to try again.' } satisfies Failure;
+          const updated = await fetch(`${root!.getAttribute('data-api-url')}?${query}`, {
+            credentials: 'same-origin', signal, redirect: 'error', headers: { Accept: 'application/json' },
+          });
+          if (!updated.ok) throw { message: 'Could not reload the campus call. Refresh to try again.' } satisfies Failure;
+          workspace = await updated.json();
+        }
+        setData(workspace);
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof DOMException && error.name === 'TimeoutError') {
@@ -217,7 +235,8 @@ function OverviewApp() {
         </div>
         </div>
         {data.actions.new_call && <details className="proposal-entry-form"><summary>Prepare annual call</summary>
-          <CallForm action={data.actions.new_call} csrf={csrf} year={data.year} campuses={data.campuses} />
+          <CallForm action={data.actions.new_call} csrf={csrf} year={data.year} campuses={data.campuses}
+            submitLabel="Save & publish annual call" />
         </details>}
         {tab === 'masterlist' && data.actions.create_masterlist && <details className="proposal-entry-form">
           <summary>Create a masterlist</summary>
@@ -315,12 +334,11 @@ function OverviewApp() {
         </div> : data.selected.kind === 'call' ? <section className="proposal-workflow" aria-label="Annual call details">
           <dl className="proposal-review-facts">
             <div><dt>Status</dt><dd>{data.selected.status_label || 'Not recorded'}</dd></div>
-            <div><dt>Target campuses</dt><dd>{data.selected.target_campuses?.join(', ') || 'None recorded'}</dd></div>
+            <div><dt>Campus coverage</dt><dd>{data.selected.target_campuses?.join(', ') || 'All campuses'}</dd></div>
             <div><dt>Planning reference</dt><dd>{data.selected.planning_reference_title || 'Not configured'}</dd></div>
             <div><dt>Reference ID</dt><dd>{data.selected.planning_reference_identifier || 'Not recorded'}</dd></div>
             <div><dt>University target</dt><dd>{data.selected.university_target ?? 'Not recorded'}</dd></div>
             <div><dt>Planning verified</dt><dd>{data.selected.planning_verified ? 'Verified' : 'Not verified'}</dd></div>
-            <div><dt>Priority summary</dt><dd>{data.selected.priority_summary || 'Not recorded'}</dd></div>
           </dl>
           <h3>Campus submission periods</h3>
           {data.selected.periods?.length ? <ul className="proposal-history">{data.selected.periods.map(period =>
@@ -336,21 +354,16 @@ function OverviewApp() {
   </div>;
 }
 
-function CallForm({ action, csrf, year, campuses, selected }: { action: string; csrf: string; year: number;
-  campuses: ProposalWorkspace['campuses']; selected?: NonNullable<ProposalWorkspace['selected']> }) {
-  return <ActionForm action={action} csrf={csrf} label="Save annual call" className="proposal-action-form">
-    <label>Call title<input name="title" required maxLength={200} defaultValue={selected?.title || ''} /></label>
+function CallForm({ action, csrf, year, campuses, selected, submitLabel }: { action: string; csrf: string; year: number;
+  campuses: ProposalWorkspace['campuses']; selected?: NonNullable<ProposalWorkspace['selected']>;
+  submitLabel?: string }) {
+  return <ActionForm action={action} csrf={csrf} label={submitLabel || 'Save & publish annual call'} className="proposal-action-form">
+    <label>Call title<input name="title" required maxLength={200} defaultValue={selected?.title || `${year} Annual Call`} /></label>
     <label>Annual cycle<input name="year" type="number" min={2000} max={2100} required defaultValue={year} /></label>
-    <fieldset><legend>Target campuses</legend>
-      {campuses.map(campus => <label className="proposal-option" key={campus.id}><input type="checkbox" name="campuses"
-        value={campus.id} defaultChecked={selected?.target_campus_ids?.includes(campus.id)} /> {campus.name}</label>)}
-    </fieldset>
-    <label>University activity target<input name="university_target" type="number" min={1} defaultValue={selected?.university_target ?? ''} /></label>
+    <label>University activity target<input name="university_target" type="number" min={1} required defaultValue={selected?.university_target ?? ''} /></label>
     <label>Planning reference title<input name="planning_reference_title" maxLength={200} defaultValue={selected?.planning_reference_title || 'Extension Agenda'} /></label>
     <label>Planning reference identifier<input name="planning_reference_id" maxLength={120} defaultValue={selected?.planning_reference_identifier || ''} /></label>
     <label>Planning reference document<input name="planning_reference_document" type="file" accept=".pdf,.docx" /></label>
-    <label>Priority summary<textarea name="priority_summary" rows={3} maxLength={2000} defaultValue={selected?.priority_summary || ''} /></label>
-    <label>Call memorandum<input name="document" type="file" accept=".pdf,.docx" required={!selected} /></label>
   </ActionForm>;
 }
 
@@ -360,10 +373,10 @@ function CallActions({ selected, csrf, year, campuses }: { selected: NonNullable
   const period = selected.periods?.[0];
   return <>
     {actions.edit && <details className="proposal-entry-form"><summary>Edit annual call</summary>
-      <CallForm action={actions.edit} csrf={csrf} year={year} campuses={campuses} selected={selected} />
+      <CallForm action={actions.edit} csrf={csrf} year={year} campuses={campuses} selected={selected}
+        submitLabel={selected.status_label?.toLowerCase() === 'draft'
+          ? 'Save & publish annual call' : 'Save annual call changes'} />
     </details>}
-    {actions.release && <ActionForm action={actions.release} csrf={csrf} label="Release memorandum"
-      confirm="Release this memorandum to its target campuses?" className="proposal-action-form">{null}</ActionForm>}
     {actions.open && <details className="proposal-entry-form"><summary>{period?.is_open ? 'Change submission dates' : 'Open campus submission period'}</summary>
       <ActionForm action={actions.open} csrf={csrf} label={period?.is_open ? 'Save submission dates' : 'Open submission period'} className="proposal-action-form">
         <label>Opening date and time<input name="opens_at" type="datetime-local" required defaultValue={period?.opens_at?.slice(0, 16)} /></label>
@@ -408,7 +421,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
     </nav>
     <div className="pc-metrics">
       <div className="pc-metric"><span className="pc-metric-top"><span>University annual call</span><span className="pc-badge pc-badge--success">{call?.status_label || 'Not recorded'}</span></span>
-        <strong>{data.year}</strong><span className="pc-metric-src">University memorandum · {data.year} annual cycle</span></div>
+        <strong>{data.year}</strong><span className="pc-metric-src">University annual call · {data.year} annual cycle</span></div>
       <div className="pc-metric"><span className="pc-metric-top"><span>Agenda reference</span><span className="pc-badge pc-badge--warning">{call?.planning_reference_identifier ? 'Configured' : 'Unconfigured'}</span></span>
         <strong>{call?.planning_reference_identifier || 'Not configured'}</strong><span className="pc-metric-src">Document not supplied; reference shown as configured placeholder.</span></div>
       <div className="pc-metric"><span className="pc-metric-top"><span>Target vs. commitments</span><span className="pc-badge pc-badge--gold">2026 annual</span></span>
@@ -419,7 +432,11 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
     </div>
     <section className="pc-card" aria-labelledby="pc-call-title">
       <div className="pc-card-head"><div><h2 id="pc-call-title">University annual call</h2>
-        <p>Release the memorandum and configure the annual activity target.</p></div>
+        <p>{call?.status_label === 'Draft'
+          ? 'Save this draft to publish it and notify coordinators at all campuses.'
+          : call?.id
+            ? 'Published to all campuses. Saving changes updates this call without sending duplicate notifications.'
+            : 'Saving a new annual call publishes it and notifies coordinators at all campuses.'}</p></div>
         <span className="pc-badge pc-badge--success">{call?.status_label || 'Not recorded'} · {data.year}</span></div>
       {csrf && call?.id ? <form className="proposal-action-form" method="post"
         action={`/hub/calls/${call.id}/edit`}
@@ -435,7 +452,11 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
             if (!response.ok) throw new Error(Object.values(payload.errors || {})[0] || 'The annual call could not be saved.');
             window.location.reload();
           }).catch((error) => {
-            if (button) { (button as HTMLButtonElement).disabled = false; button.textContent = 'Save annual call'; }
+            if (button) {
+              (button as HTMLButtonElement).disabled = false;
+              button.textContent = call?.status_label === 'Draft'
+                ? 'Save & publish annual call' : 'Save annual call changes';
+            }
             alert(error instanceof Error ? error.message : 'The annual call could not be saved.');
           });
           event.preventDefault();
@@ -449,7 +470,8 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           <label>University activity target <span className="pc-req">*</span><input className="pc-input" name="university_target" type="number" min={1} required defaultValue={call?.university_target ?? ''} /></label>
           <label>Call title<input className="pc-input" name="title" defaultValue={call?.title || `${data.year} Annual Call`} required /></label>
         </div>
-        <button className="pc-button" type="submit">Save annual call</button>
+        <button className="pc-button" type="submit">{call?.status_label === 'Draft'
+          ? 'Save & publish annual call' : 'Save annual call changes'}</button>
       </form> :
         <div className="pc-form-grid">
           <label>Annual Call Year <span className="pc-req">*</span><input className="pc-input" readOnly value={call?.year || data.year} /></label>
@@ -457,10 +479,12 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           <label>University activity target <span className="pc-req">*</span><input className="pc-input" readOnly value={call?.university_target ?? 'Not recorded'} /></label>
           <label>Call title<input className="pc-input" readOnly value={call?.title || `${data.year} Annual Call`} /></label>
         </div>}
-      {!call?.id && data.actions.new_call && <p className="pc-notice">
-        No annual call has been created for {data.year}. <a className="pc-button" href={`${data.actions.new_call}?year=${data.year}`}>
-          Create university annual call</a>
-      </p>}
+      {!call?.id && data.actions.new_call && <div className="pc-notice">
+        <strong>No annual call has been created for {data.year}.</strong>
+        <p>Enter the call details below. Saving publishes it and notifies coordinators at all campuses.</p>
+        <CallForm action={`${data.actions.new_call}?year=${data.year}`} csrf={csrf} year={data.year}
+          campuses={data.campuses} submitLabel="Save & publish annual call" />
+      </div>}
       <div className="pc-notice"><strong>Director intake rule</strong>
         <p>The Director reviews endorsed masterlists only. Unendorsed campus submissions are not searchable, previewable, downloadable or exportable from this role.</p></div>
     </section>
@@ -493,7 +517,11 @@ function CoordinatorCallBoard({ data, csrf, tabUrl }: {
   const period = periods[0];
   const summary = call?.submission_summary || { total: 0, pending: 0, accepted: 0, confirmed: 0, returned: 0, rejected: 0 };
   const actions = call?.call_actions || {};
+  const canEditCampusCall = data.role === 'coordinator' && !!call?.id;
+  const openAction = actions.open || (canEditCampusCall ? `/hub/calls/${call.id}/open` : '');
   const publicUrl = actions.public || '';
+  const campusState = !call ? 'No annual call' : period?.is_open ? 'Open'
+    : period?.opens_at ? 'Closed' : 'Not set up';
   const masterlists = data.masterlist_options;
   const copy = () => {
     if (publicUrl && navigator.clipboard) navigator.clipboard.writeText(new URL(publicUrl, location.origin).href);
@@ -516,8 +544,8 @@ function CoordinatorCallBoard({ data, csrf, tabUrl }: {
       <a href={tabUrl('masterlist')}>Masterlists {masterlists.length ? <span className="pc-count">{masterlists.length}</span> : null}</a>
     </nav>
     <div className="pc-metrics">
-      <div className="pc-metric"><span className="pc-metric-top"><span>Campus call state</span><span className="pc-badge pc-badge--success">{period?.is_open ? 'Open' : call?.status_label || 'Not recorded'}</span></span>
-        <strong className="pc-metric-value">{period?.is_open ? 'Open' : call?.status_label || 'Not recorded'}</strong>
+      <div className="pc-metric"><span className="pc-metric-top"><span>Campus call state</span><span className={`pc-badge ${period?.is_open ? 'pc-badge--success' : 'pc-badge--warning'}`}>{campusState}</span></span>
+        <strong className="pc-metric-value">{campusState}</strong>
         <span className="pc-metric-src">Closing {dateOnly(period?.deadline_at)} · {data.year} annual cycle</span></div>
       <div className="pc-metric"><span className="pc-metric-top"><span>Campus commitment</span><span className="pc-badge pc-badge--gold">{data.year} annual</span></span>
         <strong className="pc-metric-value">{period?.commitment ?? 'Not recorded'}</strong><span className="pc-metric-src">Activities committed against the campus call</span></div>
@@ -530,35 +558,36 @@ function CoordinatorCallBoard({ data, csrf, tabUrl }: {
     <div className="pc-call-grid">
       <section className="pc-card" aria-labelledby="pc-campus-setup">
         <div className="pc-card-head"><div><h2 id="pc-campus-setup">Campus call setup</h2>
-          <p>Extension agenda {call?.planning_reference_identifier || call?.planning_reference_title || 'not supplied'} · {data.scope.campus_name || 'Campus'}</p></div>
-          <span className="pc-badge pc-badge--success">{period?.is_open ? `Open until ${dateOnly(period?.deadline_at)}` : call?.status_label || 'Not recorded'}</span></div>
-        <div className="pc-form-grid">
-          <label>Opening date <span className="pc-req">*</span><input className="pc-input" type="date" defaultValue={period?.opens_at?.slice(0, 10) || ''} readOnly /></label>
-          <label>Closing deadline <span className="pc-req">*</span><input className="pc-input" type="date" defaultValue={period?.deadline_at?.slice(0, 10) || ''} readOnly /></label>
-          <span className="pc-field-hint">Deadline is explicit; overdue is never inferred.</span>
-          <label>Campus commitment (activities) <span className="pc-req">*</span><input className="pc-input" type="number" defaultValue={period?.commitment ?? ''} readOnly /></label>
+          <p><strong>{call?.title || `No university annual call has been published for ${data.year}.`}</strong></p>
+          {call && <p>University activity target: {call.university_target ?? 'Not recorded'}</p>}
+          <p>Extension agenda {call?.planning_reference_identifier || call?.planning_reference_title || 'not supplied'} · {data.scope.campus_name || 'Campus'}</p>
+          {!period?.is_open && call && <p>Choose how many days to accept proposals and enter the campus commitment.</p>}</div>
+          <span className="pc-badge pc-badge--success">University call: {call?.status_label || 'Not published'}</span></div>
+        <form className="pc-form-grid" method="post" action={openAction || undefined}>
+          {openAction && <input type="hidden" name="csrf_token" value={csrf} />}
+          <label>Opening date<input className="pc-input" readOnly value={period?.is_open ? 'Already open' : 'Today, when saved'} /></label>
+          <label>Close after (days) {!period?.is_open && <span className="pc-req">*</span>}<input className="pc-input" name="close_in_days" type="number" min={1} max={365} step={1} inputMode="numeric" required={!!openAction && !period?.is_open} readOnly={!openAction} /></label>
+          <span className="pc-field-hint">Each day is 24 hours from when you save. {period?.is_open ? 'Leave days blank to keep the current deadline.' : 'Choose 1 to 365 days.'}</span>
+          <label>Campus commitment (activities) <span className="pc-req">*</span><input className="pc-input" name="campus_commitment" type="number" min={1} step={1} defaultValue={period?.commitment ?? ''} required={!!openAction} readOnly={!openAction} /></label>
           <label>Extension agenda reference<input className="pc-input" readOnly value={call?.planning_reference_identifier || 'Not configured'} /></label>
-          <span className="pc-field-hint">Agenda document and identifier are not supplied. Unconfigured reference shown.</span>
-        </div>
+          {!call?.planning_reference_identifier && <span className="pc-field-hint">The Director has not supplied an agenda reference identifier.</span>}
         <div className="pc-actions">
-          {actions.commitment ? <form className="proposal-action-form" method="post" action={actions.commitment}>
-            <input type="hidden" name="csrf_token" value={csrf} />
-            <label>Campus commitment (activities)<input name="campus_commitment" type="number" min={1} defaultValue={period?.commitment ?? ''} required /></label>
-            {actions.open && <><label>Opening date<input name="opens_at" type="datetime-local" defaultValue={period?.opens_at?.slice(0, 16)} required /></label>
-            <label>Closing deadline<input name="deadline_at" type="datetime-local" defaultValue={period?.deadline_at?.slice(0, 16)} required /></label></>}
-            <button className="pc-button" type="submit">Save campus call</button>
-          </form> : <button className="pc-button" type="button" disabled>Save campus call</button>}
-          {publicUrl && <a className="pc-button pc-button--quiet" href={publicUrl}>Preview public call</a>}
+          <button className="pc-button" type="submit" disabled={!openAction}>
+            {period?.is_open ? 'Save campus call' : 'Save and open campus call'}
+          </button>
+          {period?.is_open && publicUrl && <a className="pc-button pc-button--quiet" href={publicUrl}>Preview public call</a>}
         </div>
+        </form>
       </section>
       <section className="pc-card" aria-labelledby="pc-public-link">
         <h2 id="pc-public-link">Public submission link</h2>
         <p>Account-free departmental intake.</p>
         <p className="pc-card-note">The link opens the compact public layout for this campus and cycle. It reveals no internal approval evidence.</p>
+        {publicUrl && !period?.is_open && <p className="pc-card-note">The link is ready to copy. Proponents can submit after you open the campus call.</p>}
         <label className="pc-field-label">Call link<input className="pc-input pc-mono" readOnly value={publicUrl ? new URL(publicUrl, location.origin).href : 'Not configured'} /></label>
         <div className="pc-actions">
-          <button className="pc-button" type="button" onClick={copy}>Copy link</button>
-          {publicUrl && <a className="pc-button pc-button--quiet" href={publicUrl}>Open public portal</a>}
+          <button className="pc-button" type="button" onClick={copy} disabled={!publicUrl}>Copy link</button>
+          {period?.is_open && publicUrl && <a className="pc-button pc-button--quiet" href={publicUrl}>Open public portal</a>}
         </div>
         <hr className="pc-rule" />
         <div className="pc-notice"><strong>What the proponent can see</strong>
@@ -647,7 +676,12 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
               <td><span className="pc-mono">v{row.version}</span></td>
               <td><span className={`pc-badge pc-badge--${tone}`}>{state}</span></td>
               <td>{item.correction_deadline ? new Date(item.correction_deadline).toLocaleDateString() : '—'}</td>
-              <td className="actions"><a className="pc-button pc-button--quiet" href={href}>{item.next_action || 'Open record'}</a></td>
+              <td className="actions">{item.include
+                ? <form className="pc-row-action" method="post" action={item.include}>
+                    <input type="hidden" name="csrf_token" value={csrf} />
+                    <button className="pc-button pc-button--quiet" type="submit">{item.next_action || 'Include in masterlist'}</button>
+                  </form>
+                : <a className="pc-button pc-button--quiet" href={href}>{item.next_action || 'Open record'}</a>}</td>
             </tr>;
           }) : <tr><td colSpan={6}><div className="pc-empty">No submissions match this filter. Clear the filter or search term to see the full campus intake.</div></td></tr>}
         </tbody><tfoot><tr><td colSpan={6}>
@@ -757,6 +791,8 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing }: {
             <p>Verify the unit and completeness, then accept, return or reject this revision.</p></div></div>
           <ReviewForms key={selected.id} actions={selected.review || {}} findings={selected.findings}
             csrf={csrf} refreshing={refreshing} reload={reload} />
+          {selected.include_action && <PostAction action={selected.include_action} csrf={csrf}
+            label="Include in masterlist" />}
           <div className="pc-actions cd-nav">
             <button className="pc-button pc-button--quiet" type="button" onClick={() => history.back()}>← Previous submission</button>
             <button className="pc-button pc-button--quiet" type="button" onClick={() => history.forward()}>Next submission →</button>

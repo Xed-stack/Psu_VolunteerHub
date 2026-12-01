@@ -12,6 +12,7 @@ from app.models.event import Campus
 from app.models.user import User
 from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
                                    ProposalMasterlist, ProposalMasterlistItem, ApprovalRecord,
+                                   ImplementingUnit,
                                    WorkflowAction)
 from app.services import hub_documents as docs
 from app.services import hub_tracking as tracking
@@ -94,34 +95,118 @@ def make_proposal(app, call_id, status='submitted', name='Office A', version=1,
 def test_intake_deadline_and_file_validation(app):
     client = login(app.test_client(), app, 'director')
     response = client.post('/hub/calls/new', data={
-        'title': 'Call for proposals', 'campuses': str(app.extra['campus_a']),
-        'document': pdf('call.pdf')}, content_type='multipart/form-data')
+        'title': 'Call for proposals', 'year': '2026',
+        'university_target': '10'}, content_type='multipart/form-data')
     assert response.status_code == 302
     memo = CallMemorandum.query.first()
-    assert memo.status == 'draft'
-    assert client.post(f'/hub/calls/{memo.id}/release').status_code == 302
-    assert CallMemorandum.query.first().status == 'released'
+    assert memo.status == 'released'
     coordinator = login(app.test_client(), app, 'coordinator_a')
     response = coordinator.post(f'/hub/calls/{memo.id}/open', data={
-        'opens_at': (datetime.utcnow() - timedelta(hours=1)).isoformat(timespec='minutes'),
-        'deadline_at': (datetime.utcnow() + timedelta(days=1)).isoformat(timespec='minutes')})
+        'close_in_days': '1', 'campus_commitment': '3'})
     assert response.status_code == 302
-    call = ProposalCall.query.first()
+    call = ProposalCall.query.filter_by(memorandum_id=memo.id,
+                                        campus_id=app.extra['campus_a']).first()
     assert call.is_open and call.public_token
     anonymous = login(app.test_client(), app, None)
     page = anonymous.get(f'/public/proposals/{call.public_token}')
     assert page.status_code == 200
     bad = anonymous.post(f'/public/proposals/{call.public_token}', data={
-        'department_name': '', 'proponent': 'Juan', 'contact': '123', 'email': 'a@psu.edu',
+        'proponent': 'Juan', 'email': '',
         'proposal': pdf()}, content_type='multipart/form-data')
     assert bad.status_code == 200
-    assert 'Enter your department' in bad.get_data(as_text=True)
+    assert 'Enter a valid contact email' in bad.get_data(as_text=True)
     good = anonymous.post(f'/public/proposals/{call.public_token}', data={
         'department_name': 'Office A', 'proponent': 'Juan', 'contact': '123',
         'email': 'a@psu.edu', 'proposal': pdf()}, content_type='multipart/form-data')
     assert good.status_code == 200
     assert 'Submission Received' in good.get_data(as_text=True)
     assert DepartmentProposal.query.count() == 1
+
+
+def test_short_public_submission_and_document_reuse(app):
+    call_id, _ = make_call(app)
+    call = db.session.get(ProposalCall, call_id)
+    unit = ImplementingUnit(campus_id=call.campus_id, kind='department',
+                            name='Budget Office', is_verified=True)
+    db.session.add(unit)
+    db.session.commit()
+    client = app.test_client()
+    form = client.get(f'/public/proposals/{call.public_token}').get_data(as_text=True)
+    assert 'Planning alignment' not in form
+    assert 'Contact number or address' not in form
+    assert 'College (if applicable)' not in form
+    assert 'Proposal title (optional)' not in form
+
+    submitted = client.post(f'/public/proposals/{call.public_token}', data={
+        'unit_id': str(unit.id), 'proponent': 'Maria', 'email': 'maria@psu.edu',
+        'proposal': pdf('budget.pdf')}, content_type='multipart/form-data')
+    assert submitted.status_code == 200
+    proposal = DepartmentProposal.query.filter_by(unit_id=unit.id).first()
+    assert proposal.department_name == 'Budget Office'
+    assert proposal.contact == proposal.email == 'maria@psu.edu'
+
+    proposal.status = 'returned'
+    proposal.requires_new_pdf = False
+    db.session.commit()
+    revised = client.post(f'/public/proposals/status/{proposal.receipt_token}/revise', data={
+        'unit_id': str(unit.id), 'proponent': 'Maria', 'email': 'maria@psu.edu'},
+        content_type='multipart/form-data')
+    assert revised.status_code == 302
+    latest = DepartmentProposal.query.filter_by(receipt_token=proposal.receipt_token).order_by(
+        DepartmentProposal.version.desc()).first()
+    assert latest.version == 2 and latest.document == proposal.document
+
+
+def test_unlisted_unit_needs_no_name_field(app):
+    call_id, _ = make_call(app)
+    call = db.session.get(ProposalCall, call_id)
+    client = app.test_client()
+    form = client.get(f'/public/proposals/{call.public_token}').get_data(as_text=True)
+    assert 'name="raw_unit_name"' not in form
+
+    response = client.post(f'/public/proposals/{call.public_token}', data={
+        'proponent': 'Maria', 'email': 'maria@psu.edu',
+        'proposal': pdf('other.pdf')}, content_type='multipart/form-data')
+    assert response.status_code == 200
+    proposal = DepartmentProposal.query.filter_by(email='maria@psu.edu').one()
+    assert proposal.department_name == 'Other / not listed'
+    assert proposal.unit_id is None and proposal.uncatalogued and not proposal.unit_verified
+
+    proposal.status = 'returned'
+    proposal.requires_new_pdf = False
+    db.session.commit()
+    revised = client.post(f'/public/proposals/status/{proposal.receipt_token}/revise', data={
+        'proponent': 'Maria', 'email': 'maria@psu.edu'}, content_type='multipart/form-data')
+    assert revised.status_code == 302
+    latest = DepartmentProposal.query.filter_by(receipt_token=proposal.receipt_token).order_by(
+        DepartmentProposal.version.desc()).first()
+    assert latest.department_name == proposal.department_name and latest.uncatalogued
+
+
+def test_lingayen_affiliations_are_campus_scoped_proposal_choices(app):
+    call_id, _ = make_call(app)
+    call = db.session.get(ProposalCall, call_id)
+    assert db.session.get(Campus, call.campus_id).name == 'Lingayen'
+    client = app.test_client()
+    form = client.get(f'/public/proposals/{call.public_token}').get_data(as_text=True)
+    assert 'College of Computing Sciences (CCS)' in form
+    assert 'College of Engineering and Architecture (CEA)' not in form
+
+    foreign = client.post(f'/public/proposals/{call.public_token}', data={
+        'unit_id': 'affiliation:College of Engineering and Architecture (CEA)',
+        'proponent': 'Maria', 'email': 'maria@psu.edu', 'proposal': pdf('foreign.pdf')},
+        content_type='multipart/form-data')
+    assert 'Choose a unit listed for this campus.' in foreign.get_data(as_text=True)
+    assert DepartmentProposal.query.count() == 0
+
+    selected = client.post(f'/public/proposals/{call.public_token}', data={
+        'unit_id': 'affiliation:College of Computing Sciences (CCS)',
+        'proponent': 'Maria', 'email': 'maria@psu.edu', 'proposal': pdf('lingayen.pdf')},
+        content_type='multipart/form-data')
+    assert selected.status_code == 200
+    proposal = DepartmentProposal.query.one()
+    assert proposal.department_name == proposal.college == 'College of Computing Sciences (CCS)'
+    assert proposal.uncatalogued and not proposal.unit_verified
 
 
 def test_return_and_revision_keep_history(app):

@@ -133,7 +133,7 @@ def test_annual_call_edit_is_in_place_and_comparison_is_display_only(app):
     assert saved.status_code == 302
     assert memo.planning_reference_id == 'EA-2026-01'
     assert memo.planning_verified is True
-    assert memo.priority_summary == 'Health and volunteerism'
+    assert memo.priority_summary == 'Existing priorities'
     assert CallMemorandum.query.filter_by(year=2026).count() == 1
 
     coordinator = login(app.test_client(), app, 'coordinator_a')

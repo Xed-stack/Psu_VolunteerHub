@@ -107,16 +107,46 @@ def workspace_proposals():
         if current_user.role == 'director' and not memos:
             call_form = url_for('hub.call_new')
         for memo in memos:
+            # Annual calls published by the Director apply university-wide.
+            # Coordinators only see published calls, regardless of any legacy
+            # target-campus list saved before the all-campus workflow.
+            if current_user.role == 'coordinator' and memo.status != 'released':
+                continue
             targets = {int(value) for value in (memo.target_campuses or [])
                        if str(value).isdigit()}
-            if campus_id and targets and campus_id not in targets:
+            if (current_user.role != 'coordinator' and campus_id and targets
+                    and campus_id not in targets):
                 continue
             calls = ProposalCall.query.filter_by(memorandum_id=memo.id)
             if campus_id:
                 calls = calls.filter_by(campus_id=campus_id)
             calls = calls.order_by(ProposalCall.id.desc()).all()
+            campus_call = calls[0] if campus_id and calls else None
+            call_actions = {}
+            if current_user.role == 'coordinator' and memo.status == 'released':
+                call_actions['open'] = url_for('hub.call_open', call_id=memo.id)
+                if campus_call:
+                    call_actions['commitment'] = url_for('hub.call_commitment', call_id=memo.id)
+                    call_actions['submissions'] = url_for('workspaces.annual', tab='submissions',
+                        year=year, call_id=campus_call.id)
+                    call_actions['public'] = url_for('public.submit', token=campus_call.public_token)
+                    if campus_call.is_open:
+                        call_actions['close'] = url_for('hub.call_close', call_id=memo.id)
+                else:
+                    call_actions['initialize'] = url_for('hub.call_initialize', call_id=memo.id)
             rows.append(dict(id=memo.id, reference=memo.reference, version=memo.version,
                 title=memo.title, year=memo.year, target_campuses=sorted(targets),
+                status_label='Published' if memo.status == 'released' else memo.status.replace('_', ' ').title(),
+                planning_reference_title=memo.planning_reference_title,
+                planning_reference_identifier=memo.planning_reference_identifier,
+                university_target=memo.university_target,
+                call_actions=call_actions,
+                periods=[dict(campus=campus_names.get(row.campus_id, 'Campus unavailable'),
+                    is_open=bool(row.is_open), opens_at=row.opens_at.isoformat() if row.opens_at else None,
+                    deadline_at=row.deadline_at.isoformat() if row.deadline_at else None,
+                    commitment=row.campus_commitment, commitment_submitted_at=(
+                        row.commitment_submitted_at.isoformat() if row.commitment_submitted_at else None))
+                    for row in calls],
                 call_count=len(calls), open_count=sum(bool(row.is_open) for row in calls),
                 deadline=(calls[0].deadline_at.isoformat() if calls and calls[0].deadline_at else None),
                 url=_record_url('hub.call_detail', 'call_id', memo.id, tab, year, campus_id)))
@@ -124,7 +154,11 @@ def workspace_proposals():
             memo = CallMemorandum.query.filter(CallMemorandum.id == record_id, memo_year == year).first()
             targets = {int(value) for value in (memo.target_campuses or [])
                        if str(value).isdigit()} if memo else set()
-            if memo is None or (campus_id and targets and campus_id not in targets):
+            coordinator_cannot_view = (current_user.role == 'coordinator'
+                                       and memo is not None and memo.status != 'released')
+            campus_not_targeted = (current_user.role != 'coordinator' and campus_id
+                                   and targets and campus_id not in targets)
+            if memo is None or coordinator_cannot_view or campus_not_targeted:
                 return _error('Call not found in this workspace.', 404)
             target_ids = [int(value) for value in (memo.target_campuses or []) if str(value).isdigit()]
             selected_calls = ProposalCall.query.filter_by(memorandum_id=memo.id)
@@ -145,17 +179,17 @@ def workspace_proposals():
             call_actions = {}
             if current_user.role == 'director':
                 call_actions['edit'] = url_for('hub.call_edit', call_id=memo.id)
-                if memo.status == 'draft':
-                    call_actions['release'] = url_for('hub.call_release', call_id=memo.id)
             elif current_user.role == 'coordinator' and memo.status == 'released':
                 call_actions['open'] = url_for('hub.call_open', call_id=memo.id)
                 if campus_call:
                     call_actions['commitment'] = url_for('hub.call_commitment', call_id=memo.id)
                     call_actions['submissions'] = url_for('workspaces.annual', tab='submissions',
                         year=year, call_id=campus_call.id)
+                    call_actions['public'] = url_for('public.submit', token=campus_call.public_token)
                     if campus_call.is_open:
                         call_actions['close'] = url_for('hub.call_close', call_id=memo.id)
-                        call_actions['public'] = url_for('public.submit', token=campus_call.public_token)
+                else:
+                    call_actions['initialize'] = url_for('hub.call_initialize', call_id=memo.id)
             document = None
             if memo.document:
                 token = docs.make_token('memorandum', memo)
@@ -165,11 +199,10 @@ def workspace_proposals():
                     download_url=url_for('hub.document_download', token=token))
             selected = dict(kind='call', id=memo.id, reference=memo.reference,
                 version=memo.version, title=memo.title, year=memo.year,
-                status_label=memo.status.replace('_', ' ').title(),
+                status_label='Published' if memo.status == 'released' else memo.status.replace('_', ' ').title(),
                 target_campuses=[campus_names.get(identity, 'Campus unavailable') for identity in target_ids],
                 target_campus_ids=target_ids, call_actions=call_actions,
                 received_memorandum=bool(campus_call and campus_call.received_memorandum),
-                priority_summary=memo.priority_summary,
                 planning_reference_title=memo.planning_reference_title,
                 planning_reference_identifier=memo.planning_reference_identifier,
                 university_target=memo.university_target,
@@ -216,6 +249,9 @@ def workspace_proposals():
             campus=campus_names.get(row.campus_id, 'Unassigned'),
             status=row.status.replace('_', ' ').title(), review_state=_review_state(row.status),
             next_action=_next_action(row, row.status),
+            include=(url_for('hub.proposal_include', proposal_id=row.id)
+                     if current_user.role == 'coordinator' and row.status == 'accepted'
+                     and tracking.newer_proposal_revision(row) is None else None),
             correction_deadline=row.return_deadline.isoformat() if row.return_deadline else None,
             submitted_at=row.submitted_at.isoformat(),
             call_id=row.call_id, url=_record_url('hub.proposal_review', 'proposal_id',
@@ -274,6 +310,9 @@ def workspace_proposals():
                 return_deadline=(proposal.return_deadline.isoformat() if proposal.return_deadline else None),
                 requires_new_pdf=bool(proposal.requires_new_pdf),
                 review=review,
+                include_action=(url_for('hub.proposal_include', proposal_id=proposal.id)
+                    if current_user.role == 'coordinator' and proposal.status == 'accepted'
+                    and newer is None else None),
                 newer_revision_url=(url_for('workspaces.annual', record=newer.id, tab=tab, year=year,
                     call_id=call_id, view='react') if newer else None),
                 findings={field: findings.get(field) for field in

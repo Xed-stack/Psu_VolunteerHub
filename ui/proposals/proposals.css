@@ -388,6 +388,7 @@
 .proposals-coordinator-board .pc-rule { margin: 16px 0; border: 0; border-top: 1px solid var(--pr-line); }
 .proposals-coordinator-board .pc-button--quiet { background: #fff; color: var(--pr-blue); }
 .proposals-coordinator-board .pc-button--quiet:hover { background: var(--pr-soft); }
+.proposals-coordinator-board .pc-button:disabled { opacity: .55; cursor: not-allowed; }
 .proposals-coordinator-board .proposal-action-form { display: grid; gap: 8px; max-width: 100%; }
 .proposals-coordinator-board .proposal-action-form .pc-button { justify-self: start; }
 .proposals-coordinator-board .pc-card-head {
@@ -458,6 +459,7 @@
 .proposals-coordinator-board .pc-row-title { display: block; font-weight: 600; color: var(--pr-navy); }
 .proposals-coordinator-board .pc-row-meta { display: block; margin-top: 2px; color: var(--pr-muted); font-size: 11px; }
 .proposals-coordinator-board .pc-table-wrap th.actions, .proposals-coordinator-board .pc-table-wrap td.actions { text-align: right; }
+.proposals-coordinator-board .pc-table-wrap td.actions .pc-row-action { display: flex; justify-content: flex-end; margin: 0; }
 .proposals-coordinator-board .pc-table-wrap tfoot td {
   display: flex; justify-content: space-between; gap: 12px;
   border: 0; background: transparent; color: var(--pr-muted); font-size: 12px;

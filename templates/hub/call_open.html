@@ -13,8 +13,9 @@
   </dl></section>
   <form method="post" class="panel hub-form">
     {% include 'partials/csrf_field.html' %}
-    <label class="field"><span>Opens at (Philippine time)</span><input type="datetime-local" name="opens_at" value="{{ values.get('opens_at','') }}" required></label>
-    <label class="field"><span>Deadline (Philippine time)</span><input type="datetime-local" name="deadline_at" value="{{ values.get('deadline_at','') }}" required></label>
+    <label class="field"><span>Opening date</span><input value="{{ 'Already open' if call and call.is_open else 'Today, when saved' }}" readonly></label>
+    <label class="field"><span>Close after (days)</span><input type="number" name="close_in_days" min="1" max="365" step="1" inputmode="numeric" autocomplete="off" value="{{ values.get('close_in_days','') }}" {% if not call or not call.is_open %}required{% endif %}></label>
+    <p>Each day is 24 hours from when you save.{% if call and call.is_open %} Leave days blank to keep the current deadline.{% endif %}</p>
     <button class="btn btn--primary" type="submit">Save and Open</button>
   </form>
   {% if call %}<section class="panel"><h2>Campus Commitment</h2>

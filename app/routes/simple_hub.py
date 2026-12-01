@@ -1,5 +1,5 @@
 """Staff routes for proposal intake, masterlists and approval confirmation."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
@@ -43,7 +43,10 @@ def _owned(model, record_id, campus_field='campus_id'):
     campus_id = _campus_scope()
     if campus_id is not None:
         if isinstance(row, CallMemorandum):
-            if row.target_campuses and campus_id not in row.target_campuses:
+            if current_user.role == 'coordinator' and row.status != 'released':
+                abort(404)
+            if (current_user.role != 'coordinator' and row.target_campuses
+                    and campus_id not in row.target_campuses):
                 abort(403)
         elif getattr(row, campus_field, None) != campus_id:
             abort(403)
@@ -227,7 +230,7 @@ def calls():
     return redirect(url_for('workspaces.annual', tab='call', year=request.args.get('year')))
 
 
-def _call_form_values(memo, form, errors, require_document):
+def _call_form_values(memo, form, errors):
     """Apply annual planning fields without inventing a reference document or id."""
     title = (form.get('title') or '').strip()[:200]
     try:
@@ -238,19 +241,10 @@ def _call_form_values(memo, form, errors, require_document):
         errors['title'] = 'Enter a call title.'
     if not year or not 2000 <= year <= 2100:
         errors['year'] = 'Enter a valid call year.'
-    campus_ids = form.getlist('campuses', type=int)
-    valid = {row.id for row in Campus.query.all()}
-    if not campus_ids or not set(campus_ids) <= valid:
-        errors['campuses'] = 'Select at least one listed campus.'
-    document = memo.document if memo else None
-    file = request.files.get('document')
-    if file and file.filename:
-        try:
-            document, _ = save_document(file)
-        except ValueError as exc:
-            errors['document'] = str(exc)
-    elif require_document and not document:
-        errors['document'] = 'Choose the approved call memorandum.'
+    campus_ids = [row.id for row in Campus.query.order_by(Campus.id).all()]
+    # The call memorandum upload was removed from this workflow. Keep the
+    # legacy NOT NULL JSON column empty for newly created calls.
+    document = memo.document if memo else {}
     planning_document = memo.planning_reference_document if memo else None
     agenda_file = request.files.get('planning_reference_document')
     if agenda_file and agenda_file.filename:
@@ -260,18 +254,49 @@ def _call_form_values(memo, form, errors, require_document):
             errors['planning_reference_document'] = str(exc)
     target_raw = (form.get('university_target') or '').strip()
     target = None
-    if target_raw:
-        try:
-            target = _positive_int(target_raw, 'university target')
-        except Exception:
-            errors['university_target'] = 'Enter a positive whole number for university target.'
+    try:
+        target = _positive_int(target_raw, 'university target')
+    except Exception:
+        errors['university_target'] = 'Enter a positive whole number for university target.'
     identifier = (form.get('planning_reference_id') or '').strip()[:120] or None
     return dict(title=title, year=year, target_campuses=campus_ids, document=document,
                 planning_reference=(form.get('planning_reference_title') or 'Extension Agenda').strip()[:200],
                 planning_reference_id=identifier, planning_reference_document=planning_document,
-                priority_summary=(form.get('priority_summary') or '').strip()[:2000] or None,
                 university_target=target,
                 planning_verified=bool(identifier and planning_document))
+
+
+def _ensure_campus_call(memo, campus_id):
+    call = ProposalCall.query.filter_by(memorandum_id=memo.id, campus_id=campus_id).first()
+    if call:
+        return call
+    import secrets
+    reference = _reference(ProposalCall, 'CALL')
+    call = ProposalCall.query.filter_by(memorandum_id=memo.id, campus_id=campus_id).with_for_update().first()
+    if call:
+        return call
+    call = ProposalCall(reference=reference, memorandum_id=memo.id, campus_id=campus_id,
+                        public_token=secrets.token_urlsafe(24), created_by_id=current_user.id)
+    db.session.add(call)
+    db.session.flush()
+    return call
+
+
+def _publish_call(memo):
+    """Publish a draft once and notify coordinators at every campus."""
+    if memo.status != 'draft':
+        return False
+    memo.target_campuses = [row.id for row in Campus.query.order_by(Campus.id).all()]
+    memo.status = 'released'
+    memo.released_at = datetime.utcnow()
+    memo.released_by_id = current_user.id
+    tracking.record_action(memo.reference, memo.version, 'released',
+                           'Published annual call to all campuses', actor_id=current_user.id)
+    for campus_id in memo.target_campuses:
+        _ensure_campus_call(memo, campus_id)
+        notify_campus_coordinators(campus_id, 'Annual call published', memo.title,
+                                   'call', commit=False)
+    return True
 
 
 @hub_bp.route('/calls/new', methods=['GET', 'POST'])
@@ -286,14 +311,15 @@ def call_new():
         year = request.form.get('year', datetime.utcnow().year, type=int)
         if CallMemorandum.query.filter_by(year=year).first():
             abort(409, description='The annual call already exists. Edit it instead of creating another.')
-        values = _call_form_values(None, request.form, errors, require_document=True)
+        values = _call_form_values(None, request.form, errors)
         if not errors:
             memo = CallMemorandum(reference=_reference(CallMemorandum, 'MEM'), **values)
             db.session.add(memo)
             db.session.flush()
-            tracking.record_action(memo.reference, memo.version, 'draft', 'Uploaded call memorandum')
+            tracking.record_action(memo.reference, memo.version, 'draft', 'Created annual call')
+            _publish_call(memo)
             db.session.commit()
-            flash('Call memorandum saved. Release it when the call is ready.', 'success')
+            flash('Annual call published. Coordinators at all campuses have been notified.', 'success')
             return _call_saved(memo)
         if request.accept_mimetypes.best == 'application/json':
             return jsonify(errors=errors), 400
@@ -309,22 +335,24 @@ def call_edit(call_id):
     memo = _owned(CallMemorandum, call_id)
     errors = {}
     if request.method == 'POST':
-        values = _call_form_values(memo, request.form, errors, require_document=False)
+        values = _call_form_values(memo, request.form, errors)
         if not errors:
+            is_draft = memo.status == 'draft'
             for key, value in values.items():
                 setattr(memo, key, value)
             memo.year = values['year']
-            tracking.record_action(memo.reference, memo.version, 'draft',
+            tracking.record_action(memo.reference, memo.version, memo.status,
                                    'Edited annual call details', actor_id=current_user.id)
+            published = _publish_call(memo) if is_draft else False
             db.session.commit()
-            flash('Annual call updated in place.', 'success')
+            flash('Annual call published. Coordinators at all campuses have been notified.'
+                  if published else 'Annual call updated in place.', 'success')
             return _call_saved(memo)
         if request.accept_mimetypes.best == 'application/json':
             return jsonify(errors=errors), 400
     stored = dict(title=[memo.title], year=[str(memo.year or '')],
                   planning_reference_title=[memo.planning_reference or 'Extension Agenda'],
                   planning_reference_id=[memo.planning_reference_id or ''],
-                  priority_summary=[memo.priority_summary or ''],
                   university_target=[str(memo.university_target or '')])
     return render_template('hub/call_form.html', errors=errors, memo=memo,
                            campuses=Campus.query.order_by(Campus.name).all(),
@@ -392,17 +420,22 @@ def call_detail(call_id):
 @role_required('director')
 def call_release(call_id):
     memo = db.session.get(CallMemorandum, call_id) or abort(404)
-    if memo.status != 'draft':
+    if not _publish_call(memo):
         abort(409, description='This memorandum is already released.')
-    memo.status = 'released'
-    memo.released_at = datetime.utcnow()
-    memo.released_by_id = current_user.id
-    tracking.record_action(memo.reference, memo.version, 'released', 'Released call memorandum')
-    for campus_id in memo.target_campuses or []:
-        notify_campus_coordinators(campus_id, 'Call memorandum released',
-                                   memo.title, 'call', commit=False)
     db.session.commit()
-    flash('Call memorandum released to the selected campuses.', 'success')
+    flash('Annual call published. Coordinators at all campuses have been notified.', 'success')
+    return _call_saved(memo)
+
+
+@hub_bp.route('/calls/<int:call_id>/initialize', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def call_initialize(call_id):
+    memo = _owned(CallMemorandum, call_id)
+    if memo.status != 'released':
+        abort(409, description='The Director has not released this call yet.')
+    _ensure_campus_call(memo, _campus_scope())
+    db.session.commit()
     return _call_saved(memo)
 
 
@@ -414,15 +447,39 @@ def call_open(call_id):
     if memo.status != 'released':
         abort(409, description='The Director has not released this call yet.')
     campus_id = _campus_scope()
-    if campus_id not in (memo.target_campuses or []) and memo.target_campuses:
-        abort(403)
     call = ProposalCall.query.filter_by(memorandum_id=memo.id, campus_id=campus_id).first()
     errors = {}
     if request.method == 'POST':
-        opens_at = _parse_datetime(request.form.get('opens_at'), 'opening time')
-        deadline = _parse_datetime(request.form.get('deadline_at'), 'deadline')
+        days_raw = (request.form.get('close_in_days') or '').strip()
+        if days_raw:
+            try:
+                days = _positive_int(days_raw, 'days until close')
+                if days > 365:
+                    raise BadRequest()
+            except BadRequest:
+                errors['close_in_days'] = 'Enter 1 to 365 days until close.'
+                days = None
+            now = datetime.utcnow()
+            opens_at = call.opens_at if call and call.is_open else now
+            deadline = now + timedelta(days=days) if days else None
+        elif call and call.is_open and call.deadline_at:
+            opens_at, deadline = call.opens_at, call.deadline_at
+        elif request.form.get('opens_at') or request.form.get('deadline_at'):
+            opens_at = _parse_datetime(request.form.get('opens_at'), 'opening time')
+            deadline = _parse_datetime(request.form.get('deadline_at'), 'deadline')
+        else:
+            opens_at = deadline = None
+            errors['close_in_days'] = 'Choose how many days the campus call stays open.'
+        commitment_raw = (request.form.get('campus_commitment') or '').strip()
+        commitment = None
+        if commitment_raw:
+            try:
+                commitment = _positive_int(commitment_raw, 'campus commitment')
+            except BadRequest:
+                errors['campus_commitment'] = 'Enter a positive whole number for campus commitment.'
         if not opens_at or not deadline or deadline <= opens_at:
-            errors['deadline_at'] = 'Set an opening time and a later deadline.'
+            if 'close_in_days' not in errors:
+                errors['close_in_days'] = 'Choose a closing period after the opening time.'
         if not errors:
             if call is None:
                 import secrets
@@ -436,6 +493,11 @@ def call_open(call_id):
             call.opens_at = opens_at
             call.deadline_at = deadline
             call.is_open = True
+            if commitment is not None:
+                call.campus_commitment = commitment
+                call.commitment_submitted_at = datetime.utcnow()
+                tracking.record_action(call.reference, call.version, 'scheduled',
+                                       'Recorded campus commitment', actor_id=current_user.id)
             tracking.record_action(call.reference, call.version, 'open',
                                    'Submission period opened', actor_id=current_user.id)
             db.session.commit()
@@ -534,6 +596,48 @@ def proposal_accept(proposal_id):
                            'Accepted for consolidation', actor_id=current_user.id)
     db.session.commit()
     return _proposal_review_result(proposal, 'Proposal accepted for masterlist inclusion.')
+
+
+@hub_bp.route('/proposals/<int:proposal_id>/include', methods=['POST'])
+@login_required
+@role_required('coordinator')
+@_review_feedback
+def proposal_include(proposal_id):
+    """Add one accepted revision to the campus draft masterlist."""
+    proposal = _reviewed_proposal(proposal_id)
+    if proposal.status != 'accepted':
+        abort(409, description='Only accepted proposals can be included in a masterlist.')
+    masterlist = ProposalMasterlist.query.filter_by(call_id=proposal.call_id,
+                                                    campus_id=proposal.campus_id,
+                                                    status='draft').order_by(
+        ProposalMasterlist.id.desc()).first()
+    if masterlist is None:
+        masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML'),
+                                        call_id=proposal.call_id,
+                                        campus_id=proposal.campus_id)
+        db.session.add(masterlist)
+        db.session.flush()
+        tracking.record_action(masterlist.reference, masterlist.version, 'draft',
+                               'Created masterlist from accepted proposals',
+                               actor_id=current_user.id)
+    item = ProposalMasterlistItem.query.filter_by(masterlist_id=masterlist.id,
+                                                  proposal_id=proposal.id).first()
+    if item is None:
+        db.session.add(ProposalMasterlistItem(masterlist_id=masterlist.id,
+                                              proposal_id=proposal.id,
+                                              proposal_version=proposal.version))
+        tracking.record_action(masterlist.reference, masterlist.version, 'draft',
+                               f'Included {proposal.reference} v{proposal.version}',
+                               actor_id=current_user.id)
+        message = 'Proposal included in the campus masterlist draft.'
+    else:
+        message = 'This proposal is already in the campus masterlist draft.'
+    db.session.commit()
+    if _review_wants_json():
+        return jsonify(message=message, masterlist_id=masterlist.id,
+                       url=url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+    flash(message, 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
 
 def _proposal_review_result(proposal, message):

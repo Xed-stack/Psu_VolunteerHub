@@ -13,31 +13,26 @@
   <h1 id="proposal-heading">{{ heading }}</h1>
   <p>{{ 'Submit your completed institutional proposal form. No account is needed.' if not previous else 'Submit a revised proposal. Earlier versions are retained.' }}</p>
   {% if call %}<p class="scope-note">Campus: {{ campus_name }} · Planning year: {{ planning_year or 'Not set' }} · Submission closes: {{ call.deadline_at.strftime('%d %b %Y, %I:%M %p') if call.deadline_at else 'Not set' }}</p>{% endif %}
-  <p class="scope-note">Campus and planning year come from your submission link. They cannot be changed here.</p>
   {% if attempted and errors %}<p class="hub-state hub-state--error" role="alert">Submission not saved. Review the highlighted fields below and try again.</p>{% endif %}
   {{ form_errors(errors) }}
   <p class="hub-state" role="status" aria-live="polite" data-submit-state hidden>Preparing submission…</p>
   <form method="post" enctype="multipart/form-data" class="hub-form" aria-labelledby="proposal-heading" data-public-submit data-no-draft>
     {% include 'partials/csrf_field.html' %}
-    <label class="field"><span>Proposal title</span><input name="title" value="{{ values.get('title','') }}" maxlength="200" autocomplete="off"></label>
-    <label class="field"><span>Planning alignment</span><textarea name="planning_alignment" rows="3" maxlength="2000" autocomplete="off">{{ values.get('planning_alignment','') }}</textarea></label>
-    <fieldset>
-      <legend>Implementing unit</legend>
-      <label class="field"><span>Catalogued unit</span><select name="unit_id" {{ field_state('unit_id') }}>
-        <option value="">Other, for verification</option>
-        {% for unit in units %}<option value="{{ unit.id }}" {{ 'selected' if values.get('unit_id') == unit.id }}>{{ unit.name }}{% if unit.is_verified %} · Verified{% else %} · Pending verification{% endif %}</option>{% endfor %}
-      </select></label>{{ field_error('unit_id') }}
-      <p class="scope-note">Select a catalogued unit, or leave this as Other and enter the details below. Your campus Coordinator verifies the unit during review. No catalogue entry is created from this form.</p>
-      <label class="field"><span>College (if applicable)</span><input name="college" value="{{ values.get('college','') }}" maxlength="120" autocomplete="off"></label>
-      <label class="field"><span>Department or degree program (if applicable)</span><input name="department" value="{{ values.get('department','') }}" maxlength="150" autocomplete="off"></label>
-      <label class="field"><span>Other unit name, if not listed</span><input name="raw_unit_name" value="{{ values.get('raw_unit_name','') }}" maxlength="150" autocomplete="off"></label>
-    </fieldset>
-    <label class="field"><span>Department or office</span><input name="department_name" {{ field_state('department_name') }} autocomplete="organization" value="{{ values.get('department_name','') }}" required maxlength="150"></label>{{ field_error('department_name') }}
-    <label class="field"><span>Proponent</span><input name="proponent" {{ field_state('proponent') }} autocomplete="name" value="{{ values.get('proponent','') }}" required maxlength="150"></label>{{ field_error('proponent') }}
-    <label class="field"><span>Contact number or address</span><input name="contact" {{ field_state('contact') }} value="{{ values.get('contact','') }}" required maxlength="200" autocomplete="off"></label>{{ field_error('contact') }}
+    <label class="field"><span>Completed proposal (PDF or DOCX, 10 MB maximum)</span><input type="file" name="proposal" {{ field_state('proposal') }} accept=".pdf,.docx" {% if not previous or previous.requires_new_pdf %}required{% endif %}></label>{{ field_error('proposal') }}
+    {% if previous and not previous.requires_new_pdf %}<p class="scope-note">Leave the file empty to reuse the previous proposal document.</p>{% endif %}
+    <label class="field"><span>College, department or office</span><select name="unit_id" {{ field_state('unit_id') }}>
+      <option value="">Other / not listed</option>
+      {% if affiliations %}<optgroup label="{{ campus_name }} colleges">
+        {% for name in affiliations %}<option value="affiliation:{{ name }}" {{ 'selected' if values.get('unit_choice') == ('affiliation:' ~ name) }}>{{ name }}</option>{% endfor %}
+      </optgroup>{% endif %}
+      {% if units %}<optgroup label="Campus departments and offices">
+        {% for unit in units %}<option value="{{ unit.id }}" {{ 'selected' if values.get('unit_id') == unit.id }}>{{ unit.name }}</option>{% endfor %}
+      </optgroup>{% endif %}
+    </select></label>{{ field_error('unit_id') }}
+    <p class="scope-note">If your unit is not listed, the Coordinator will check it in your proposal.</p>
+    <label class="field"><span>Contact person</span><input name="proponent" {{ field_state('proponent') }} autocomplete="name" value="{{ values.get('proponent','') }}" required maxlength="150"></label>{{ field_error('proponent') }}
     <label class="field"><span>Contact email</span><input type="email" name="email" {{ field_state('email') }} value="{{ values.get('email','') }}" required maxlength="150" autocomplete="email" spellcheck="false"></label>{{ field_error('email') }}
-    <label class="field"><span>Completed proposal (PDF or DOCX, 10 MB maximum)</span><input type="file" name="proposal" {{ field_state('proposal') }} accept=".pdf,.docx" required></label>{{ field_error('proposal') }}
-    {% if previous and previous.requires_new_pdf %}<p class="scope-note">This correction requires a new PDF.</p>{% endif %}
+    <p class="scope-note">We will use the proposal title from the document when it can be read.</p>
     <button class="btn btn--primary" type="submit" data-submit-button>{{ 'Submit Revised Proposal' if previous else 'Submit Proposal' }}</button>
   </form>
   <script>

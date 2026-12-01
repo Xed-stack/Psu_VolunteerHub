@@ -9,6 +9,7 @@ from flask import Blueprint, abort, redirect, render_template, request, url_for
 
 from app.models import db
 from app.models.event import Campus
+from app.campuses import campus_affiliations
 from app.models.simple_hub import DepartmentProposal, ImplementingUnit, ProposalCall
 from app.services import hub_documents as docs
 from app.services import hub_tracking as tracking
@@ -43,7 +44,7 @@ def _call(token):
 
 def _submission(call, values, document, previous=None):
     unit = db.session.get(ImplementingUnit, values['unit_id']) if values['unit_id'] else None
-    uncatalogued = bool(values['raw_unit_name']) and unit is None
+    uncatalogued = unit is None
     proposal = DepartmentProposal(
         reference=tracking.next_reference(DepartmentProposal, 'DP'),
         version=(previous.version + 1) if previous else 1,
@@ -69,25 +70,39 @@ def _form_values():
     values = {key: request.form.get(key, '').strip()[:limit]
               for key, limit in _TEXT_FIELDS.items()}
     raw_unit = request.form.get('unit_id', '').strip()
+    values['unit_choice'] = raw_unit
     values['unit_id'] = int(raw_unit) if raw_unit.isdigit() else None
     return values
 
 
 def _validate(values, call):
     errors = {}
-    if not values['department_name']:
-        errors['department_name'] = 'Enter your department or office name.'
     if not values['proponent']:
-        errors['proponent'] = 'Enter the proponent name.'
-    if not values['contact']:
-        errors['contact'] = 'Enter a contact number or address.'
+        errors['proponent'] = 'Enter a contact person.'
     if not values['email'] or '@' not in values['email']:
         errors['email'] = 'Enter a valid contact email.'
-    if values['unit_id'] and not db.session.get(ImplementingUnit, values['unit_id']):
-        errors['unit_id'] = 'Choose a listed implementing unit.'
-    elif (values['unit_id'] and
-          db.session.get(ImplementingUnit, values['unit_id']).campus_id != call.campus_id):
+    unit = db.session.get(ImplementingUnit, values['unit_id']) if values['unit_id'] else None
+    choice = values['unit_choice']
+    affiliation = choice.removeprefix('affiliation:') if choice.startswith('affiliation:') else None
+    campus = db.session.get(Campus, call.campus_id)
+    if choice and not values['unit_id'] and affiliation is None:
+        errors['unit_id'] = 'Choose a listed unit or Other / not listed.'
+    elif affiliation is not None and affiliation not in campus_affiliations(campus):
         errors['unit_id'] = 'Choose a unit listed for this campus.'
+    elif values['unit_id'] and not unit:
+        errors['unit_id'] = 'Choose a listed implementing unit.'
+    elif unit and unit.campus_id != call.campus_id:
+        errors['unit_id'] = 'Choose a unit listed for this campus.'
+    elif unit:
+        values['department_name'] = unit.name
+        values['raw_unit_name'] = ''
+    elif affiliation:
+        values['department_name'] = affiliation
+        values['raw_unit_name'] = affiliation
+        values['college'] = affiliation
+    else:
+        values['department_name'] = values['raw_unit_name'] or values['department_name'] or 'Other / not listed'
+    values['contact'] = values['contact'] or values['email']
     return errors
 
 
@@ -96,10 +111,12 @@ def _form_context(call, values, errors, heading, previous=None, document_error=N
     campus = db.session.get(Campus, call.campus_id)
     units = ImplementingUnit.query.filter_by(campus_id=call.campus_id).order_by(
         ImplementingUnit.kind, ImplementingUnit.name).all()
+    affiliations = [name for name in campus_affiliations(campus)
+                    if name not in {unit.name for unit in units}]
     year = call.year or (call.memorandum.year if call.memorandum else None)
     return dict(call=call, values=values, errors=errors, heading=heading, previous=previous,
                 campus_name=campus.name if campus else 'Your campus',
-                planning_year=year, units=units, attempted=attempted)
+                planning_year=year, units=units, affiliations=affiliations, attempted=attempted)
 
 
 @public_bp.route('/proposals/<token>', methods=['GET', 'POST'])
@@ -116,7 +133,8 @@ def submit(token):
         values = _form_values()
         errors = _validate(values, call)
         try:
-            document, _ = save_document(request.files.get('proposal'))
+            document, extracted = save_document(request.files.get('proposal'))
+            values['title'] = values['title'] or extracted.get('title', '')
         except ValueError as exc:
             errors['proposal'] = str(exc)
             document = None
@@ -132,6 +150,7 @@ def submit(token):
     else:
         values = dict.fromkeys(_TEXT_FIELDS, '')
         values['unit_id'] = None
+        values['unit_choice'] = ''
         errors = {}
     return render_template('public/form.html',
                            **_form_context(call, values, errors,
@@ -173,14 +192,25 @@ def revise(token):
             abort(429, description='Too many submissions. Wait a moment and try again.')
         values = _form_values()
         errors = _validate(values, call)
+        if not values['unit_choice'] and not request.form.get('raw_unit_name') and not request.form.get('department_name'):
+            values['department_name'] = previous.department_name
+            values['raw_unit_name'] = previous.raw_unit_name or ''
+        if not request.form.get('contact'):
+            values['contact'] = (values['email'] if previous.contact == previous.email
+                                 else previous.contact)
+        if not request.form.get('title'):
+            values['title'] = previous.title or ''
         upload = request.files.get('proposal')
-        if previous.requires_new_pdf and not (upload and upload.filename):
+        document = previous.document
+        if upload and upload.filename:
+            try:
+                document, extracted = save_document(upload)
+                values['title'] = (request.form.get('title', '').strip()
+                                   or extracted.get('title', '') or values['title'])
+            except ValueError as exc:
+                errors['proposal'] = str(exc)
+        elif previous.requires_new_pdf:
             errors['proposal'] = 'A new PDF is required for this correction.'
-        try:
-            document, _ = save_document(upload)
-        except ValueError as exc:
-            errors['proposal'] = str(exc)
-            document = None
         if not errors:
             proposal = _submission(call, values, document, previous=previous)
             notify_campus_coordinators(call.campus_id, 'Proposal revision resubmitted',
@@ -191,6 +221,9 @@ def revise(token):
     else:
         values = {key: getattr(previous, key, '') or '' for key in _TEXT_FIELDS}
         values['unit_id'] = previous.unit_id
+        values['unit_choice'] = (str(previous.unit_id) if previous.unit_id else
+                                 'affiliation:' + previous.college if previous.college and
+                                 previous.college in campus_affiliations(db.session.get(Campus, call.campus_id)) else '')
         errors = {}
     return render_template('public/form.html',
                            **_form_context(call, values, errors,

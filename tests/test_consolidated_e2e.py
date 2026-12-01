@@ -107,30 +107,97 @@ def data_for(title='Community outreach', unit_name='New Extension Unit', **extra
     return data
 
 
-def release_call(app):
+def create_published_call(app):
     director = login(app.test_client(), app, 'director')
     created = director.post('/hub/calls/new', data={
         'title': f'{YEAR} annual call', 'year': str(YEAR),
-        'campuses': [str(app.extra['campuses']['Lingayen'].id),
-                     str(app.extra['campuses']['Urdaneta'].id)],
-        'priority_summary': 'Health, lifelong learning and volunteerism',
-        'document': pdf('call.pdf')}, content_type='multipart/form-data')
+        'university_target': '12',
+        'planning_reference_id': 'EA-2026-01'})
     assert created.status_code == 302, created.get_data(as_text=True)[:400]
     memo = CallMemorandum.query.filter_by(year=YEAR).first()
     assert memo is not None and memo.planning_reference == 'Extension Agenda'
-    assert memo.planning_reference_id is None and memo.planning_verified is False
-    assert memo.university_target is None
-    target = director.post(f'/hub/calls/{memo.id}/target', data={'university_target': '12'})
-    assert target.status_code == 302
+    assert memo.planning_reference_id == 'EA-2026-01' and memo.planning_verified is False
     assert memo.university_target == 12
+    assert memo.status == 'released'
+    assert len(memo.target_campuses) == Campus.query.count() == 9
+    assert memo.document == {}
+    for key in ('coordinator_l', 'coordinator_u'):
+        assert Notification.query.filter_by(user_id=app.extra['users'][key],
+            title='Annual call published').count() == 1
     call_view = director.get(f'/hub/calls/{memo.id}', follow_redirects=True)
     assert call_view.status_code == 200
     selected = director.get(f'/api/v1/workspaces/proposals?tab=call&year={YEAR}&record={memo.id}').json['selected']
-    assert selected['planning_reference_identifier'] is None
+    assert selected['planning_reference_identifier'] == 'EA-2026-01'
     assert not selected['planning_verified']
-    assert director.post(f'/hub/calls/{memo.id}/release').status_code == 302
-    assert memo.status == 'released'
+    assert selected['status_label'] == 'Published'
     return memo
+
+
+def test_coordinators_see_published_university_call_for_every_campus(hub):
+    with hub.app_context():
+        memo = create_published_call(hub)
+        published_calls = ProposalCall.query.filter_by(memorandum_id=memo.id).all()
+        assert len(published_calls) == 9
+        assert all(row.public_token and not row.is_open for row in published_calls)
+        memo.target_campuses = [hub.extra['campuses']['Lingayen'].id]
+        db.session.commit()
+
+        coordinator = login(hub.test_client(), hub, 'coordinator_u')
+        campus_call = ProposalCall.query.filter_by(
+            memorandum_id=memo.id, campus_id=hub.extra['campuses']['Urdaneta'].id).one()
+        public_url = f'/public/proposals/{campus_call.public_token}'
+        response = coordinator.get(f'/api/v1/workspaces/proposals?tab=call&year={YEAR}')
+        assert response.status_code == 200
+        call = next(row for row in response.json['rows'] if row['id'] == memo.id)
+        assert call['title'] == memo.title
+        assert call['status_label'] == 'Published'
+        assert call['university_target'] == memo.university_target
+        assert call['call_actions']['open']
+        assert call['call_actions']['public'] == public_url
+
+        db.session.delete(campus_call)
+        db.session.commit()
+        missing = coordinator.get(f'/api/v1/workspaces/proposals?tab=call&year={YEAR}')
+        initialize = next(row for row in missing.json['rows'] if row['id'] == memo.id)['call_actions']['initialize']
+        assert coordinator.post(initialize).status_code == 302
+        restored = ProposalCall.query.filter_by(
+            memorandum_id=memo.id, campus_id=hub.extra['campuses']['Urdaneta'].id).one()
+        assert coordinator.post(initialize).status_code == 302
+        assert ProposalCall.query.filter_by(memorandum_id=memo.id,
+            campus_id=restored.campus_id).count() == 1
+        public_url = f'/public/proposals/{restored.public_token}'
+
+        selected = coordinator.get(
+            f'/api/v1/workspaces/proposals?tab=call&year={YEAR}&record={memo.id}')
+        assert selected.status_code == 200
+        assert selected.json['selected']['status_label'] == 'Published'
+        assert coordinator.get(f'/hub/calls/{memo.id}/open').status_code == 200
+        invalid = coordinator.post(f'/hub/calls/{memo.id}/open', data={
+            'close_in_days': '0', 'campus_commitment': '7'},
+            headers={'Accept': 'application/json'})
+        assert invalid.status_code == 400
+        now = datetime.utcnow()
+        opened = coordinator.post(f'/hub/calls/{memo.id}/open', data={
+            'close_in_days': '10',
+            'campus_commitment': '7'})
+        assert opened.status_code == 302
+        campus_call = ProposalCall.query.filter_by(
+            memorandum_id=memo.id, campus_id=hub.extra['campuses']['Urdaneta'].id).one()
+        assert campus_call.is_open and campus_call.campus_commitment == 7
+        assert now <= campus_call.opens_at <= datetime.utcnow()
+        assert campus_call.deadline_at - campus_call.opens_at == timedelta(days=10)
+        same_deadline = campus_call.deadline_at
+        assert coordinator.post(f'/hub/calls/{memo.id}/open', data={
+            'campus_commitment': '8'}).status_code == 302
+        assert campus_call.deadline_at == same_deadline
+        refreshed = coordinator.get(f'/api/v1/workspaces/proposals?tab=call&year={YEAR}')
+        refreshed_call = next(row for row in refreshed.json['rows'] if row['id'] == memo.id)
+        assert refreshed_call['periods'][0]['commitment'] == 8
+        assert refreshed_call['call_actions']['public'] == public_url
+        assert coordinator.post(f'/hub/calls/{memo.id}/close').status_code == 302
+        closed = coordinator.get(f'/api/v1/workspaces/proposals?tab=call&year={YEAR}')
+        closed_call = next(row for row in closed.json['rows'] if row['id'] == memo.id)
+        assert closed_call['call_actions']['public'] == public_url
 
 
 def open_calls(app, memo):
@@ -149,7 +216,7 @@ def open_calls(app, memo):
         form = anon(app).get(f'/public/proposals/{call.public_token}')
         body = form.get_data(as_text=True)
         assert form.status_code == 200
-        assert 'Campus and planning year come from your submission link' in body
+        assert 'Campus:' in body and 'Planning year:' in body
         assert '<input name="campus"' not in body and '<input name="year"' not in body
         result[key] = call
     return result
@@ -218,7 +285,7 @@ def test_full_two_campus_journey(hub):
     """Steps 1-9: Director call through consolidated, exported and OVPREI-reported results."""
     with hub.app_context():
         # 1. Director call, unconfigured planning reference, university target.
-        memo = release_call(hub)
+        memo = create_published_call(hub)
         calls = open_calls(hub, memo)
 
         # 2. Public department submissions, one per campus, no account needed.
@@ -667,7 +734,7 @@ def test_full_two_campus_journey(hub):
 def test_access_control_and_document_boundaries(hub):
     """Step 10: role/campus boundaries, unendorsed privacy and document parity."""
     with hub.app_context():
-        memo = release_call(hub)
+        memo = create_published_call(hub)
         calls = open_calls(hub, memo)
         proposal = public_submit(hub, calls['coordinator_l'], 'Lingayen private proposal')
         draft_report = HubReport(reference='QR-PRIVATE', year=YEAR, quarter=4, scope='quarterly',
