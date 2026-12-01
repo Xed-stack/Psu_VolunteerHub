@@ -484,6 +484,7 @@ function AdminWorkspace({ data }: { data: StaffData }) {
   const catTab = params.get('cat') === 'categories' ? 'categories' : 'skills';
   const catStatus = params.get('cat_status') === 'archived' ? 'archived' : 'active';
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [campus, setCampus] = useState('');
   const [role, setRole] = useState('');
   const [affiliation, setAffiliation] = useState('');
@@ -502,6 +503,12 @@ function AdminWorkspace({ data }: { data: StaffData }) {
       || item.email.toLowerCase().includes(search.toLowerCase())) &&
     (!campus || item.campus === campus) && (!role || item.role === role) &&
     (!affiliation || item.affiliation === affiliation));
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paged = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  useEffect(() => { setPage(1); }, [search, campus, role, affiliation]);
+  useEffect(() => { setPage(current => Math.min(Math.max(1, current), totalPages)); }, [visible.length]);
   const roles = Array.from(new Set([...users, ...deactivated].map(item => item.role))).sort();
   const items = (catTab === 'skills' ? data.skills || [] : data.categories || []).filter(item =>
     item.active === (catStatus === 'active') && (!search || item.name.toLowerCase().includes(search.toLowerCase())));
@@ -582,7 +589,7 @@ function AdminWorkspace({ data }: { data: StaffData }) {
         {visible.length ? <div className="ad-table-wrap" tabIndex={0} role="region" aria-label="Accounts">
           <table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th>
             <th scope="col">Campus</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
-            <tbody>{visible.map(row => <tr key={row.id}>
+            <tbody>{paged.map(row => <tr key={row.id}>
               <th scope="row">{row.name}</th><td>{row.email}</td><td>{row.role}</td>
               <td>{row.campus}</td>
               <td><span className={`ad-badge ad-badge--${row.status === 'Active' ? 'success' : 'neutral'}`}>{row.status}</span>
@@ -602,7 +609,12 @@ function AdminWorkspace({ data }: { data: StaffData }) {
           <p>Adjust your search or campus, role, and college affiliation filters.</p>
           <button className="ad-button" type="button" onClick={() => { setSearch(''); setCampus(''); setRole(''); setAffiliation(''); }}>Reset Filters</button>
         </div>}
-        <div className="ad-table-foot"><span>Showing {visible.length} of {rows.length} accounts · Page 1 of 1</span></div>
+        <div className="ad-table-foot"><span>Showing {paged.length} of {visible.length} accounts · Page {safePage} of {totalPages}</span>
+          {totalPages > 1 && <nav className="ad-pagination" aria-label="Account pages">
+            <button className="ad-action" type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Previous</button>
+            <button className="ad-action" type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>Next</button>
+          </nav>}
+        </div>
       </>}
     </div>}
 

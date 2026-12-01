@@ -117,7 +117,7 @@ def admin_dash():
     else:
         page_query = AuditLog.query.options(joinedload(AuditLog.actor)).order_by(
             AuditLog.created_at.desc(), AuditLog.id.desc())
-    pagination = page_query.paginate(page=page, per_page=25, error_out=False)
+    pagination = page_query.paginate(page=page, per_page=10, error_out=False)
     if page > max(pagination.pages, 1):
         return redirect(url_for('admin.admin_dash', tab=active_tab, campus_id=campus_id,
                                 search=search, role=role, college_affiliation=affiliation,
