@@ -790,6 +790,7 @@ def overview_metrics(filters, campus_id=None, live=None, endorsed=None):
             ('Campus', live['groups'][0][1], live['groups'][0][2]),
             ('Category', live['groups'][1][1], live['groups'][1][2]),
             ('Sustainable Development Goal', live['groups'][2][1], live['groups'][2][2]),
+            ('Sex', live['groups'][3][1], live['groups'][3][2]),
             ('Implementing unit', live['unit_groups'], url_for('hub.activities')),
             ('Reporting period', live['period_groups'], endorsed_url),
         ],
