@@ -201,29 +201,47 @@ function ExecutiveBrief({ data }: { data: Analytics }) {
 
 function Trends({ trends }: { trends: Analytics['trends'] }) {
   const series = [
-    ['conducted', 'Conducted activities'],
-    ['verified_presence', 'Verified presence'],
-    ['beneficiaries', 'Beneficiaries'],
+    { key: 'conducted', label: 'Conducted activities', color: 'var(--an-color-live)' },
+    { key: 'verified_presence', label: 'Verified presence', color: 'var(--an-color-endorsed)' },
+    { key: 'beneficiaries', label: 'Beneficiaries', color: 'var(--an-color-ok)' },
   ] as const;
+  const width = 420;
+  const height = 180;
+  const padX = 36;
+  const padY = 18;
+  const innerW = width - padX * 2;
+  const innerH = height - padY * 2;
+  const points = trends.points;
+  const xFor = (index: number) => padX + (points.length <= 1 ? innerW / 2 : (index / (points.length - 1)) * innerW);
   return <section className="an-card" aria-labelledby="an-trends">
     <h2 id="an-trends">Quarterly trend</h2>
-    <p>Q1–Q4 {year} from the same scoped sources. Each measure uses its own scale.</p>
-    {series.map(([key, label]) => {
-      const max = Math.max(1, ...trends.points.map(point => Number(point[key]) || 0));
-      return <div className="an-trend-series" key={key}>
-        <h3>{label}</h3>
-        <ul className="an-bars" aria-label={`${label} by quarter`}>
-          {trends.points.map(point => {
-            const amount = Number(point[key]);
-            return <li key={point.quarter}>
-              <span><a href={point.url}>{point.label}</a></span>
-              <span className="an-bar"><i style={{ width: `${Number.isFinite(amount) ? (amount / max) * 100 : 0}%` }} /></span>
-              <strong>{value(point[key])}</strong>
-            </li>;
-          })}
-        </ul>
-      </div>;
-    })}
+    <p>Q1–Q4 {year} from the same scoped sources. Each series scaled to its own maximum; exact values in the table below.</p>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Quarterly trend chart" className="an-trend-chart">
+      {[0, 0.25, 0.5, 0.75, 1].map(tick => (
+        <line key={tick} x1={padX} x2={width - padX} y1={padY + innerH * (1 - tick)} y2={padY + innerH * (1 - tick)} stroke="var(--analytics-line)" strokeWidth="1" />
+      ))}
+      {series.map(s => {
+        const max = Math.max(1, ...points.map(point => Number(point[s.key]) || 0));
+        const d = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${xFor(index)} ${padY + innerH * (1 - (Number(point[s.key]) || 0) / max)}`).join(' ');
+        return <g key={s.key}>
+          <path d={d} fill="none" stroke={s.color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          {points.map((point, index) => (
+            <circle key={index} cx={xFor(index)} cy={padY + innerH * (1 - (Number(point[s.key]) || 0) / max)} r="3.5" fill={s.color} />
+          ))}
+        </g>;
+      })}
+      {points.map((point, index) => (
+        <text key={index} x={xFor(index)} y={height - 2} textAnchor="middle" fontSize="11" fill="var(--analytics-muted)">{point.label}</text>
+      ))}
+    </svg>
+    <div className="an-legend">{series.map(s => <span key={s.key}><i className="an-legend-swatch" style={{ background: s.color }} />{s.label}</span>)}</div>
+    <table className="an-trend-table">
+      <thead><tr><th scope="col">Quarter</th>{series.map(s => <th key={s.key} scope="col">{s.label}</th>)}</tr></thead>
+      <tbody>{points.map(point => <tr key={point.quarter}>
+        <th scope="row">{point.label}</th>
+        {series.map(s => <td key={s.key}>{value(point[s.key])}</td>)}
+      </tr>)}</tbody>
+    </table>
     <p className="an-note">{trends.basis}</p>
   </section>;
 }
@@ -258,9 +276,10 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
   const sexRows = data.dimensions.find(group => group.label === 'Sex')?.rows || [];
   const sdgRows = data.dimensions.find(group => group.label === 'Sustainable Development Goal')?.rows || [];
   const maxCampus = Math.max(1, ...campusRows.map(row => row.count));
-  const maxCategory = Math.max(1, ...categoryRows.map(row => row.count));
-  const maxSex = Math.max(1, ...sexRows.map(row => row.count));
   const maxSdg = Math.max(1, ...sdgRows.map(row => row.count));
+  const sexTotal = sexRows.reduce((sum, row) => sum + (Number(row.count) || 0), 0);
+  const categoryColors = ['#00408b', '#f6bf22', '#728499', '#1b7a1b', '#a44b00', '#8b5cf6'];
+  const sexColors = ['#00408b', '#f6bf22', '#728499', '#c9d2e3'];
   const reporting = data.attention.reporting;
   const overview = data.overview;
   const deadline = data.attention.configuration.find(row => row.label === 'Reporting deadline');
@@ -323,18 +342,20 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
       <section className="an-card" aria-labelledby="an-delivery">
         <h2 id="an-delivery">Live delivery by campus</h2>
         <p>Live {quarter && quarter !== '0' ? `Q${quarter}` : 'annual'} activities by campus. Operational counts, not endorsed totals. Exact values, no ranking.</p>
-        <ul className="an-bars">{campusRows.map(row => <li key={row.name}>
+        {campusRows.length ? <ul className="an-bars">{campusRows.map(row => <li key={row.name}>
           <span>{row.name}</span><span className="an-bar"><i style={{ width: `${(row.count / maxCampus) * 100}%` }} /></span><strong>{row.count}</strong>
-        </li>)}</ul>
+        </li>)}</ul> : <p className="an-empty-state">No live activities by campus in this scope.</p>}
         <p className="an-note">Live counts include every activity in scope, including campuses without an endorsed report.</p>
       </section>
       <section className="an-card" aria-labelledby="an-categories">
         <h2 id="an-categories">Live category breakdown</h2>
         <p>Live activity mix; each activity is counted once. Not part of endorsed totals.</p>
+        {categoryRows.length ? <>
         <div className="an-stack">
-          {categoryRows.map(row => <span key={row.name} style={{ flex: row.count }} title={`${row.name}: ${row.count}`} />)}
+          {categoryRows.map((row, idx) => <span key={row.name} style={{ flex: row.count, background: categoryColors[idx % categoryColors.length] }} title={`${row.name}: ${row.count}`} />)}
         </div>
-        <div className="an-legend">{categoryRows.map(row => <span key={row.name}>{row.name} · {row.count}</span>)}</div>
+        <div className="an-legend">{categoryRows.map((row, idx) => <span key={row.name}><i className="an-legend-swatch" style={{ background: categoryColors[idx % categoryColors.length] }} />{row.name} · {row.count}</span>)}</div>
+        </> : <p className="an-empty-state">No live activities in this scope.</p>}
         <p className="an-note">Beneficiaries reached: {value(data.endorsed.beneficiaries)}. Reported totals may include the same person in more than one activity.</p>
       </section>
     </div>
@@ -342,16 +363,47 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
       <section className="an-card" aria-labelledby="an-sex">
         <h2 id="an-sex">Live sex breakdown</h2>
         <p>Verified present attendance by recorded sex. Operational counts, not endorsed totals.</p>
-        {sexRows.length ? <ul className="an-bars">{sexRows.map(row => <li key={row.name}>
-          <span>{row.name}</span><span className="an-bar"><i style={{ width: `${(row.count / maxSex) * 100}%` }} /></span><strong>{row.count}</strong>
-        </li>)}</ul> : <p className="an-note">No verified presence records in this scope.</p>}
+        {sexRows.length && sexTotal > 0 ? (
+          <div className="an-donut-wrap">
+            <svg viewBox="0 0 120 120" role="img" aria-label="Verified presence by recorded sex" className="an-donut">
+              <circle cx="60" cy="60" r="44" fill="none" stroke="var(--analytics-line)" strokeWidth="18" />
+              {(() => {
+                const r = 44;
+                const circ = 2 * Math.PI * r;
+                let offset = 0;
+                return sexRows.map((row, idx) => {
+                  const count = Number(row.count) || 0;
+                  const len = (count / sexTotal) * circ;
+                  const el = <circle key={row.name} cx="60" cy="60" r={r} fill="none"
+                    stroke={sexColors[idx % sexColors.length]} strokeWidth="18"
+                    strokeDasharray={`${len} ${circ - len}`} strokeDashoffset={-offset}
+                    transform="rotate(-90 60 60)" />;
+                  offset += len;
+                  return el;
+                });
+              })()}
+              <text x="60" y="56" textAnchor="middle" fontSize="20" fontWeight="700" fill="var(--analytics-ink)">{sexTotal}</text>
+              <text x="60" y="74" textAnchor="middle" fontSize="10" fill="var(--analytics-muted)">verified present</text>
+            </svg>
+            <ul className="an-donut-legend">
+              {sexRows.map((row, idx) => (
+                <li key={row.name}>
+                  <span className="an-donut-swatch" style={{ background: sexColors[idx % sexColors.length] }} />
+                  <span>{row.name}</span>
+                  <strong>{row.count}</strong>
+                  <span className="an-donut-pct">{Math.round((Number(row.count) || 0) / sexTotal * 100)}%</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : <p className="an-empty-state">No verified presence records in this scope.</p>}
       </section>
       <section className="an-card" aria-labelledby="an-sdg">
         <h2 id="an-sdg">Live SDG usage</h2>
         <p>Activities tagged with a Sustainable Development Goal. Operational counts, not endorsed totals.</p>
         {sdgRows.length ? <ul className="an-bars">{sdgRows.map(row => <li key={row.name}>
           <span>{row.name}</span><span className="an-bar"><i style={{ width: `${(row.count / maxSdg) * 100}%` }} /></span><strong>{row.count}</strong>
-        </li>)}</ul> : <p className="an-note">No activities are tagged with an SDG in this scope.</p>}
+        </li>)}</ul> : <p className="an-empty-state">No activities are tagged with an SDG in this scope. Tag activities with an SDG in the activity form to populate this panel.</p>}
       </section>
     </div>
     <section className="an-section" aria-labelledby="an-sources">
@@ -367,7 +419,7 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
             const attainment = attainmentByCampus.get(row.campus);
             return <tr key={row.campus}><th scope="row">{row.campus}</th>
               <td>{value(row.commitment)}</td><td>{value(row.accomplishment)}</td>
-              <td>{percent(attainment?.attainment ?? null)}</td>
+              <td><div className="an-attain"><div className="an-attain-track"><div className="an-attain-fill" style={{ width: `${Math.min(100, Number(attainment?.attainment) || 0)}%` }} /></div><span>{percent(attainment?.attainment ?? null)}</span></div></td>
               <td>{report ? report.value : 'Not created'}</td>
               <td><span className={`an-badge ${included ? 'an-badge--success' : 'an-badge--warning'}`}>{included ? 'Included' : 'Excluded'}</span></td>
             </tr>;
