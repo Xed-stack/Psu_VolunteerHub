@@ -128,14 +128,13 @@ if (-not $pythonDependenciesReady) {
 if (-not $SkipFrontend) {
     $npm = Get-Command npm -ErrorAction SilentlyContinue
     if (-not $npm) {
-        Write-Host ""
-        Write-Host "WARNING: Node.js/npm was not found." -ForegroundColor Yellow
-        Write-Host "The server will start, but staff React pages need the built assets."
-        Write-Host "Install Node.js 20.19+ (or 22.12+) and run this script again."
-        Write-Host ""
+        Stop-Setup "Node.js/npm was not found. The staff React workspaces require Node.js 20.19+ (or 22.12+). Install Node.js, reopen this window, and run setup-windows.cmd again."
     } else {
         $nodeVersion = ""
         try { $nodeVersion = (& node --version).Trim() } catch { $nodeVersion = "unknown" }
+        if ($nodeVersion -notmatch '^v(20\.(19|[2-9]\d|[1-9]\d{2,})|2[2-9]\.|[3-9]\d\.)') {
+            Stop-Setup "Node.js $nodeVersion found. The staff React workspaces require Node.js 20.19+ or 22.12+. Install a supported version and run setup-windows.cmd again."
+        }
         $vite = Join-Path $root "node_modules\.bin\vite.cmd"
         $nodeDependenciesReady = $false
         if (Test-Path $vite) {
@@ -158,6 +157,17 @@ if (-not $SkipFrontend) {
         & $npm.Source run build:react
         if ($LASTEXITCODE -ne 0) {
             Stop-Setup "The Vite build failed; the React workspaces would return 503."
+        }
+
+        $manifestPath = Join-Path $root "static\build\.vite\manifest.json"
+        if (-not (Test-Path $manifestPath)) {
+            Stop-Setup "The React build completed without creating its Vite manifest. Check the build output and run setup again."
+        }
+        $manifest = Get-Content -Raw $manifestPath | ConvertFrom-Json
+        foreach ($entry in @("ui/overview/main.tsx", "ui/proposals/main.tsx", "ui/activities/main.tsx", "ui/reports/main.tsx", "ui/analytics/main.tsx", "ui/calendar/main.tsx", "ui/staff/main.tsx")) {
+            if (-not $manifest.PSObject.Properties[$entry]) {
+                Stop-Setup "The React build is missing workspace entry '$entry'. Run npm run build:react and check for build errors."
+            }
         }
     }
 }
