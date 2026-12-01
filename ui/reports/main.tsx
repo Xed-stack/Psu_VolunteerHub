@@ -56,11 +56,13 @@ function DirectorReportsBoard({ data, filters, apply }: {
   apply: (event: React.FormEvent<HTMLFormElement>) => void;
 }) {
   const reports = data.reports || [];
-  const endorsed = reports.filter(report => report.status === 'Endorsed' ||
-    report.status.toLowerCase().includes('endorsed')).length;
-  const drafts = reports.filter(report => report.status.toLowerCase().includes('draft')).length;
+  const forwarded = (status: string) => ['endorsed', 'submitted']
+    .some(state => status.toLowerCase().includes(state));
+  const endorsed = reports.filter(report => forwarded(report.status)).length;
   const consolidation = data.selected_consolidation || data.consolidations[0];
   const period = filters.quarter === '0' ? 'annual' : `Q${filters.quarter}`;
+  const scopeCampuses = data.campus_id ? 1 : data.campuses.length;
+  const deadlineLabel = data.deadline.configured ? data.deadline.label : 'Reporting deadline not configured';
   const analytics = new URL(location.href);
   analytics.searchParams.set('tab', 'analytics');
   return <div className="rp-board">
@@ -83,19 +85,19 @@ function DirectorReportsBoard({ data, filters, apply }: {
       <label>Campus<select name="campus_id" defaultValue={filters.campus}>
         <option value="">All campuses</option>{data.campuses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select></label>
-      <span className="rp-badge rp-badge--warning">Reporting deadline not configured</span>
+      <span className="rp-badge rp-badge--warning">{deadlineLabel}</span>
     </form>
     <div className="rp-metrics">
-      <div className="rp-metric"><span className="rp-metric-top"><span>Endorsed Q4 reports</span><span className="rp-badge rp-badge--success">Endorsed</span></span>
-        <strong>{endorsed} / {data.campuses.length}</strong><span className="rp-metric-src">{period} · Source: campus report directory</span></div>
+      <div className="rp-metric"><span className="rp-metric-top"><span>Endorsed {period} reports</span><span className="rp-badge rp-badge--success">Endorsed</span></span>
+        <strong>{endorsed} / {scopeCampuses}</strong><span className="rp-metric-src">{period} · Source: campus report directory</span></div>
       <div className="rp-metric"><span className="rp-metric-top"><span>Consolidation package</span><span className="rp-badge rp-badge--gold">Saved version</span></span>
         <strong>{consolidation ? `${consolidation.reference} v${consolidation.version}` : 'Not recorded'}</strong>
         <span className="rp-metric-src">{period} · {consolidation ? `${consolidation.status}` : 'No saved package'}</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Campus drafts excluded</span><span className="rp-badge rp-badge--warning">Live records</span></span>
-        <strong>{drafts}</strong><span className="rp-metric-src">Campus-private drafts are excluded until endorsed.</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Reporting deadline</span><span className="rp-badge rp-badge--warning">Unconfigured</span></span>
+      <div className="rp-metric"><span className="rp-metric-top"><span>Campuses without an endorsed report</span><span className="rp-badge rp-badge--warning">Coverage gap</span></span>
+        <strong>{Math.max(0, scopeCampuses - endorsed)}</strong><span className="rp-metric-src">{period} · Campus-private drafts are excluded until endorsed.</span></div>
+      <div className="rp-metric"><span className="rp-metric-top"><span>Reporting deadline</span><span className={`rp-badge rp-badge--${data.deadline.configured ? 'success' : 'warning'}`}>{data.deadline.configured ? 'Configured' : 'Unconfigured'}</span></span>
         <strong>{data.deadline.configured ? data.deadline.label : 'Not configured'}</strong>
-        <span className="rp-metric-src">Campus endorsement and submission dates not supplied</span></div>
+        <span className="rp-metric-src">{data.deadline.reference ? `Reference ${data.deadline.reference}` : 'Campus endorsement and submission dates not supplied'}</span></div>
     </div>
     <section className="rp-section" aria-labelledby="rp-directory-title">
       <div className="rp-section-head"><div><h2 id="rp-directory-title">Campus report directory</h2>
@@ -106,21 +108,21 @@ function DirectorReportsBoard({ data, filters, apply }: {
           {reports.length ? reports.map(report => <tr key={report.id}>
             <th scope="row">{report.campus}</th>
             <td className="rp-mono">{report.reference} v{report.version}</td>
-            <td><span className={`rp-badge rp-badge--${report.status.toLowerCase().includes('endorsed') ? 'success' : report.status.toLowerCase().includes('draft') ? 'warning' : 'danger'}`}>{report.status}</span></td>
-            <td>{report.status.toLowerCase().includes('endorsed') ? 'Endorsed report in scope' : report.status.toLowerCase().includes('draft') ? 'Campus-private draft' : 'Not created'}</td>
-            <td><a className="rp-action" href={report.url}>{report.status.toLowerCase().includes('endorsed') ? 'Open frozen report' : 'Inspect'}</a></td>
+            <td><span className={`rp-badge rp-badge--${forwarded(report.status) ? 'success' : report.status.toLowerCase().includes('draft') ? 'warning' : 'danger'}`}>{report.status}</span></td>
+            <td>{forwarded(report.status) ? 'Endorsed report in scope' : report.status.toLowerCase().includes('draft') ? 'Campus-private draft' : 'Not created'}</td>
+            <td><a className="rp-action" href={report.url}>{forwarded(report.status) ? 'Open frozen report' : 'Inspect'}</a></td>
           </tr>) : <tr><td colSpan={5}>No report versions are available for this period.</td></tr>}
         </tbody></table>
       </div>
       <div className="rp-table-foot"><span>Director access begins after campus endorsement.</span>
-        <span className="rp-badge rp-badge--warning">Reporting deadline not configured</span></div>
+        <span className="rp-badge rp-badge--warning">{deadlineLabel}</span></div>
     </section>
     <section className="rp-section rp-consolidation" aria-labelledby="rp-consolidation-title">
       <div className="rp-section-head"><div><h2 id="rp-consolidation-title">University consolidation</h2>
         <p>{endorsed} endorsed campus {endorsed === 1 ? 'version is' : 'versions are'} available; {data.campuses.length - endorsed} campuses are excluded.</p></div>
         <a className="rp-primary" href={data.consolidate_url || `/workspaces/reports?tab=consolidation&year=${filters.year}&quarter=${filters.quarter}`}>Open consolidation package</a></div>
       <div className="rp-notice"><strong>Exporting is not submission</strong>
-        <p>Exporting the saved package does not mark onward submission complete. OVPREI submission and receipt are recorded separately.</p></div>
+        <p>Exporting the saved package does not mark onward submission complete. OVPREI submission and receipt are recorded on each endorsed campus report, not on this consolidated package.</p></div>
     </section>
   </div>;
 }
@@ -137,11 +139,11 @@ function CoordinatorReportsBoard({ data, filters, apply, csrf }: {
   const period = quarter ? `Q${quarter}` : 'Annual';
   const campus = data.campus_name || directory[0]?.campus || 'Campus';
   const drafts = reports.filter(row => row.status.toLowerCase().includes('draft'));
-  const endorsedQuarterly = directory.filter(row => row.status === 'Endorsed' && row.year === year
-    && (row.scope === 'quarterly' || row.quarter !== null));
+  const endorsedQuarterly = directory.filter(row => ['Endorsed', 'Submitted'].includes(row.status)
+    && row.year === year && (row.scope === 'quarterly' || row.quarter !== null));
   const endorsedPeriods = Array.from(new Set(endorsedQuarterly.map(row => row.quarter).filter(Boolean))).sort();
-  const prior = directory.filter(row => row.status === 'Endorsed' && row.year === year
-    && row.quarter !== null && row.quarter !== quarter);
+  const prior = directory.filter(row => ['Endorsed', 'Submitted'].includes(row.status)
+    && row.year === year && row.quarter !== null && row.quarter !== quarter);
   const annual = directory.filter(row => row.scope === 'annual' || row.quarter === null);
   const progress = data.annual_progress;
 
@@ -217,9 +219,9 @@ function CoordinatorReportsBoard({ data, filters, apply, csrf }: {
       <div className="rp-metric"><span className="rp-metric-top"><span>Annual accomplishments</span><span className="rp-badge rp-badge--gold">{year} annual</span></span>
         <strong>{progress ? `${progress.actual} / ${progress.target}` : 'Not configured'}</strong>
         <span className="rp-metric-src">Endorsed quarterly accomplishments vs. campus call</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Deadline status</span><span className="rp-badge rp-badge--warning">Unconfigured</span></span>
+      <div className="rp-metric"><span className="rp-metric-top"><span>Deadline status</span><span className={`rp-badge rp-badge--${data.deadline.configured ? 'success' : 'warning'}`}>{data.deadline.configured ? 'Configured' : 'Unconfigured'}</span></span>
         <strong>{data.deadline.configured ? data.deadline.label : 'Not configured'}</strong>
-        <span className="rp-metric-src">Campus endorsement and submission dates not supplied</span></div>
+        <span className="rp-metric-src">{data.deadline.reference ? `Reference ${data.deadline.reference}` : 'Campus endorsement and submission dates not supplied'}</span></div>
     </div>
 
     <section className="rp-section" aria-labelledby="rp-selected-title">
@@ -499,6 +501,8 @@ function ConsolidationWorkspace({ data, csrf, year, quarter }: { data: Workspace
           <input type="hidden" name="csrf_token" value={csrf} />
           <button className="reports-button" type="submit">Endorse consolidation</button>
         </form></section>}
+      <section className="reports-panel"><h2>Onward submission</h2>
+        <p>Export the package above for onward submission. OVPREI submission and receipt are recorded on each endorsed campus report version, not on this consolidated package.</p></section>
       <a className="reports-text-link" href={`/workspaces/reports?tab=consolidation&year=${encodeURIComponent(year)}&quarter=${encodeURIComponent(quarter)}`}>Back to consolidation</a>
     </> : <>
       {(data?.role === 'director') && data.consolidate_url && <form className="reports-panel" method="post" action={data.consolidate_url}>

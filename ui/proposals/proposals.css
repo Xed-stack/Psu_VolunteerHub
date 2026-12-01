@@ -525,7 +525,10 @@
 .cd-review { display: grid; gap: 12px; }
 .cd-findings { margin: 0; padding: 12px; border: 1px solid var(--pr-line); border-radius: var(--pr-radius); }
 .cd-findings legend { padding: 0 4px; color: var(--pr-navy); font-weight: 600; font-size: 13px; }
-.cd-radio { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; }
+.cd-radio { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
+.cd-finding { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding: 4px 0; border-top: 1px solid var(--pr-line); }
+.cd-finding:first-of-type { border-top: 0; }
+.cd-finding-label { flex: 1 1 190px; color: var(--pr-ink); font-size: 13px; font-weight: 600; }
 .cd-field { display: grid; gap: 4px; color: var(--pr-muted); font-size: 12px; font-weight: 600; }
 .cd-field textarea { min-height: 72px; padding: 8px 10px; border: 1px solid var(--pr-line-strong); border-radius: var(--pr-radius); font: 400 13px/20px Inter, sans-serif; resize: vertical; }
 .cd-review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

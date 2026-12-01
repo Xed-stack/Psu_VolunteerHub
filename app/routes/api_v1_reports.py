@@ -286,9 +286,11 @@ def workspace_analytics():
 
     call_ids = [row.id for row in ProposalCall.query.filter(
         or_(ProposalCall.year == year, ProposalCall.year.is_(None)))]
-    proposals = DepartmentProposal.query.filter(
-        DepartmentProposal.call_id.in_(call_ids or [-1]),
-        DepartmentProposal.campus_id == campus).all() if campus else []
+    proposal_query = DepartmentProposal.query.filter(
+        DepartmentProposal.call_id.in_(call_ids or [-1]))
+    if campus:
+        proposal_query = proposal_query.filter(DepartmentProposal.campus_id == campus)
+    proposals = proposal_query.all()
     decisions = [(row.decided_at - row.submitted_at).days for row in proposals
                  if row.decided_at and row.submitted_at]
     confirmed = sum(row.status == 'confirmed' for row in proposals)
@@ -297,9 +299,11 @@ def workspace_analytics():
     awaiting = sum(row.status == 'confirmed' and row.id not in covered for row in proposals)
 
     ended_query = Event.query.filter(
-        Event.campus_id == campus, Event.lifecycle_status == 'approved',
+        Event.lifecycle_status == 'approved',
         Event.end_date.isnot(None), Event.end_date <= now,
         extract('year', Event.date) == year)
+    if campus:
+        ended_query = ended_query.filter(Event.campus_id == campus)
     if quarter:
         start = datetime(year, 3 * (quarter - 1) + 1, 1)
         end_month = 3 * quarter + 1
@@ -309,14 +313,16 @@ def workspace_analytics():
     ended = ended_query.all()
     ready = sum(not hub_reports.attendance_gaps(row.id) and not hub_reports.evidence_gaps(row.id)
                 for row in ended)
-    draft_reports = HubReport.query.filter_by(
-        campus_id=campus, year=year, status='draft').count()
+    draft_query = HubReport.query.filter_by(year=year, status='draft')
+    if campus:
+        draft_query = draft_query.filter_by(campus_id=campus)
+    draft_reports = draft_query.count()
     endorsed_campuses = HubReport.query.filter(
-        HubReport.status == 'endorsed', HubReport.year == year).filter(
+        HubReport.status.in_(('endorsed', 'submitted')), HubReport.year == year).filter(
         HubReport.quarter == quarter if quarter else True).with_entities(
         HubReport.campus_id).distinct().count()
     endorsed_scope = HubReport.query.filter(
-        HubReport.status == 'endorsed', HubReport.year == year)
+        HubReport.status.in_(('endorsed', 'submitted')), HubReport.year == year)
     if quarter:
         endorsed_scope = endorsed_scope.filter(HubReport.quarter == quarter)
     if campus:

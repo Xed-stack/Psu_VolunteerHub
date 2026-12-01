@@ -14,6 +14,12 @@ const questions = [
   ['aligned', 'Aligned With the Annual Call'],
 ] as const;
 
+function today() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
   actions: ReviewActions;
   findings?: ReviewFindings | null;
@@ -37,8 +43,9 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
     setPending(true);
     setNotice(undefined);
     const form = event.currentTarget;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     try {
-      const response = await fetch(form.action, {
+      const response = await fetch(submitter?.formAction || form.action, {
         method: 'POST', body: new FormData(form), credentials: 'same-origin',
         headers: { Accept: 'application/json' },
       });
@@ -60,47 +67,67 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
   if (!Object.keys(actions).length && !notice) return null;
   const disabled = pending || refreshing;
   const token = <input type="hidden" name="csrf_token" value={csrf} />;
+  const reviewAction = actions.findings || actions.accept;
   return <div className="cd-review" aria-labelledby="review-actions-title">
     {notice && <p ref={feedback} tabIndex={-1} className={notice.error ? 'proposal-review-error' : 'proposal-review-success'}
       role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
-    {actions.findings && <fieldset className="cd-findings" id="review-actions-title">
-      <legend>Findings</legend>
-      <form action={actions.findings} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
-        {token}
-        <fieldset disabled={disabled}>
-        {questions.map(([key, label]) => <label key={key} className="cd-radio">
-          <input type="radio" name={`finding_${key}`} value="yes" required
-            defaultChecked={findings?.[key] === true} /> <span>{label} <span className="pc-mono">EXT-AGENDA-2026-01</span></span>
-        </label>)}
-        <label className="cd-radio">
-          <input type="radio" name="finding_complete" value="no"
-            defaultChecked={findings?.complete === false} /> <span>Incomplete — required annexes missing</span>
+    {reviewAction ? <form action={reviewAction} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
+      {token}
+      <fieldset className="cd-findings" disabled={disabled}>
+        <legend id="review-actions-title">Findings</legend>
+        {questions.map(([key, label]) => <div key={key} className="cd-finding" role="group" aria-label={label}>
+          <span className="cd-finding-label">{label}</span>
+          <label className="cd-radio"><input type="radio" name={`finding_${key}`} value="yes" required
+            defaultChecked={findings?.[key] === true} /> <span>Yes</span></label>
+          <label className="cd-radio"><input type="radio" name={`finding_${key}`} value="no" required
+            defaultChecked={findings?.[key] === false} /> <span>No</span></label>
+        </div>)}
+        <label className="cd-field"><span>Review notes</span>
+          <textarea rows={3} maxLength={2000} name="finding_notes" defaultValue={findings?.notes || ''}
+            placeholder="Optional when saving or accepting; record the correction needed when returning." />
         </label>
-        <input type="hidden" name="finding_campus_owned" value="" />
-        <button type="submit" className="pc-button" disabled={disabled} hidden>Save Findings</button>
-        </fieldset>
-      </form>
-    </fieldset>}
-    <label className="cd-field"><span>Review notes</span>
-      <textarea rows={3} maxLength={2000} placeholder="Optional for acceptance; required when returning or rejecting."
-        name="note" form={actions.return ? 'cd-return-form' : undefined} /></label>
-    <div className="cd-review-grid">
-      {actions.return && <form id="cd-return-form" action={actions.return} method="post" onSubmit={submit} autoComplete="off" hidden>
-        {token}
-        <input type="hidden" name="needs_new_pdf" value="yes" />
-        <input type="date" name="return_deadline" />
-      </form>}
-      <label className="cd-field"><span>Correction deadline</span><input className="pc-input" type="date" name="return_deadline_date" /></label>
-      <label className="cd-field"><span>Replacement PDF on resubmission</span>
-        <select className="pc-input" name="replacement_pdf"><option>Yes — creates a new version</option><option>No — correction note only</option></select></label>
-    </div>
-    <p className="cd-note">Shown on the private receipt if returned.</p>
-    <div className="pc-actions cd-decision-actions">
-      {actions.accept && <form action={actions.accept} method="post" onSubmit={submit}>
-        {token}<button type="submit" className="pc-button" disabled={disabled}>✓ Accept for consolidation</button>
-      </form>}
-    </div>
+      </fieldset>
+      <p className="cd-note">Campus ownership plus completeness marks the revision's unit verified. Acceptance alone does not.</p>
+      <div className="pc-actions cd-decision-actions">
+        {actions.findings && <button type="submit" className="pc-button pc-button--quiet" disabled={disabled}>Save findings</button>}
+        {actions.accept && <button type="submit" formAction={actions.accept} className="pc-button" disabled={disabled}>✓ Accept for consolidation</button>}
+      </div>
+      {pending && <p role="status">Saving Review…</p>}
+    </form> : null}
+    {actions.return && <form action={actions.return} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
+      {token}
+      <fieldset className="cd-findings" disabled={disabled}>
+        <legend>Return for correction</legend>
+        <label className="cd-field"><span>Correction note <span className="pc-req">*</span></span>
+          <textarea rows={3} name="note" required minLength={3} maxLength={2000}
+            placeholder="What must the department correct before resubmitting?" /></label>
+        <div className="cd-review-grid">
+          <label className="cd-field"><span>Correction deadline <span className="pc-req">*</span></span>
+            <input className="pc-input" type="date" name="return_deadline" required min={today()} /></label>
+          <label className="cd-field"><span>Replacement PDF on resubmission</span>
+            <select className="pc-input" name="needs_new_pdf" defaultValue="no">
+              <option value="yes">Yes — a new PDF is required</option>
+              <option value="no">No — correction note only</option>
+            </select></label>
+        </div>
+      </fieldset>
+      <p className="cd-note">The deadline must fall in the same annual cycle and the private receipt shows the note.</p>
+      <div className="pc-actions cd-decision-actions">
+        <button type="submit" className="pc-button pc-button--danger" disabled={disabled}>Return with notes</button>
+      </div>
+    </form>}
+    {actions.reject && <form action={actions.reject} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
+      {token}
+      <fieldset className="cd-findings" disabled={disabled}>
+        <legend>Reject proposal</legend>
+        <label className="cd-field"><span>Rejection reason <span className="pc-req">*</span></span>
+          <textarea rows={2} name="reason" required minLength={3} maxLength={2000}
+            placeholder="Why is this revision outside the annual call scope?" /></label>
+      </fieldset>
+      <div className="pc-actions cd-decision-actions">
+        <button type="submit" className="pc-button pc-button--danger" disabled={disabled}>Reject proposal</button>
+      </div>
+    </form>}
     <p className="cd-note">Acceptance places this revision in the eligible pool; it does not automatically endorse the campus masterlist.</p>
-    {pending && <p role="status">Saving Review…</p>}
   </div>;
 }

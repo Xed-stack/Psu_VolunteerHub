@@ -13,9 +13,9 @@ from app.models import db
 from app.models.event import Attendance, Campus, Event, Registration
 from app.models.notification import notify_campus_coordinators, notify_directors, workflow_message
 from app.models.simple_hub import (ActivityEvidenceDecision, ApprovalDocument, CallMemorandum,
-                                   ProposalCall, DepartmentProposal, ProposalMasterlist,
-                                   ProposalMasterlistItem, ProposalUnitReview, ApprovalRecord,
-                                   HubActivityLink)
+                                   ProposalCall, DepartmentProposal, ImplementingUnit,
+                                   ProposalMasterlist, ProposalMasterlistItem, ProposalUnitReview,
+                                   ApprovalRecord, HubActivityLink)
 from app.services import hub_activity
 from app.services import hub_documents as docs
 from app.services import hub_tracking as tracking
@@ -147,6 +147,37 @@ def _tri_state(value):
     return True if value == 'yes' else (False if value == 'no' else None)
 
 
+def _verified_unit(proposal):
+    """Resolve the submitted unit to a catalogue row, cataloguing it only on verification.
+
+    Free-text submissions carry no unit_id. Confirming campus ownership and
+    completeness is the Coordinator's verification, so the named unit is added
+    to the campus directory once and linked to this proposal.
+    """
+    if proposal.unit_id:
+        return proposal.unit_id
+    name = (proposal.raw_unit_name or proposal.department_name or '').strip()[:150]
+    if not name:
+        return None
+    unit = ImplementingUnit.query.filter(
+        ImplementingUnit.campus_id == proposal.campus_id,
+        db.func.lower(ImplementingUnit.name) == name.lower()).first()
+    if unit is None:
+        unit = ImplementingUnit(campus_id=proposal.campus_id,
+                                kind='department' if proposal.department else 'other',
+                                name=name, is_verified=True,
+                                source='Coordinator verification',
+                                created_by_id=current_user.id)
+        db.session.add(unit)
+        db.session.flush()
+    else:
+        unit.is_verified = True
+        unit.source = unit.source or 'Coordinator verification'
+    proposal.unit_id = unit.id
+    proposal.uncatalogued = False
+    return unit.id
+
+
 def _record_findings(proposal, form):
     """Persist the Coordinator's campus-ownership, completeness and alignment decision."""
     fields = ('campus_owned', 'complete', 'aligned')
@@ -155,9 +186,8 @@ def _record_findings(proposal, form):
     values = {key: _tri_state(form.get('finding_' + key)) for key in fields}
     if any(value is None for value in values.values()):
         abort(400, description='Record campus ownership, completeness and alignment findings.')
-    if not proposal.unit_id:
-        proposal.uncatalogued = True
-    verified_unit_id = proposal.unit_id if values['campus_owned'] and values['complete'] else None
+    verified_unit_id = (_verified_unit(proposal)
+                        if values['campus_owned'] and values['complete'] else None)
     proposal.review_findings = dict(values, notes=(form.get('finding_notes') or '').strip()[:2000])
     proposal.unit_verified = bool(verified_unit_id)
     review = ProposalUnitReview.query.filter_by(proposal_id=proposal.id).first()
@@ -680,8 +710,6 @@ def proposal_return(proposal_id):
         abort(400, description='The correction deadline must fall in the same annual cycle and not be past.')
     if pdf_choice == 'yes':
         note = note + ' A new PDF is required.'
-    elif 'new pdf' not in note.lower():
-        abort(400, description='The return note must state whether a new PDF is required.')
     if proposal.status not in ('submitted', 'returned'):
         abort(409, description='Only submitted or returned proposals can be returned.')
     _record_findings(proposal, request.form)
@@ -754,6 +782,48 @@ def masterlists():
         flash('Masterlist draft created.', 'success')
         return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
     return redirect(url_for('workspaces.annual', tab='masterlist', year=request.args.get('year')))
+
+
+@hub_bp.route('/masterlists/<int:masterlist_id>/items', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def masterlist_items(masterlist_id):
+    """Replace the revision membership of a draft masterlist."""
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    if masterlist.status != 'draft':
+        abort(409, description='Only a draft masterlist can change its revision membership.')
+    ids = request.form.getlist('proposal_id', type=int)
+    accepted = _current_revisions(DepartmentProposal.query.filter(
+        DepartmentProposal.id.in_(ids or [-1]),
+        DepartmentProposal.call_id == masterlist.call_id,
+        DepartmentProposal.campus_id == masterlist.campus_id,
+        DepartmentProposal.status == 'accepted').all()) if ids else []
+    if not accepted:
+        abort(400, description='Keep at least one accepted revision in the masterlist.')
+    keep = {row.id: row for row in accepted}
+    current = {item.proposal_id for item in masterlist.items}
+    removed = 0
+    for item in list(masterlist.items):
+        if item.proposal_id not in keep:
+            db.session.delete(item)
+            removed += 1
+    added = 0
+    for proposal in accepted:
+        if proposal.id in current:
+            continue
+        db.session.add(ProposalMasterlistItem(masterlist_id=masterlist.id,
+                                              proposal_id=proposal.id,
+                                              proposal_version=proposal.version))
+        added += 1
+    if added or removed:
+        tracking.record_action(masterlist.reference, masterlist.version, 'draft',
+                               f'Updated revision membership: {added} added, {removed} removed',
+                               actor_id=current_user.id)
+    db.session.commit()
+    if _review_wants_json():
+        return jsonify(message='Masterlist membership saved.', added=added, removed=removed)
+    flash('Masterlist membership saved.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
 
 @hub_bp.route('/masterlists/<int:masterlist_id>')

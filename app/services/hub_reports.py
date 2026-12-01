@@ -266,7 +266,8 @@ def build_frozen(report):
                 distinct_person_supported=any(row['distinct_person_supported'] for row in activities),
                 beneficiary_basis=report.beneficiary_basis,
                 exclusions=[dict(row) for row in report.exclusions or []],
-                deadline=deadline_state(report),
+                deadline={key: (value.isoformat() if hasattr(value, 'isoformat') else value)
+                          for key, value in deadline_state(report).items()},
                 receipt_reference=receipt.reference if receipt else None,
                 receipt_at=receipt.received_at.isoformat() if receipt else None,
                 activities=activities, evidence_index=evidence_index,

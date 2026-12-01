@@ -58,6 +58,7 @@ type Option = { id: number; label: string };
 type Compose = {
   proposal_id: number; proposal_reference: string; proposal_version: number; proposal_title: string;
   unit: string; action: string; categories: string[]; max_slots: number; departments: string[];
+  approval_reference?: string | null; approval_authority?: string | null; approval_date?: string | null;
   values: Record<string, string[]>; partnership: { partnership_status?: string; agency_id?: string; additional_agency_ids?: string[] };
   capture_checks: string[]; cover: string | null;
   sdgs: Option[]; skills: Option[]; goals: Option[]; agencies: Option[];
@@ -650,12 +651,6 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
     <nav className="av-tabs ac-compose-tabs" aria-label="Activity views">
       <a href="#details" aria-current="page">Details</a><a href="#participants">Participants</a><a href="#documents">Documents</a><a href="#results">Results</a>
     </nav>
-    <section className="ac-compose-card ac-flow-card"><h2>New-Activity Creation Flow</h2>
-      <p>Entry points: Annual Proposals → Prepare Activity, or Needs Attention → Prepare Activity. This screen creates a new activity from a confirmed proposal; it does not edit an already-published activity.</p>
-      <span className="ac-flow-badge">Prototype handoff</span>
-      <label>Creation state<select defaultValue="ready" aria-label="Creation state"><option>ready</option><option>missing</option><option>invalid</option></select></label>
-      <a className="ac-action" href="/workspace/drafts">Open in Saved Drafts</a>
-    </section>
     <section className="ac-compose-card ac-form-card">
       <div className="ac-card-heading"><div><h2>Activity details</h2><p>Prefilled from {data.proposal_reference}. Saving a draft does not publish.</p></div><span className="ac-flow-badge">Unpublished draft</span></div>
       <ActionForm action={data.action} csrf={csrf} label="Save draft" className="activities-reference-form ac-compose-form">
@@ -716,11 +711,13 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
           I checked {key.replaceAll('_', ' ')} against the approved proposal.</label>)}
         <label><input type="checkbox" name="proposal_reviewed" value="yes" required /> I checked the posting details against the approved proposal.</label>
         </div></details>
-        <div className="ac-compose-actions"><button type="submit" name="save_draft" value="yes" formNoValidate>Save draft</button><button type="button" className="ac-secondary">Review publication</button><button type="button" className="ac-danger">Cancel activity</button></div>
+        <div className="ac-compose-actions"><button type="submit" name="save_draft" value="yes" formNoValidate>Save draft</button></div>
       </ActionForm>
     </section>
-    <div className="ac-compose-grid"><section className="ac-compose-card"><div className="ac-card-heading"><h2>Prefilled proposal linkage</h2><span className="ac-flow-badge ac-confirmed">Confirmed</span></div><dl className="ac-compose-kv"><div><dt>Proposal</dt><dd>{data.proposal_reference}</dd></div><div><dt>Institutional approval</dt><dd>BOR Res. 2026-39</dd></div><div><dt>Revision carried forward</dt><dd>Exact confirmed revision</dd></div></dl><p>Creating an activity does not re-open proposal selection.</p></section>
-      <section className="ac-compose-card"><h2>Clearance &amp; document requirements</h2><ul className="ac-requirements"><li>◉ Outreach &amp; Volunteer Evaluation Form <b>Required</b></li><li>✓ Impact Analysis Template <b>Marked not applicable</b></li><li>◉ Extension Terminal Report <b>Required</b></li><li>✓ Client Satisfaction Survey <b>Marked not applicable</b></li></ul><p>Applicability is decided per activity with a reason. The five forms are versioned uploads, not long online questionnaires.</p></section></div>
+    <div className="ac-compose-grid"><section className="ac-compose-card"><div className="ac-card-heading"><h2>Prefilled proposal linkage</h2><span className="ac-flow-badge ac-confirmed">Confirmed</span></div><dl className="ac-compose-kv"><div><dt>Proposal</dt><dd>{data.proposal_reference}</dd></div><div><dt>Institutional approval</dt><dd>{data.approval_reference
+        ? `${data.approval_reference}${data.approval_authority ? ` · ${data.approval_authority}` : ''}${data.approval_date ? ` · ${formatDate(data.approval_date)}` : ''}`
+        : 'Not recorded'}</dd></div><div><dt>Revision carried forward</dt><dd>Exact confirmed revision {data.proposal_version}</dd></div></dl><p>Creating an activity does not re-open proposal selection.</p></section>
+      <section className="ac-compose-card"><h2>Clearance &amp; document requirements</h2><p>Evidence-form applicability is decided per activity after the draft is saved, with a reason recorded for Required or Not applicable. No form is marked applicable yet.</p></section></div>
   </div>;
 }
 

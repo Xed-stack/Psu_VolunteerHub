@@ -28,7 +28,8 @@ type ProposalRow = {
 
 type ProposalAction = { action: string; actor_label: string; created_at: string | null;
   version: number; stage: string; reason: string | null };
-type MasterlistOption = { id: number; call_id: number; reference: string; title: string };
+type MasterlistOption = { id: number; call_id: number; reference: string; title: string;
+  department?: string; unit_verified?: boolean; version?: number };
 
 type ProposalWorkspace = {
   role: string;
@@ -53,7 +54,9 @@ type ProposalWorkspace = {
     items?: Array<{ proposal_id: number; reference: string; version: number; title: string; department: string;
       status: string; approval_authority: string | null; approval_identifier: string | null;
       decision_date: string | null; covered_revision: number | null;
-      batch_document_id: number | null; evidence_url: string | null; covered: boolean }>;
+      batch_document_id: number | null; evidence_url: string | null; covered: boolean;
+      unit_verified?: boolean; document?: { view_url: string; download_url: string } | null }>;
+    call_id?: number | null; endorsed_by?: string; endorsed_on?: string | null;
     coverage?: { covered: number; total: number };
     shared_documents?: Array<{ id: number; reference: string }>;
     masterlist_actions?: Record<string, string | null>;
@@ -68,6 +71,8 @@ type ProposalWorkspace = {
   campuses: Array<{ id: number; name: string }>;
   call_options: Array<{ id: number; label: string; status: string }>;
   masterlist_options: MasterlistOption[];
+  masterlist_total?: number;
+  masterlist_counts?: Partial<Record<'draft' | 'endorsed' | 'returned' | 'confirmed', number>>;
   actions: { new_call: string | null; create_masterlist: string | null; submissions: string; masterlists: string; calls: string };
 };
 
@@ -401,7 +406,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
   const call: any = data.selected?.kind === 'call' ? data.selected : data.rows[0];
   const periods = call?.periods || [];
   const commitments = periods.reduce((sum, period) => sum + (period.commitment || 0), 0);
-  const masterlists = data.masterlist_options;
+  const counts = data.masterlist_counts || {};
   return <div className="proposals-call-board pc-board">
     <header className="pc-head">
       <div><p className="pc-eyebrow">
@@ -417,7 +422,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
     </header>
     <nav className="pc-tabs" aria-label="Proposal sections">
       <a href={tabUrl('call')} aria-current="page">Calls</a>
-      <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{masterlists.length}</span></a>
+      <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{data.masterlist_total ?? 0}</span></a>
     </nav>
     <div className="pc-metrics">
       <div className="pc-metric"><span className="pc-metric-top"><span>University annual call</span><span className="pc-badge pc-badge--success">{call?.status_label || 'Not recorded'}</span></span>
@@ -426,9 +431,9 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
         <strong>{call?.planning_reference_identifier || 'Not configured'}</strong><span className="pc-metric-src">Document not supplied; reference shown as configured placeholder.</span></div>
       <div className="pc-metric"><span className="pc-metric-top"><span>Target vs. commitments</span><span className="pc-badge pc-badge--gold">2026 annual</span></span>
         <strong>{call?.university_target ?? 'Not recorded'} / {commitments || 'Not recorded'}</strong><span className="pc-metric-src">University target vs. summed campus commitments</span></div>
-      <div className="pc-metric"><span className="pc-metric-top"><span>Masterlist coverage</span><span className="pc-badge pc-badge--info">Live records</span></span>
-        <strong>{call?.coverage ? `${call.coverage.covered} / ${call.coverage.total} / 0` : masterlists.length}</strong>
-        <span className="pc-metric-src">Confirmed · endorsed · returned</span></div>
+      <div className="pc-metric"><span className="pc-metric-top"><span>Masterlists this cycle</span><span className="pc-badge pc-badge--info">Live records</span></span>
+        <strong>{counts.confirmed ?? 0} / {counts.endorsed ?? 0} / {counts.returned ?? 0}</strong>
+        <span className="pc-metric-src">Confirmed · endorsed · returned · {counts.draft ?? 0} draft</span></div>
     </div>
     <section className="pc-card" aria-labelledby="pc-call-title">
       <div className="pc-card-head"><div><h2 id="pc-call-title">University annual call</h2>
@@ -492,19 +497,20 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
       <div className="pc-card-head"><div><h2 id="pc-campus-title">Campus &amp; masterlist</h2>
         <p>Endorsed batches, unit coverage and authorization coverage. Unendorsed campus work stays private.</p></div></div>
       <div className="pc-table-wrap" tabIndex={0} role="region" aria-label="Campus and masterlist coverage">
-        <table><thead><tr><th scope="col">Campus</th><th scope="col">Masterlist</th><th scope="col">Commitment</th>
-          <th scope="col">Unit coverage</th><th scope="col">Masterlist state</th><th scope="col">Approval coverage</th></tr></thead>
+        <table><thead><tr><th scope="col">Campus</th><th scope="col">Endorsed masterlist</th><th scope="col">Commitment</th>
+          <th scope="col">Revisions</th><th scope="col">Endorsed on</th><th scope="col">Endorsed by</th></tr></thead>
           <tbody>{periods.length ? periods.map(period => {
-            const masterlist = masterlists.find(option => option.title.toLowerCase().includes(period.campus.toLowerCase()));
+            const covered = (call?.coverage || []).find((row: { campus: string }) => row.campus === period.campus);
             return <tr key={period.campus}><th scope="row">{period.campus}</th>
-              <td className="pc-mono">{masterlist?.reference || 'Not recorded'}</td>
-              <td>{period.commitment ?? 'Not recorded'}</td><td>Not recorded</td>
-              <td>{masterlist ? 'Recorded' : 'Not recorded'}</td><td>Not recorded</td></tr>;
+              <td className="pc-mono">{covered?.reference || 'Not endorsed'}</td>
+              <td>{period.commitment ?? 'Not recorded'}</td>
+              <td>{covered ? covered.revisions : '—'}</td>
+              <td>{covered?.endorsed_on ? formatDate(covered.endorsed_on) : '—'}</td>
+              <td>{covered?.endorsed_by || '—'}</td></tr>;
           }) : <tr><td colSpan={6}>No campus submission periods are recorded for this call.</td></tr>}</tbody>
         </table>
       </div>
-      <div className="pc-table-foot"><span>One authorization document may cover several proposal revisions.</span>
-        <span className="pc-badge pc-badge--warning">Reporting deadline not configured</span></div>
+      <div className="pc-table-foot"><span>Only endorsed campus masterlists appear here. One authorization document may cover several revisions.</span></div>
     </section>
   </div>;
 }
@@ -639,7 +645,7 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
     <nav className="pc-tabs" aria-label="Proposal sections">
       <a href={tabUrl('call')}>Calls</a>
       <a href={tabUrl('submissions')} aria-current="page">Submissions <span className="pc-count">{counts.all}</span></a>
-      <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{data.masterlist_options.length}</span></a>
+      <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{data.masterlist_total ?? 0}</span></a>
     </nav>
     <div className="pc-toolbar">
       <div className="pc-segmented" role="group" aria-label="Filter by review state">
@@ -871,7 +877,14 @@ function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }:
     { label: 'Institutional approval confirmed', meta: 'Director', state: 'upcoming' },
     { label: 'Activities prefilled', meta: 'Coordinator', state: 'upcoming' },
   ];
-  const docs = m.shared_documents || [];
+  const unverified = items.filter(item => !item.unit_verified).length;
+  const included = new Set(items.map(item => item.proposal_id));
+  const canEditMembership = !endorsed && !returned && Boolean(m.masterlist_actions?.items);
+  const membership = (data.masterlist_options || [])
+    .filter(option => !m.call_id || option.call_id === m.call_id)
+    .map(option => ({ ...option, verified: included.has(option.id)
+      ? Boolean(items.find(item => item.proposal_id === option.id)?.unit_verified)
+      : Boolean(option.unit_verified) }));
   return <section className="cd-detail" aria-label="Masterlist detail">
     <header className="cd-head">
       <div>
@@ -890,59 +903,60 @@ function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }:
       </li>)}
     </ol>
 
-    <div className="cd-doc-state">
-      <label>Document state<select className="pc-input" aria-label="Document state" defaultValue="uploaded">
-        <option value="uploaded">Uploaded — Awaiting Verification</option>
-        <option value="verified">Verified</option>
-        <option value="correction">Correction Required</option>
-      </select></label>
-    </div>
-
     <section className="cd-card" aria-labelledby="cd-ml-doc-title">
-      <div className="cd-card-head"><div><h3 id="cd-ml-doc-title">Endorsement &amp; authorization evidence</h3>
+      <div className="cd-card-head"><div><h3 id="cd-ml-doc-title">Campus endorsement record</h3>
         <p className="pc-mono">{m.reference} · {m.version}</p></div>
-        <span className="pc-badge pc-badge--warning">Uploaded — Awaiting Verification</span></div>
-      <div className="cd-doc-frame">
-        <div className="cd-doc-tools"><span className="pc-mono">BOR_Res_2026_41.pdf</span>
-          {docs.length > 0 && <a className="pc-button pc-button--quiet" href={docs[0].reference}>Download</a>}</div>
-        <div className="cd-doc-view" role="img" aria-label="Preview of endorsement evidence">
-          <div className="cd-paper">
-            <div className="cd-paper-head"><span className="cd-seal">PSU</span><span>PANGASINAN STATE UNIVERSITY<br />Extension Services</span></div>
-            <div className="cd-paper-title">VERIFICATION DOCUMENT</div>
-            {[85,72,80,60,88,70,55,82,65].map((w,i) => <div key={i} className="cd-paper-line" style={{ width: w + '%' }} />)}
-            <div className="cd-paper-foot">Annex · {m.reference}<span>Page 1 of 2</span></div>
-          </div>
-        </div>
-        <div className="cd-doc-foot"><span>Protected preview · 1.8 MB · PDF</span><span>Open full width</span></div>
-      </div>
-      <p className="cd-note">Opening the document does not verify it. No verification is recorded yet.</p>
-      <div className="pc-actions">
-        <span className="pc-badge pc-badge--info">Read-only for this role</span>
-        <button className="pc-button pc-button--quiet" type="button" disabled>Request correction</button>
-      </div>
+        <span className={`pc-badge ${endorsed ? 'pc-badge--success' : returned ? 'pc-badge--danger' : 'pc-badge--warning'}`}>
+          {m.endorsed_on ? `Endorsed ${new Date(m.endorsed_on).toLocaleDateString()}` : 'Not endorsed yet'}</span></div>
+      <dl className="cd-facts">
+        <div><dt>Endorsed by</dt><dd>{m.endorsed_by && m.endorsed_by !== '—' ? m.endorsed_by : 'Not recorded'}</dd></div>
+        <div><dt>Endorsed on</dt><dd>{m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : 'Not recorded'}</dd></div>
+        <div><dt>Included revisions</dt><dd>{items.length}</dd></div>
+        <div><dt>Approval evidence</dt><dd>{m.coverage?.covered ?? 0} of {m.coverage?.total ?? 0} revisions covered</dd></div>
+      </dl>
+      <p className="cd-note">Endorsement freezes this version. The Director records institutional approval evidence for each included revision.</p>
     </section>
 
     {returned && <div className="cd-return-notice">
       <strong>Returned by Director on {m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : '—'}</strong>
-      <p>{m.return_note || 'One uncatalogued unit is still pending verification. Verify the unit or remove the proposal, then re-endorse.'}</p>
+      <p>{m.return_note || 'The Director returned this batch for correction.'}</p>
     </div>}
 
     <div className="cd-grid">
       <section className="cd-card" aria-labelledby="cd-membership-title">
         <div className="cd-card-head"><div><h3 id="cd-membership-title">Proposal revision membership</h3>
-          <p>Accepted revisions populate this selection list. Selected: {items.length}.</p></div>
-          <span className="pc-badge pc-badge--info">{endorsed ? 'Read-only' : 'Editable'}</span></div>
-        <div className="cd-membership">
-          {items.length ? items.map(item => <label key={item.proposal_id} className="cd-member">
-            <input type="checkbox" defaultChecked disabled={endorsed} />
+          <p>Accepted revisions for this campus call. Selected: {items.length}.</p></div>
+          <span className="pc-badge pc-badge--info">{canEditMembership ? 'Editable' : 'Read-only'}</span></div>
+        {canEditMembership ? <form className="cd-membership" method="post"
+          action={m.masterlist_actions!.items!} aria-label="Edit proposal revision membership"
+          onSubmit={event => {
+            if (!event.currentTarget.querySelector('input[name="proposal_id"]:checked')) {
+              event.preventDefault();
+              window.alert('Keep at least one accepted revision in the masterlist.');
+            }
+          }}>
+          <input type="hidden" name="csrf_token" value={csrf} />
+          {membership.length ? membership.map(option => <label key={option.id} className="cd-member">
+            <input type="checkbox" name="proposal_id" value={option.id}
+              defaultChecked={included.has(option.id)} />
+            <span className="cd-member-body"><span className="cd-row-title">{option.title}</span>
+              <span className="pc-mono">{option.reference}{option.version ? ` v${option.version}` : ''}</span>
+              <span className="pc-row-meta">{option.department || 'Department not recorded'}</span></span>
+            <span className={`pc-badge pc-badge--${option.verified ? 'success' : 'warning'}`}>
+              {option.verified ? 'Verified' : 'Pending verification'}</span>
+          </label>) : <div className="pc-empty">No accepted revisions are available for this call.</div>}
+          <div className="pc-actions"><button className="pc-button" type="submit">Save membership</button></div>
+        </form> : <div className="cd-membership">
+          {items.length ? items.map(item => <div key={item.proposal_id} className="cd-member">
             <span className="cd-member-body"><span className="cd-row-title">{item.title}</span>
               <span className="pc-mono">{item.reference} v{item.version}</span>
-              <span className="pc-row-meta">{item.department}</span></span>
-            <span className={`pc-badge pc-badge--${(item as any).unit_verified ? 'success' : 'warning'}`}>
-              {(item as any).unit_verified ? 'Verified' : 'Pending verification'}</span>
-          </label>) : <div className="pc-empty">No revisions selected. Accept at least one proposal revision before endorsing the masterlist.</div>}
-        </div>
-        <p className="cd-note">Bulk membership selection is allowed; blanket review or approval shortcuts are not.</p>
+              <span className="pc-row-meta">{item.department}</span>
+              {item.document && <a className="proposals-link-button" href={item.document.view_url}>View proposal PDF</a>}</span>
+            <span className={`pc-badge pc-badge--${item.unit_verified ? 'success' : 'warning'}`}>
+              {item.unit_verified ? 'Verified' : 'Pending verification'}</span>
+          </div>) : <div className="pc-empty">No revisions selected. Accept at least one proposal revision before endorsing the masterlist.</div>}
+        </div>}
+        <p className="cd-note">Only accepted current revisions can be included; keep at least one revision in the batch.</p>
       </section>
 
       <div className="cd-right">
@@ -953,7 +967,7 @@ function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }:
           <ul className="cd-checklist">
             <li className="cd-check cd-check--done">At least one accepted revision is included.</li>
             <li className={`cd-check cd-check--${allVerified ? 'done' : 'blocked'}`}>Every included implementing unit is verified.
-              {!allVerified && <span className="pc-row-meta">1 uncatalogued unit remains pending verification.</span>}</li>
+              {!allVerified && <span className="pc-row-meta">{unverified} of {items.length} included revisions still need a verified implementing unit.</span>}</li>
             <li className="cd-check cd-check--done">No private draft is included.</li>
             <li className="cd-check cd-check--done">Endorsement freezes this version; later corrections create a new version.</li>
           </ul>
@@ -961,9 +975,8 @@ function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }:
             {endorsed ? <button className="pc-button" type="button" disabled>Endorsed — read-only</button> :
               <PostAction action={returned ? m.masterlist_actions?.revise : m.masterlist_actions?.endorse}
                 csrf={csrf} label={returned ? 'Re-endorse masterlist' : 'Endorse masterlist'} disabled={!allVerified} />}
-            <button className="pc-button pc-button--quiet" type="button" disabled={endorsed}>Save draft</button>
           </div>
-          {!allVerified && !endorsed && <p className="cd-note">Endorsement is disabled until the uncatalogued unit is verified or removed from the batch.</p>}
+          {!allVerified && !endorsed && <p className="cd-note">Verify the unit in the proposal's review findings, or remove that revision from the batch, before endorsing.</p>}
         </section>
         <section className="cd-card" aria-labelledby="cd-version-title">
           <div className="cd-card-head"><div><h3 id="cd-version-title">Version history</h3></div></div>
@@ -1004,6 +1017,8 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     <dl className="proposal-review-facts">
       <div><dt>Campus</dt><dd>{selected.campus || 'Not recorded'}</dd></div>
       <div><dt>Status</dt><dd>{selected.status_label || selected.status || 'Not recorded'}</dd></div>
+      <div><dt>Endorsed by</dt><dd>{selected.endorsed_by && selected.endorsed_by !== '—' ? selected.endorsed_by : 'Not recorded'}</dd></div>
+      <div><dt>Endorsed on</dt><dd>{selected.endorsed_on ? formatDate(selected.endorsed_on) : 'Not recorded'}</dd></div>
       {selected.confirmation_reference && <div><dt>Confirmation reference</dt><dd>{selected.confirmation_reference}</dd></div>}
       {selected.return_note && <div><dt>Director note</dt><dd>{selected.return_note}</dd></div>}
     </dl>
@@ -1019,6 +1034,7 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     </details>}
     {selected.items?.length ? <ul className="proposal-history">{selected.items.map(item => <li key={item.proposal_id}>
       <strong>{item.reference} v{item.version} · {item.title}</strong><span>{item.department} · {item.status}</span>
+      {item.document && <a href={item.document.view_url}>View proposal PDF</a>}
       {item.covered ? <span>{item.approval_authority} · {item.approval_identifier} · {item.decision_date ? formatDate(item.decision_date) : 'Date not recorded'} · Revision {item.covered_revision}</span>
         : <span>Institutional approval evidence incomplete.</span>}
       {item.evidence_url && <a href={item.evidence_url}>View approval evidence</a>}

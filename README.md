@@ -8,6 +8,33 @@ For a new Railway presentation database with the existing four logins, 25 AOP
 goals and a full 2026 activity year, use the
 [Railway year dataset runbook](docs/operations/RAILWAY_YEAR_DATASET.md).
 
+## Load the 2026 dataset
+
+`seed-2026` builds a complete 2026 cycle on an empty database: staff and
+volunteer accounts, the released annual call with campus commitments,
+proposals, masterlists with approval records, activities with attendance and
+evidence, quarterly campus reports, the university consolidation, OVPREI
+submission and receipts, reporting deadlines, and campus AOP commitments.
+References, frozen report snapshots and consolidation totals are produced by
+the same services normal use calls, so Home, Proposals, Activities, Reports &
+Analytics, Calendar, Partners and Needs Attention all open with consistent
+records.
+
+Use an empty SQLite file; the command refuses a database that already holds
+2026 hub records and never runs against production configuration. Both the
+configured URL and `--database` must point at the same absolute path:
+
+```bash
+DB="$(pwd)/instance/seed-2026.db"
+DATABASE_URL="sqlite:///$DB" python -m flask --app app.py seed-2026 --database "$DB" --yes
+DATABASE_URL="sqlite:///$DB" python -m flask --app app.py run
+```
+
+Sign in with `director@psu.edu`, a campus coordinator such as
+`coordinator@psu.edu`, or `student@psu.edu`; every seeded account uses
+`password`. For MySQL, point `DATABASE_URL` at an empty schema and pass the
+schema name to `--database` instead of a file path.
+
 Start with [HANDOFF.md](HANDOFF.md#current-handoff-31-october-2026) for current
 workspace state, decisions, verification, and handoff rules. The complete
 developer/operator/user reference is [System Documentation](docs/SYSTEM_DOCUMENTATION.md).

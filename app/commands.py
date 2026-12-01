@@ -379,6 +379,28 @@ def seed_simple_hub_demo_command(database):
     click.echo(f'Simple Hub demo: {result}.')
 
 
+@click.command('seed-2026')
+@click.option('--database', help='Database name or SQLite path already configured in DATABASE_URL.')
+@click.option('--yes', 'confirmed', is_flag=True, help='Skip the confirmation prompt.')
+@with_appcontext
+def seed_2026_command(database, confirmed):
+    """Load the complete 2026 annual cycle into an empty local database."""
+    from app.seed_2026 import SeedRefused, seed_year_2026
+    database = database or db.engine.url.database
+    if not confirmed and not click.confirm(
+            f'Create 2026 accounts, proposals, activities and reports in {database}?'):
+        raise click.ClickException('No changes made.')
+    try:
+        result = seed_year_2026(database)
+    except SeedRefused as exc:
+        raise click.ClickException(str(exc)) from None
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise click.ClickException('Seeding failed; no records were committed.') from None
+    click.echo(f'2026 dataset ready: {result}. Sign in with director@psu.edu, '
+               'coordinator@psu.edu or student@psu.edu and password "password".')
+
+
 @click.command('seed-home-demo')
 @click.option('--database', required=True, help='Approved isolated React preview SQLite path.')
 @with_appcontext
@@ -420,6 +442,7 @@ def register_commands(app):
     app.cli.add_command(migrate_consolidated_design_command)
     app.cli.add_command(seed_simple_hub_demo_command)
     app.cli.add_command(seed_home_demo_command)
+    app.cli.add_command(seed_2026_command)
 
 
 @click.command('sync-campus-catalogue')

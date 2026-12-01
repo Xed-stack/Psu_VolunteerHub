@@ -34,7 +34,7 @@ def _home_context(year, campus_id, quarter=0):
     from app.models.event import Campus
     from app.models.user import User
     from app.models.simple_hub import ProposalCall, DepartmentProposal, ProposalMasterlist
-    from app.services import hub_analytics, hub_tracking
+    from app.services import hub_analytics, hub_reports, hub_tracking
 
     filters = hub_analytics.parse_filters({'year': str(year), 'quarter': str(quarter)})
     comparison = hub_analytics.comparison_metrics(filters, campus_id)
@@ -72,10 +72,14 @@ def _home_context(year, campus_id, quarter=0):
             masterlist=master.status.replace('_', ' ').title() if master else 'Not recorded',
             reporting=reporting.get(campus.name, 'Not recorded'),
             next_action=pending.get(campus.name, 'No pending action')))
-    own_name = current_user.campus.name if campus_id and current_user.campus else None
+    own_name = (db.session.get(Campus, campus_id).name if campus_id else None)
     own_row = next((row for row in campus_rows if row['campus'] == own_name), None)
+    # Campus-scoped roles see only their campus; the Director sees every campus.
+    visible_rows = ([own_row] if own_row else []) if campus_id else campus_rows
     return dict(comparison=comparison, queues=queues, campus_rows=campus_rows,
-                own_row=own_row,
+                own_row=own_row, visible_rows=visible_rows,
+                incomplete_count=len(needs.get('incomplete', [])),
+                deadline=hub_reports.deadline_for(campus_id, year, quarter or None),
                 campuses=[{'id': row.id, 'name': row.name} for row in
                           Campus.query.order_by(Campus.name).all()],
                 campus_name=(db.session.get(Campus, campus_id).name

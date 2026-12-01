@@ -3,7 +3,8 @@ from flask_login import current_user, login_required
 from sqlalchemy import extract, func
 
 from app.models.event import Attendance, Campus, Event, EventAnnouncement, Milestone, Registration
-from app.models.simple_hub import DepartmentProposal, HubActivityLink, HubReport, HubReportItem
+from app.models.simple_hub import (ApprovalRecord, DepartmentProposal, HubActivityLink,
+                                   HubReport, HubReportItem)
 from app.services import hub_reports
 from app.services.activity_workflow import attendance_open, external_registration_open, local_now
 
@@ -410,7 +411,13 @@ def workspace_activities():
             agencies = PartnerAgency.query.filter_by(campus_id=campus_id).order_by(PartnerAgency.name).all()
             goals = choices(campus_id)
             record = stored_record(payload)
+            approval = ApprovalRecord.query.filter_by(proposal_id=proposal.id).order_by(
+                ApprovalRecord.id.desc()).first()
             start['form'] = dict(
+                approval_reference=(approval.approval_identifier if approval else None),
+                approval_authority=(approval.approving_authority if approval else None),
+                approval_date=(approval.decision_date.isoformat()
+                               if approval and approval.decision_date else None),
                 proposal_id=proposal.id, proposal_reference=proposal.reference,
                 proposal_version=proposal.version, proposal_title=proposal.title or
                     Path(proposal.document['name']).stem,
