@@ -277,6 +277,9 @@ def workspace_analytics():
     annual_endorsed = hub_analytics.endorsed_metrics(annual, campus) if quarter else endorsed
     comparison = hub_analytics.comparison_metrics(annual, campus, live=live, endorsed=annual_endorsed)
     needs = hub_analytics.needs_attention_metrics(filters, campus, live=live, endorsed=endorsed)
+    attainment = hub_analytics.commitment_attainment(annual, campus, comparison=comparison)
+    trends = hub_analytics.quarterly_trends(annual, campus)
+    funnel = hub_analytics.proposal_funnel(filters, campus)
 
     import statistics
     from datetime import datetime
@@ -317,24 +320,24 @@ def workspace_analytics():
     if campus:
         draft_query = draft_query.filter_by(campus_id=campus)
     draft_reports = draft_query.count()
-    endorsed_campuses = HubReport.query.filter(
-        HubReport.status.in_(('endorsed', 'submitted')), HubReport.year == year).filter(
-        HubReport.quarter == quarter if quarter else True).with_entities(
-        HubReport.campus_id).distinct().count()
     endorsed_scope = HubReport.query.filter(
         HubReport.status.in_(('endorsed', 'submitted')), HubReport.year == year)
     if quarter:
         endorsed_scope = endorsed_scope.filter(HubReport.quarter == quarter)
     if campus:
         endorsed_scope = endorsed_scope.filter(HubReport.campus_id == campus)
+    scope_campus_ids = {campus} if campus else {row.id for row in campuses}
+    in_scope_ids = {row[0] for row in endorsed_scope.with_entities(
+        HubReport.campus_id).distinct().all()}
+    endorsed_campuses = len(scope_campus_ids & in_scope_ids)
     overview = dict(
         processing_time=(round(statistics.median(decisions), 1) if decisions else None),
         processing_n=len(decisions), approved=confirmed, proposals_total=len(proposals),
         evidence_percent=(round(ready / len(ended) * 100) if ended else None),
         evidence_ready=ready, evidence_ended=len(ended),
         ended_incomplete=len(ended) - ready, draft_reports=draft_reports,
-        missing_report=0 if endorsed_scope.count() else 1, masterlists_awaiting=awaiting,
-        endorsed_campuses=endorsed_campuses, total_campuses=len(campuses) or Campus.query.count())
+        missing_report=len(scope_campus_ids - in_scope_ids), masterlists_awaiting=awaiting,
+        endorsed_campuses=endorsed_campuses, total_campuses=len(scope_campus_ids))
 
     period_args = dict(year=year, quarter=quarter, campus_id=campus)
     reports_url = url_for('workspaces.reports', tab='reports', **period_args)
@@ -388,6 +391,7 @@ def workspace_analytics():
                        incomplete=[dict(title=row['title'], reference=row['reference'], url=row['url'],
                                         gaps=len(row['reasons'])) for row in needs['incomplete']]),
         reports_url=reports_url, overview=overview,
+        trends=trends, attainment=attainment, funnel=funnel,
     )
     response.headers['Cache-Control'] = 'no-store'
     return response

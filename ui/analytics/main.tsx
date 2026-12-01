@@ -4,6 +4,12 @@ import './analytics.css';
 
 type Value = string | number | null;
 type Metric = { label: string; value: Value; url: string; note: string };
+type TrendPoint = {
+  quarter: number; label: string; activities: Value; conducted: Value;
+  verified_presence: Value; beneficiaries: Value; endorsed_activities: Value;
+  endorsed_reports: Value; url: string;
+};
+type FunnelStage = { key: string; label: string; count: Value; rate: Value; url: string };
 type Analytics = {
   campuses: { id: number; name: string }[];
   live: Metric[];
@@ -26,6 +32,13 @@ type Analytics = {
   };
   reports_url: string;
   campus_name: string | null;
+  trends: { points: TrendPoint[]; basis: string };
+  attainment: {
+    rows: { campus: string; commitment: Value; accomplishment: Value; attainment: Value; difference: Value; url: string }[];
+    overall: { commitment: Value; accomplishment: Value; attainment: Value; difference: Value };
+    campuses_recorded: number; at_or_above: number; below: number; basis: string;
+  };
+  funnel: { stages: FunnelStage[]; overall_rate: Value; basis: string };
   overview: {
     processing_time: number | null; processing_n: number; approved: number; proposals_total: number;
     evidence_percent: number | null; evidence_ready: number; evidence_ended: number;
@@ -48,6 +61,10 @@ const view: View = Object.hasOwn(tabs, requested) ? requested as View : 'overvie
 function value(input: Value) {
   if (input == null || input === '') return 'Not recorded';
   return typeof input === 'number' ? new Intl.NumberFormat('en-PH').format(input) : input;
+}
+
+function percent(input: Value) {
+  return input == null || input === '' ? 'Not recorded' : `${value(input)}%`;
 }
 
 function tabUrl(key: string) {
@@ -182,6 +199,57 @@ function ExecutiveBrief({ data }: { data: Analytics }) {
   </article>;
 }
 
+function Trends({ trends }: { trends: Analytics['trends'] }) {
+  const series = [
+    ['conducted', 'Conducted activities'],
+    ['verified_presence', 'Verified presence'],
+    ['beneficiaries', 'Beneficiaries'],
+  ] as const;
+  return <section className="an-card" aria-labelledby="an-trends">
+    <h2 id="an-trends">Quarterly trend</h2>
+    <p>Q1–Q4 {year} from the same scoped sources. Each measure uses its own scale.</p>
+    {series.map(([key, label]) => {
+      const max = Math.max(1, ...trends.points.map(point => Number(point[key]) || 0));
+      return <div className="an-trend-series" key={key}>
+        <h3>{label}</h3>
+        <ul className="an-bars" aria-label={`${label} by quarter`}>
+          {trends.points.map(point => {
+            const amount = Number(point[key]);
+            return <li key={point.quarter}>
+              <span><a href={point.url}>{point.label}</a></span>
+              <span className="an-bar"><i style={{ width: `${Number.isFinite(amount) ? (amount / max) * 100 : 0}%` }} /></span>
+              <strong>{value(point[key])}</strong>
+            </li>;
+          })}
+        </ul>
+      </div>;
+    })}
+    <p className="an-note">{trends.basis}</p>
+  </section>;
+}
+
+function Funnel({ funnel }: { funnel: Analytics['funnel'] }) {
+  const max = Math.max(1, ...funnel.stages.map(stage => Number(stage.count) || 0));
+  return <section className="an-card" aria-labelledby="an-funnel">
+    <h2 id="an-funnel">Proposal-to-report funnel</h2>
+    <p>Stage counts are proposals; the final stage requires an activity in an in-scope report.</p>
+    <ol className="an-funnel">
+      {funnel.stages.map(stage => {
+        const count = Number(stage.count);
+        return <li key={stage.key}>
+          <a href={stage.url}>{stage.label}</a>
+          <span className="an-bar"><i style={{ width: `${Number.isFinite(count) ? (count / max) * 100 : 0}%` }} /></span>
+          <strong>{value(stage.count)}</strong>
+          <span className="an-funnel-rate">{stage.rate == null ? '—' : `${stage.rate}%`}</span>
+        </li>;
+      })}
+    </ol>
+    <p className="an-note">Rates compare with the previous stage. {funnel.overall_rate == null
+      ? 'Overall conversion is not available.'
+      : `${funnel.overall_rate}% of recorded proposals reach a report.`} {funnel.basis}</p>
+  </section>;
+}
+
 function AnalyticsBoard({ data }: { data: Analytics }) {
   const campusName = data.campus_name || (campus
     ? (data.campuses.find(row => String(row.id) === campus)?.name || 'Campus') : 'University-Wide');
@@ -191,6 +259,10 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
   const maxCategory = Math.max(1, ...categoryRows.map(row => row.count));
   const reporting = data.attention.reporting;
   const overview = data.overview;
+  const deadline = data.attention.configuration.find(row => row.label === 'Reporting deadline');
+  const deadlineConfigured = !!deadline
+    && !String(deadline.value ?? '').toLowerCase().includes('not configured');
+  const attainmentByCampus = new Map(data.attainment.rows.map(row => [row.campus, row]));
   function submit(event: ChangeEvent<HTMLSelectElement>) {
     event.currentTarget.form?.requestSubmit();
   }
@@ -226,9 +298,9 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
       </nav>
     </form>
     <div className="an-metrics">
-      <div className="an-metric"><span className="an-metric-top"><span>Proposal processing time</span><span className="an-badge an-badge--info">Live records</span></span>
+      <div className="an-metric"><span className="an-metric-top"><span>Median proposal processing time</span><span className="an-badge an-badge--info">Live records</span></span>
         <strong>{overview.processing_time == null ? 'Not recorded' : `${overview.processing_time} days`}</strong>
-        <span className="an-metric-src">Median from submission to campus decision · n = {overview.processing_n}</span></div>
+        <span className="an-metric-src">From submission to campus decision · n = {overview.processing_n} decided</span></div>
       <div className="an-metric"><span className="an-metric-top"><span>Approved proposals</span><span className="an-badge an-badge--info">Live records</span></span>
         <strong>{overview.approved} / {overview.proposals_total}</strong>
         <span className="an-metric-src">Accepted revisions eligible for a masterlist.</span></div>
@@ -240,17 +312,21 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
         <span className="an-metric-src">{overview.evidence_ready} of {overview.evidence_ended} ended activities report-ready</span></div>
     </div>
     <div className="an-grid-2">
+      <Trends trends={data.trends} />
+      <Funnel funnel={data.funnel} />
+    </div>
+    <div className="an-grid-2">
       <section className="an-card" aria-labelledby="an-delivery">
-        <h2 id="an-delivery">Delivery by campus</h2>
-        <p>Endorsed {quarter && quarter !== '0' ? `Q${quarter}` : 'Annual'} activities by campus. Exact values, no ranking.</p>
+        <h2 id="an-delivery">Live delivery by campus</h2>
+        <p>Live {quarter && quarter !== '0' ? `Q${quarter}` : 'annual'} activities by campus. Operational counts, not endorsed totals. Exact values, no ranking.</p>
         <ul className="an-bars">{campusRows.map(row => <li key={row.name}>
           <span>{row.name}</span><span className="an-bar"><i style={{ width: `${(row.count / maxCampus) * 100}%` }} /></span><strong>{row.count}</strong>
         </li>)}</ul>
-        <p className="an-note">{overview.endorsed_campuses} of {overview.total_campuses} campuses have endorsed reports for this period; {overview.total_campuses - overview.endorsed_campuses} are excluded from the aggregate.</p>
+        <p className="an-note">Live counts include every activity in scope, including campuses without an endorsed report.</p>
       </section>
       <section className="an-card" aria-labelledby="an-categories">
-        <h2 id="an-categories">Category breakdown</h2>
-        <p>Each activity is counted once overall; category totals are shown separately.</p>
+        <h2 id="an-categories">Live category breakdown</h2>
+        <p>Live activity mix; each activity is counted once. Not part of endorsed totals.</p>
         <div className="an-stack">
           {categoryRows.map(row => <span key={row.name} style={{ flex: row.count }} title={`${row.name}: ${row.count}`} />)}
         </div>
@@ -260,22 +336,27 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
     </div>
     <section className="an-section" aria-labelledby="an-sources">
       <div className="an-section-head"><div><h2 id="an-sources">Campus source records</h2>
-        <p>Every metric expands its authorized source records in this workspace.</p></div></div>
+        <p>Every metric expands its authorized source records in this workspace.</p>
+        <p>Overall commitment attainment: {percent(data.attainment.overall.attainment)} ({value(data.attainment.overall.accomplishment)} of {value(data.attainment.overall.commitment)}). {data.attainment.at_or_above} campuses at or above 100%; {data.attainment.below} below.</p></div></div>
       <div className="an-table-wrap" tabIndex={0} role="region" aria-label="Campus source records">
         <table><thead><tr><th scope="col">Campus</th><th scope="col">Annual commitment</th>
-          <th scope="col">Annual accomplishment</th><th scope="col">Q4 report</th><th scope="col">Package coverage</th></tr></thead>
+          <th scope="col">Annual accomplishment</th><th scope="col">Attainment</th><th scope="col">Q4 report</th><th scope="col">Package coverage</th></tr></thead>
           <tbody>{data.annual.campuses.map(row => {
             const report = reporting.find(item => item.campus === row.campus);
             const included = !!report && report.value.includes('Endorsed');
+            const attainment = attainmentByCampus.get(row.campus);
             return <tr key={row.campus}><th scope="row">{row.campus}</th>
               <td>{value(row.commitment)}</td><td>{value(row.accomplishment)}</td>
+              <td>{percent(attainment?.attainment ?? null)}</td>
               <td>{report ? report.value : 'Not created'}</td>
               <td><span className={`an-badge ${included ? 'an-badge--success' : 'an-badge--warning'}`}>{included ? 'Included' : 'Excluded'}</span></td>
             </tr>;
           })}</tbody></table>
       </div>
       <div className="an-table-foot"><span>Official endorsed accomplishments are separate from live operational records.</span>
-        <span className="an-badge an-badge--warning">Reporting deadline not configured</span></div>
+        {deadlineConfigured
+          ? <span className="an-badge an-badge--success">{deadline?.value}</span>
+          : <span className="an-badge an-badge--warning">Reporting deadline not configured</span>}</div>
     </section>
     <div className="an-grid-2 an-bottom">
       <section className="an-card" aria-labelledby="an-signals">
@@ -284,7 +365,7 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
         <dl className="an-kv">
           <div><dt>Ended incomplete records</dt><dd>{overview.ended_incomplete}</dd></div>
           <div><dt>Drafts excluded from package</dt><dd>{overview.draft_reports}</dd></div>
-          <div><dt>Missing report</dt><dd>{overview.missing_report} campus{overview.missing_report === 1 ? '' : 'es'}</dd></div>
+          <div><dt>Campuses without a report in scope</dt><dd>{overview.missing_report} of {overview.total_campuses}</dd></div>
           <div><dt>Masterlists awaiting coverage</dt><dd>{overview.masterlists_awaiting}</dd></div>
         </dl>
       </section>

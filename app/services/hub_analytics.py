@@ -4,12 +4,13 @@ Live operational values and endorsed accomplishment totals are kept apart. Missi
 values stay None (unrecorded), never zero. Superseded report versions and
 overlapping project, quarterly and annual reports never inflate a total.
 """
+import statistics
 from datetime import date, datetime, timedelta
 
 from flask import url_for
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.models.event import Campus
+from app.models.event import Campus, Event
 from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
                                    HubActivityLink, HubReport, HubReportItem)
 from app.reports import build_events_report
@@ -137,15 +138,20 @@ def live_metrics(filters, campus_id=None, *, include_views=True, include_drafts=
                 campus_id=scope_campus or '', category=filters['category'] or '')
     activity_url = url_for('workspace.report_results', view='activities', **base)
     participation_url = url_for('workspace.report_results', view='participation', **base)
-    proposal_query = DepartmentProposal.query
+    from sqlalchemy import or_
+    call_ids = [row.id for row in ProposalCall.query.filter(
+        or_(ProposalCall.year == filters['year'], ProposalCall.year.is_(None)))]
+    proposal_query = DepartmentProposal.query.filter(
+        DepartmentProposal.call_id.in_(call_ids or [-1]))
     if scope_campus:
         proposal_query = proposal_query.filter_by(campus_id=scope_campus)
     proposals = proposal_query.all()
     confirmed = [row for row in proposals if row.status == 'confirmed']
     pending = [row for row in proposals if row.status not in ('confirmed',)]
-    durations = [((row.decided_at or now) - row.submitted_at).total_seconds() / 86400
-                 for row in proposals if row.submitted_at]
-    processing = round(sum(durations) / len(durations), 1) if durations else None
+    decisions = [row for row in proposals if row.submitted_at and row.decided_at]
+    durations = [(row.decided_at - row.submitted_at).total_seconds() / 86400
+                 for row in decisions]
+    processing = round(statistics.median(durations), 1) if durations else None
     proposal_url = url_for('hub.proposals') if campus_id else url_for('hub.tracking_list')
 
     campus_groups = {}
@@ -207,8 +213,9 @@ def live_metrics(filters, campus_id=None, *, include_views=True, include_drafts=
             _source('Proposals recorded', len(proposals), proposal_url),
             _source('Confirmed proposals', len(confirmed), proposal_url),
             _source('Awaiting a decision', len(pending), proposal_url),
-            _source('Average processing days', processing, proposal_url,
-                    'From submission to decision, or to today while open.'),
+            _source('Median processing days', processing, proposal_url,
+                    (f'Submission to campus decision · n = {len(decisions)} decided proposals.'
+                     if decisions else 'No proposals have both a submission and a decision date.')),
         ],
         activities=[
             _source('Activities in scope', summary.get('event_count', 0), activity_url),
@@ -584,6 +591,148 @@ def needs_attention_metrics(filters, campus_id=None, live=None, endorsed=None):
         beneficiary_basis=('Beneficiary figures are encounters unless distinct-person '
                            'evidence exists. Attendance never implies impact, '
                            'satisfaction or service hours.'),
+    )
+
+
+def _percent(part, whole):
+    if part is None or not whole:
+        return None
+    return round(part / whole * 100, 1)
+
+
+def quarterly_trends(filters, campus_id=None):
+    """Q1-Q4 points from the same live and endorsed sources as the overview."""
+    scope_campus = _scope(filters, campus_id)
+    year = filters['year']
+    points = []
+    for quarter in (1, 2, 3, 4):
+        month = 3 * quarter + 1
+        start = date(year, 3 * (quarter - 1) + 1, 1)
+        end = date(year + (1 if month == 13 else 0),
+                   1 if month == 13 else month, 1) - timedelta(days=1)
+        quarter_filters = dict(filters, quarter=quarter, category=None, start=start, end=end)
+        live = live_metrics(quarter_filters, scope_campus, include_views=False)
+        endorsed = endorsed_metrics(quarter_filters, scope_campus)
+        activity_values = {row['label']: row['value'] for row in live['activities']}
+        points.append(dict(
+            quarter=quarter,
+            label=f'Q{quarter} {year}',
+            activities=activity_values.get('Activities in scope'),
+            conducted=activity_values.get('Conducted activities'),
+            verified_presence=activity_values.get('Verified presence records'),
+            beneficiaries=endorsed['beneficiary_encounters'],
+            endorsed_activities=endorsed['overall_count'],
+            endorsed_reports=len(endorsed['reports']),
+            url=url_for('workspace.report_results', view='activities', year=year,
+                        period='quarterly', segment=quarter, campus_id=scope_campus or '',
+                        category=''),
+        ))
+    return dict(
+        points=points,
+        basis=('Live activities and verified presence; beneficiaries from current '
+               'endorsed and submitted reports. Each measure uses its own scale.'),
+    )
+
+
+def commitment_attainment(filters, campus_id=None, comparison=None):
+    """Per-campus endorsed accomplishment as a percentage of the commitment."""
+    scope_campus = _scope(filters, campus_id)
+    if comparison is None:
+        comparison = comparison_metrics(filters, scope_campus)
+    rows = []
+    for row in comparison['campus_rows']:
+        commitment = row['commitment']
+        accomplishment = row['accomplishment']
+        rows.append(dict(
+            campus=row['campus'],
+            commitment=commitment,
+            accomplishment=accomplishment,
+            attainment=_percent(accomplishment, commitment),
+            difference=(accomplishment - commitment
+                        if isinstance(accomplishment, (int, float))
+                        and isinstance(commitment, (int, float)) else None),
+            url=row['url'],
+        ))
+    commitment_sum = _numeric(comparison['commitment_sum']['value'])
+    accomplishment = _numeric(comparison['accomplishment']['value'])
+    recorded = [row for row in rows if row['attainment'] is not None]
+    return dict(
+        rows=rows,
+        overall=dict(
+            commitment=commitment_sum,
+            accomplishment=accomplishment,
+            attainment=_percent(accomplishment, commitment_sum),
+            difference=(accomplishment - commitment_sum
+                        if commitment_sum is not None and accomplishment is not None else None),
+        ),
+        campuses_recorded=len(recorded),
+        at_or_above=sum(row['attainment'] >= 100 for row in recorded),
+        below=sum(row['attainment'] < 100 for row in recorded),
+        basis=('Attainment is endorsed accomplishments divided by the campus commitment; '
+               'unrecorded values stay blank.'),
+    )
+
+
+def proposal_funnel(filters, campus_id=None):
+    """Proposal stages through linked, conducted and reported activities."""
+    scope_campus = _scope(filters, campus_id)
+    from sqlalchemy import or_
+    call_ids = [row.id for row in ProposalCall.query.filter(
+        or_(ProposalCall.year == filters['year'], ProposalCall.year.is_(None)))]
+    proposal_query = DepartmentProposal.query.filter(
+        DepartmentProposal.call_id.in_(call_ids or [-1]))
+    if scope_campus:
+        proposal_query = proposal_query.filter_by(campus_id=scope_campus)
+    proposals = proposal_query.all()
+    recorded_ids = {row.id for row in proposals}
+    decided_ids = {row.id for row in proposals if row.decided_at}
+    confirmed_ids = {row.id for row in proposals if row.status == 'confirmed'}
+
+    links = (HubActivityLink.query.filter(
+        HubActivityLink.proposal_id.in_(confirmed_ids or [-1])).all())
+    linked_ids = {row.proposal_id for row in links}
+    event_ids = {row.event_id for row in links}
+    ended_ids = {row.id for row in Event.query.filter(
+        Event.id.in_(event_ids or [-1]), Event.lifecycle_status == 'approved',
+        Event.end_date.isnot(None), Event.end_date <= local_now()).all()}
+    conducted_ids = {row.proposal_id for row in links if row.event_id in ended_ids}
+
+    report_query = HubReport.query.filter(
+        HubReport.year == filters['year'],
+        HubReport.status.in_(('endorsed', 'submitted')))
+    if scope_campus:
+        report_query = report_query.filter_by(campus_id=scope_campus)
+    if filters['quarter']:
+        report_query = report_query.filter_by(quarter=filters['quarter'])
+    report_ids = [row.id for row in report_query.all()]
+    reported_event_ids = {row[0] for row in HubReportItem.query.filter(
+        HubReportItem.report_id.in_(report_ids or [-1])).with_entities(
+            HubReportItem.activity_id).distinct().all()}
+    reported_ids = {row.proposal_id for row in links if row.event_id in reported_event_ids}
+
+    proposal_url = url_for('hub.proposals')
+    activity_url = url_for('hub.activities')
+    report_url = url_for('workspaces.reports', tab='reports', year=filters['year'],
+                         quarter=filters['quarter'], campus_id=scope_campus or '')
+    stages = [
+        dict(key='recorded', label='Proposals recorded', count=len(recorded_ids),
+             rate=None, url=proposal_url),
+        dict(key='decided', label='Proposals decided', count=len(decided_ids),
+             rate=_percent(len(decided_ids), len(recorded_ids)), url=proposal_url),
+        dict(key='confirmed', label='Proposals confirmed', count=len(confirmed_ids),
+             rate=_percent(len(confirmed_ids), len(decided_ids)), url=proposal_url),
+        dict(key='linked', label='Linked to an activity', count=len(linked_ids),
+             rate=_percent(len(linked_ids), len(confirmed_ids)), url=activity_url),
+        dict(key='conducted', label='Proposal delivered', count=len(conducted_ids),
+             rate=_percent(len(conducted_ids), len(linked_ids)), url=activity_url),
+        dict(key='reported', label='In a report in scope', count=len(reported_ids),
+             rate=_percent(len(reported_ids), len(conducted_ids)), url=report_url),
+    ]
+    return dict(
+        stages=stages,
+        overall_rate=_percent(len(reported_ids), len(recorded_ids)),
+        basis=('Each stage counts proposals. The final stage counts confirmed proposals '
+               'with at least one activity in an endorsed or submitted report for the period.'),
     )
 
 

@@ -345,6 +345,110 @@ def test_tracking_state_and_component_rules(app):
         assert hub_tracking.tracking_state(call)['overdue'] is False
 
 
+def annual_filters(app, campus_id=None):
+    args = {'year': '2026', 'quarter': '0'}
+    if campus_id:
+        args['campus_id'] = str(campus_id)
+    return hub_analytics.parse_filters(args)
+
+
+def test_quarterly_trends_use_conducted_activities_and_leave_unrecorded_quarters_blank(app):
+    with app.app_context():
+        def points(campus_id):
+            data = hub_analytics.quarterly_trends(annual_filters(app), campus_id)
+            return data, {point['quarter']: point for point in data['points']}
+
+        _, before = points(app.extra['campus_a'])
+        make_flow(app, ref='q4', codes=('69-1',))
+        trends, quarters = points(app.extra['campus_a'])
+        assert [point['label'] for point in trends['points']] == [
+            'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026']
+        assert quarters[4]['activities'] == before[4]['activities'] + 1
+        assert quarters[4]['conducted'] == before[4]['conducted'] + 1
+        assert quarters[4]['verified_presence'] == before[4]['verified_presence'] + 1
+        assert quarters[4]['beneficiaries'] == (before[4]['beneficiaries'] or 0) + 5
+        assert before[4]['endorsed_activities'] is None
+        assert quarters[4]['endorsed_activities'] == 1
+        assert quarters[4]['endorsed_reports'] == before[4]['endorsed_reports'] + 1
+        # The flow's November activity and Q4 report leave Q1-Q3 untouched.
+        for quarter in (1, 2, 3):
+            assert quarters[quarter]['activities'] == before[quarter]['activities']
+            assert quarters[quarter]['conducted'] == before[quarter]['conducted']
+            assert quarters[quarter]['verified_presence'] == before[quarter]['verified_presence']
+            assert quarters[quarter]['beneficiaries'] == before[quarter]['beneficiaries']
+            assert quarters[quarter]['endorsed_reports'] == before[quarter]['endorsed_reports']
+        assert all(point['url'] for point in trends['points'])
+        assert 'Each measure uses its own scale' in trends['basis']
+
+        _, other = points(app.extra['campus_b'])
+        assert other[4]['conducted'] == 0
+        assert other[4]['beneficiaries'] is None
+        assert other[4]['endorsed_reports'] == 0
+
+
+def test_commitment_attainment_is_per_campus_and_missing_commitment_stays_blank(app):
+    with app.app_context():
+        name_a = db.session.get(Campus, app.extra['campus_a']).name
+        name_b = db.session.get(Campus, app.extra['campus_b']).name
+        make_flow(app, ref='attained', commitment=12, codes=('69-1',))
+        make_flow(app, campus_id=app.extra['campus_b'], ref='missing',
+                  commitment=None, codes=('82-1',))
+        attainment = hub_analytics.commitment_attainment(annual_filters(app))
+        rows = {row['campus']: row for row in attainment['rows']}
+        assert rows[name_a]['commitment'] == 12
+        assert rows[name_a]['accomplishment'] == 1
+        assert rows[name_a]['attainment'] == 8.3
+        assert rows[name_a]['difference'] == -11
+        assert rows[name_b]['commitment'] is None
+        assert rows[name_b]['accomplishment'] == 1
+        assert rows[name_b]['attainment'] is None
+        assert rows[name_b]['difference'] is None
+        assert attainment['overall'] == {'commitment': 12, 'accomplishment': 2,
+                                         'attainment': 16.7, 'difference': -10}
+        assert attainment['campuses_recorded'] == 1
+        assert attainment['at_or_above'] == 0
+        assert attainment['below'] == 1
+        assert 'unrecorded values stay blank' in attainment['basis']
+
+
+def test_proposal_funnel_reports_each_stage_and_empty_year(app):
+    with app.app_context():
+        make_flow(app, ref='funnel', codes=('69-1',))
+        funnel = hub_analytics.proposal_funnel(filters_for(app))
+        assert {stage['key']: stage['count'] for stage in funnel['stages']} == {
+            'recorded': 1, 'decided': 1, 'confirmed': 1,
+            'linked': 1, 'conducted': 1, 'reported': 1}
+        rates = {stage['key']: stage['rate'] for stage in funnel['stages']}
+        assert rates['recorded'] is None
+        assert {rates[key] for key in ('decided', 'confirmed', 'linked',
+                                       'conducted', 'reported')} == {100.0}
+        assert funnel['overall_rate'] == 100.0
+        assert all(stage['url'] for stage in funnel['stages'])
+        assert 'Each stage counts proposals' in funnel['basis']
+
+        empty = hub_analytics.proposal_funnel(hub_analytics.parse_filters(
+            {'year': '2025', 'quarter': '4',
+             'campus_id': str(app.extra['campus_a'])}))
+        assert [stage['count'] for stage in empty['stages']] == [0, 0, 0, 0, 0, 0]
+        assert all(stage['rate'] is None for stage in empty['stages'])
+        assert empty['overall_rate'] is None
+
+
+def test_analytics_api_exposes_trends_attainment_and_funnel(app):
+    with app.app_context():
+        make_flow(app, ref='api', commitment=12, codes=('69-1',))
+        client = login(app.test_client(), app, 'director')
+        data = client.get('/api/v1/workspaces/analytics?year=2026&quarter=4').json
+        assert [point['quarter'] for point in data['trends']['points']] == [1, 2, 3, 4]
+        assert data['trends']['points'][3]['conducted'] == 1
+        assert data['trends']['points'][3]['beneficiaries'] == 5
+        assert data['attainment']['overall'] == {'commitment': 12, 'accomplishment': 1,
+                                                 'attainment': 8.3, 'difference': -11}
+        stages = {stage['key']: stage['count'] for stage in data['funnel']['stages']}
+        assert stages['recorded'] == 1 and stages['reported'] == 1
+        assert data['funnel']['overall_rate'] == 100.0
+
+
 def test_strict_approval_coverage_and_reference_sequence(app):
     with app.app_context():
         data = make_flow(app, codes=('69-1',))
