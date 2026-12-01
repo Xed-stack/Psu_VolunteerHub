@@ -107,6 +107,9 @@ On a new Windows machine, from the project root:
 This creates `.venv`, installs `requirements.txt`, builds the React assets when
 Node.js is available, seeds `instance\seed-2026.db`, and starts the server at
 `http://127.0.0.1:5000`. Sign in with `director@psu.edu` / `password`.
+The app uses that local SQLite database and does not need the Railway/hosted
+service or a local MySQL server. First-time setup needs internet access only to
+download missing Python or npm packages; later runs reuse installed packages.
 
 Options: `-Port 5001`, `-Database path\to\file.db`, `-Reset` (move an existing
 database aside before seeding), `-SkipFrontend`, `-SkipServer`. Without Node.js

@@ -101,15 +101,26 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "Bootstrapping pip ..."
     & $venvPython -m ensurepip --upgrade
     if ($LASTEXITCODE -ne 0) {
-        Stop-Setup "pip could not be installed in .venv."
+        Stop-Setup "pip could not be installed in .venv. Recreate the environment with 'py -3 -m venv .venv' and retry."
     }
 }
 
 # --- Python dependencies --------------------------------------------------
-Write-Host "Installing Python dependencies ..."
-& $venvPython -m pip install --disable-pip-version-check -r (Join-Path $root "requirements.txt")
-if ($LASTEXITCODE -ne 0) {
-    Stop-Setup "Python dependencies failed to install. Check the network connection and retry."
+$requirements = Join-Path $root "requirements.txt"
+try {
+    & $venvPython -c "import flask, flask_sqlalchemy, flask_wtf, pymysql, dotenv" *> $null
+    $pythonDependenciesReady = $LASTEXITCODE -eq 0
+} catch {
+    $pythonDependenciesReady = $false
+}
+if (-not $pythonDependenciesReady) {
+    Write-Host "Installing Python dependencies (internet access is needed on first setup) ..."
+    & $venvPython -m pip install --disable-pip-version-check -r $requirements
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Setup "Python dependencies are missing and could not be downloaded. Connect to the internet and retry, or install requirements.txt into .venv first. The app does not need the hosted service."
+    }
+} else {
+    Write-Host "Python dependencies are already available."
 }
 
 # --- Front-end assets -----------------------------------------------------
@@ -124,14 +135,24 @@ if (-not $SkipFrontend) {
     } else {
         $nodeVersion = ""
         try { $nodeVersion = (& node --version).Trim() } catch { $nodeVersion = "unknown" }
-        Write-Host "Installing and building front-end assets (Node $nodeVersion) ..."
-        if (Test-Path (Join-Path $root "package-lock.json")) {
-            & $npm.Source ci
-        } else {
-            & $npm.Source install
+        $vite = Join-Path $root "node_modules\.bin\vite.cmd"
+        $nodeDependenciesReady = $false
+        if (Test-Path $vite) {
+            & node -e "require('vite'); require('react'); require('react-dom')" *> $null
+            $nodeDependenciesReady = $LASTEXITCODE -eq 0
         }
-        if ($LASTEXITCODE -ne 0) {
-            Stop-Setup "npm could not install the front-end dependencies."
+        if (-not $nodeDependenciesReady) {
+            Write-Host "Installing front-end dependencies (internet access is needed on first setup) ..."
+            if (Test-Path (Join-Path $root "package-lock.json")) {
+                & $npm.Source ci --prefer-offline
+            } else {
+                & $npm.Source install --prefer-offline
+            }
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Setup "Front-end dependencies are missing and could not be downloaded. Connect to the internet and retry, or install package-lock.json dependencies first. The app does not need the hosted service."
+            }
+        } else {
+            Write-Host "Reusing installed front-end dependencies."
         }
         & $npm.Source run build:react
         if ($LASTEXITCODE -ne 0) {
@@ -166,15 +187,45 @@ if (Test-Path $dbPath) {
         }
         Write-Host "Existing database moved to $backupPath"
     } else {
-        Stop-Setup "Database already exists: $dbPath`nRe-run with -Reset to move it aside and seed a fresh one, or pass -Database <path>."
+        $existingHas2026Data = $false
+        try {
+            $checkDatabase = @'
+import sqlite3, sys
+try:
+    connection = sqlite3.connect('file:' + sys.argv[1].replace('\\', '/') + '?mode=ro', uri=True)
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if {'hub_call_memoranda', 'hub_reports'} & tables:
+        existingHas2026Data = any(
+            connection.execute('SELECT 1 FROM "' + table + '" LIMIT 1').fetchone()
+            for table in ('hub_call_memoranda', 'hub_reports') if table in tables)
+        print('seeded' if existingHas2026Data else 'empty')
+    else:
+        print('other')
+    connection.close()
+except sqlite3.Error:
+    print('other')
+'@
+            $databaseState = & $venvPython -c $checkDatabase $dbPath
+            $existingHas2026Data = $LASTEXITCODE -eq 0 -and $databaseState -contains 'seeded'
+        } catch {
+            $existingHas2026Data = $false
+        }
+        if ($existingHas2026Data) {
+            Write-Host "Using the existing 2026 local database; no data was reseeded."
+        } else {
+            Stop-Setup "Database already exists but does not contain the 2026 laptop dataset: $dbPath`nUse -Reset to move it aside and create a fresh laptop database, or pass -Database <new path>."
+        }
     }
 }
 
 $env:DATABASE_URL = "sqlite:///" + ($dbPath -replace "\\", "/")
-Write-Host "Seeding 2026 data into $dbPath ..."
-& $venvPython -m flask --app app.py seed-2026 --database $dbPath --yes
-if ($LASTEXITCODE -ne 0) {
-    Stop-Setup "Seeding failed. Delete the new database file and retry."
+$env:APP_ENV = "development"
+if (-not (Test-Path $dbPath) -or $Reset) {
+    Write-Host "Seeding 2026 data into $dbPath ..."
+    & $venvPython -m flask --app app.py seed-2026 --database $dbPath --yes
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Setup "Seeding failed. The database file was preserved; use -Reset to move it aside before trying a fresh seed."
+    }
 }
 
 # --- Server ---------------------------------------------------------------
