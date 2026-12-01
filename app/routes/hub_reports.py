@@ -13,6 +13,7 @@ from app.models.simple_hub import (ConsolidatedReport, EvidenceTemplate, HubActi
 from app.services import hub_categories as categories
 from app.services import hub_documents as docs
 from app.services import hub_reports as reports
+from app.models.notification import notify_campus_coordinators, notify_directors, workflow_message
 from app.services import hub_tracking as tracking
 from app.services.activity_workflow import save_document, local_now
 from app.utils.decorators import role_required, roles_required
@@ -478,6 +479,10 @@ def endorse(report_id):
         report.endorsed_by_id = current_user.id
         tracking.record_action(report.reference, report.version, 'report_endorsed',
             'Endorsed report version', actor_id=current_user.id)
+        notify_directors('Campus report endorsed',
+            workflow_message(f'{report.reference} v{report.version} for {report.year} is ready for review.',
+                             'report', report.id, report.campus_id),
+            'workflow', commit=False)
         if report.supersedes_id:
             prior = db.session.get(HubReport, report.supersedes_id)
             if prior and prior.status in ('draft', 'returned', 'endorsed'):
@@ -506,6 +511,9 @@ def return_report(report_id):
     report.return_reason = note
     tracking.record_action(report.reference, report.version, 'report_returned',
         'Returned report for correction', reason=note, actor_id=current_user.id)
+    notify_campus_coordinators(report.campus_id, 'Campus report returned',
+        workflow_message(f'{report.reference} v{report.version}: {note}',
+                         'report', report.id, report.campus_id), 'workflow', commit=False)
     db.session.commit()
     flash('Report returned with a correction note.', 'success')
     return redirect(url_for('workspaces.reports', year=report.year, quarter=report.quarter or 0))

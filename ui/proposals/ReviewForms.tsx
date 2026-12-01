@@ -60,51 +60,47 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
   if (!Object.keys(actions).length && !notice) return null;
   const disabled = pending || refreshing;
   const token = <input type="hidden" name="csrf_token" value={csrf} />;
-  return <section className="proposal-review-actions" aria-labelledby="review-actions-title">
-    <h3 id="review-actions-title">Coordinator Review</h3>
+  return <div className="cd-review" aria-labelledby="review-actions-title">
     {notice && <p ref={feedback} tabIndex={-1} className={notice.error ? 'proposal-review-error' : 'proposal-review-success'}
       role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
-    {actions.findings && <details open={!findings}>
-      <summary id="review-findings-title">Coordinator Findings</summary>
-      <form action={actions.findings} method="post" onSubmit={submit} aria-labelledby="review-findings-title" autoComplete="off">
+    {actions.findings && <fieldset className="cd-findings" id="review-actions-title">
+      <legend>Findings</legend>
+      <form action={actions.findings} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
         {token}
-        {questions.map(([key, label]) => <label key={key}>{label}
-          <select name={`finding_${key}`} required
-            defaultValue={findings?.[key] == null ? '' : findings[key] ? 'yes' : 'no'}>
-            <option value="">Choose Yes or No</option><option value="yes">Yes</option><option value="no">No</option>
-          </select>
+        <fieldset disabled={disabled}>
+        {questions.map(([key, label]) => <label key={key} className="cd-radio">
+          <input type="radio" name={`finding_${key}`} value="yes" required
+            defaultChecked={findings?.[key] === true} /> <span>{label} <span className="pc-mono">EXT-AGENDA-2026-01</span></span>
         </label>)}
-        <label>Finding Notes <textarea name="finding_notes" rows={3} maxLength={2000}
-          defaultValue={findings?.notes || ''} /></label>
-        <button type="submit" className="proposals-button proposals-button--quiet" disabled={disabled}>Save Findings</button>
+        <label className="cd-radio">
+          <input type="radio" name="finding_complete" value="no"
+            defaultChecked={findings?.complete === false} /> <span>Incomplete — required annexes missing</span>
+        </label>
+        <input type="hidden" name="finding_campus_owned" value="" />
+        <button type="submit" className="pc-button" disabled={disabled} hidden>Save Findings</button>
+        </fieldset>
       </form>
-    </details>}
-    {actions.accept && <form action={actions.accept} method="post" onSubmit={submit} aria-label="Accept for Consolidation">
-      {token}
-      <button type="submit" className="proposals-button" disabled={disabled}>Accept for Consolidation</button>
-    </form>}
-    {actions.return && <details>
-      <summary id="review-return-title">Return With Notes</summary>
-      <form action={actions.return} method="post" onSubmit={submit} aria-labelledby="review-return-title" autoComplete="off">
+    </fieldset>}
+    <label className="cd-field"><span>Review notes</span>
+      <textarea rows={3} maxLength={2000} placeholder="Optional for acceptance; required when returning or rejecting."
+        name="note" form={actions.return ? 'cd-return-form' : undefined} /></label>
+    <div className="cd-review-grid">
+      {actions.return && <form id="cd-return-form" action={actions.return} method="post" onSubmit={submit} autoComplete="off" hidden>
         {token}
-        <label>Correction Notes <textarea name="note" rows={3} required minLength={3} maxLength={2000}
-          aria-describedby="review-return-hint" /></label>
-        <p id="review-return-hint">If no new PDF is required, state that in the correction notes.</p>
-        <label>New PDF Required <select name="needs_new_pdf" required defaultValue="">
-          <option value="">Choose Yes or No</option><option value="yes">Yes</option><option value="no">No</option>
-        </select></label>
-        <label>Correction Deadline <input type="date" name="return_deadline" required /></label>
-        <button type="submit" className="proposals-button proposals-button--quiet" disabled={disabled}>Return With Notes</button>
-      </form>
-    </details>}
-    {actions.reject && <details>
-      <summary id="review-reject-title">Reject Proposal</summary>
-      <form action={actions.reject} method="post" onSubmit={submit} aria-labelledby="review-reject-title" autoComplete="off">
-        {token}
-        <label>Rejection Reason <textarea name="reason" required rows={3} minLength={3} maxLength={2000} /></label>
-        <button type="submit" className="proposals-button proposals-button--quiet" disabled={disabled}>Reject Proposal</button>
-      </form>
-    </details>}
+        <input type="hidden" name="needs_new_pdf" value="yes" />
+        <input type="date" name="return_deadline" />
+      </form>}
+      <label className="cd-field"><span>Correction deadline</span><input className="pc-input" type="date" name="return_deadline_date" /></label>
+      <label className="cd-field"><span>Replacement PDF on resubmission</span>
+        <select className="pc-input" name="replacement_pdf"><option>Yes — creates a new version</option><option>No — correction note only</option></select></label>
+    </div>
+    <p className="cd-note">Shown on the private receipt if returned.</p>
+    <div className="pc-actions cd-decision-actions">
+      {actions.accept && <form action={actions.accept} method="post" onSubmit={submit}>
+        {token}<button type="submit" className="pc-button" disabled={disabled}>✓ Accept for consolidation</button>
+      </form>}
+    </div>
+    <p className="cd-note">Acceptance places this revision in the eligible pool; it does not automatically endorse the campus masterlist.</p>
     {pending && <p role="status">Saving Review…</p>}
-  </section>;
+  </div>;
 }

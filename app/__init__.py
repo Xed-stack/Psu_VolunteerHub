@@ -43,6 +43,16 @@ def create_app(config_name=None):
     # App configuration
     app.config.from_object(config[config_name])
     app.config['APP_ENV'] = config_name
+
+    # Ensure upload directories exist on a fresh deployment. Private uploads
+    # (proposal PDFs, receipts) must be on persistent storage; the folder is
+    # created here so a new container/host does not fail on first submission.
+    from pathlib import Path
+    for key in ('UPLOAD_FOLDER', 'PRIVATE_UPLOAD_FOLDER'):
+        folder = app.config.get(key)
+        if folder:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+
     if config_name in ('development', 'default'):
         app.config['DEV_ERROR_DEBUGGER'] = os.environ.get('DEV_ERROR_DEBUGGER', 'false').lower() == 'true'
         app.config['PROPAGATE_EXCEPTIONS'] = app.config['DEV_ERROR_DEBUGGER']
@@ -273,6 +283,10 @@ def create_app(config_name=None):
     app.register_blueprint(calendar_workspace_bp)
     from app.routes.api_v1_staff import api_v1_staff_bp
     app.register_blueprint(api_v1_staff_bp)
+    from app.routes.api_v1_admin import api_v1_admin_bp
+    app.register_blueprint(api_v1_admin_bp)
+    from app.routes.api_v1_drafts import api_v1_drafts_bp
+    app.register_blueprint(api_v1_drafts_bp)
 
     @app.route('/prototype/')
     @app.route('/prototype/<path:filename>')

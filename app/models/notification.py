@@ -5,8 +5,14 @@ they have no normal User account. Notifications belong to authenticated PSU
 users only.
 """
 from datetime import datetime
+import json
 
 from app.models import db
+
+
+def workflow_message(text, record_type, record_id, campus_id):
+    return json.dumps(dict(version=1, text=text, record_type=record_type,
+                           record_id=record_id, campus_id=campus_id))
 
 
 class Notification(db.Model):
@@ -60,6 +66,18 @@ def notify_campus_coordinators(campus_id, title, message,
     for coordinator in coordinators:
         notify(coordinator.id, title, message,
                notification_type=notification_type,
+               related_event_id=related_event_id, commit=False)
+    if commit:
+        db.session.commit()
+
+
+def notify_directors(title, message, notification_type=None, related_event_id=None,
+                     commit=True):
+    """Notify all Directors about a workflow item awaiting university review."""
+    from app.models.user import User
+    directors = db.session.query(User.id).filter_by(role='director').all()
+    for (user_id,) in directors:
+        notify(user_id, title, message, notification_type=notification_type,
                related_event_id=related_event_id, commit=False)
     if commit:
         db.session.commit()

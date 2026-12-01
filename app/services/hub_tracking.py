@@ -177,7 +177,7 @@ def visible_records(user, limit=50):
         if name == 'CallMemorandum':
             url = url_for('hub.call_detail', call_id=row.id)
         elif name == 'ProposalCall':
-            if current_user.is_authenticated and current_user.role in ('director', 'admin'):
+            if user.role in ('director', 'admin'):
                 year = row.year or (row.memorandum.year if row.memorandum else None)
                 url = url_for('workspaces.annual', tab='submissions',
                               year=year, call_id=row.id)

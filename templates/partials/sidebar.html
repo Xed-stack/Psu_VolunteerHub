@@ -37,9 +37,8 @@
       <p class="nav-group-label mt-5">Workspace Tools</p>
       {{ nav_item('calendar_workspace.calendar','calendar_month','Calendar',['calendar']) }}
       {{ nav_item('workspace.follow_up', 'checklist', 'Needs Attention', ['follow_up']) }}
-      {{ nav_item('workspace.reports', 'monitoring', 'Reports', ['reports']) }}
       {% if current_user.role == 'coordinator' %}{{ nav_item('workspace.partners', 'handshake', 'Partners', ['partners']) }}
-    {% else %}{{ nav_item('workspace.management', 'manage_accounts', 'Management', ['management', 'settings', 'imports']) }}{% endif %}
+    {% else %}{{ nav_item('admin.admin_dash', 'admin_panel_settings', 'Administrator', ['management', 'settings', 'imports']) }}{% endif %}
   {% endif %}
   <p class="nav-group-label mt-5">Support</p>
   {{ nav_item('workspace.draft_list', 'draft', 'Saved Drafts', ['drafts']) }}

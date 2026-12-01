@@ -252,6 +252,14 @@ def drafts(key):
 @workspace_bp.route('/drafts')
 @login_required
 def draft_list():
+    from app.ui import staff_vite_entry
+    entry = staff_vite_entry('ui/staff/main.tsx')
+    if entry:
+        return render_template('workspaces/react_staff.html',
+                               ui_page_title='Saved Drafts', staff_title='Saved Drafts',
+                               staff_screen='drafts',
+                               staff_api_url=url_for('api_v1_drafts.workspace'),
+                               vite_entry=entry)
     rows = FormDraft.query.filter_by(user_id=current_user.id, campus_id=current_user.campus_id).order_by(FormDraft.updated_at.desc()).all()
     from urllib.parse import urlsplit
     from werkzeug.exceptions import HTTPException

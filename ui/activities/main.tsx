@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionForm } from '../shared/ActionForm';
 import './activities.css';
@@ -24,6 +24,7 @@ type EditableActivity = {
 };
 type Choice = { key: string; label: string };
 type Selected = Item & { description: string; location: string | null; slots: number;
+  summary: { registered: number; present: number; uploaded: number; gaps: number };
   workflow: { stage: string; requirements: string[];
   publish_blockers: string[]; attendance_missing: number; evidence_missing_count: number;
   attendance_url: string | null; documents_url: string | null; publish_url: string | null;
@@ -70,10 +71,13 @@ type Payload = { year: number; tab: string; campus_id: number | null;
 type Failure = { message: string; signIn?: string };
 const root = document.getElementById('activities-root');
 
-function DirectorActivitiesBoard({ payload, filters, apply, tabUrl }: {
+function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, recordUrl, detailUrl }: {
   payload: Payload; filters: ReturnType<typeof stateFromUrl>;
   apply: (event: React.FormEvent<HTMLFormElement>) => void;
   tabUrl: (tab: string) => string;
+  openRecord: (id: number) => void;
+  recordUrl: (id: number, detail?: string) => string;
+  detailUrl: (detail: string, page?: number) => string;
 }) {
   const items = payload.items || [];
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
@@ -107,22 +111,31 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl }: {
     <div className="ac-table-wrap" tabIndex={0} role="region" aria-label="Activity records">
       <table><thead><tr><th scope="col">Activity title</th><th scope="col">Unit</th><th scope="col">Schedule range</th>
         <th scope="col">Workflow state</th><th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
-        <tbody>{items.length ? items.map(item => <tr key={item.id}>
+        <tbody>{items.length ? items.map(item => <tr key={item.id} onClick={() => openRecord(item.id)}>
           <th scope="row"><span className="ac-row-title">{item.title}</span>
             <span className="ac-row-meta">{item.campus || 'Campus not recorded'} · {item.department || item.category || 'Unit not recorded'}</span></th>
           <td>{item.department || item.category || 'Not recorded'}</td>
           <td>{item.date ? `${formatDate(item.date)}${item.end_date ? `–${formatDate(item.end_date)}` : ''}` : 'Not recorded'}</td>
           <td><span className={`ac-badge ac-badge--${item.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>{item.status}</span></td>
           <td>Not recorded in this view</td>
-          <td><a className="ac-action" href={item.detail_url}>Open record</a></td>
+          <td><a className="ac-action" href={recordUrl(item.id)} onClick={event => event.stopPropagation()}>Open record</a></td>
         </tr>) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
     </div>
+    {payload.selected ? <div className="ac-inline-detail">
+      <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
+        csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'director'}
+        detailUrl={detailUrl} backUrl={tabUrl('all')} page={Number(filters.detailPage)} />
+    </div> : <div className="ac-detail-placeholder" role="status">
+      <span className="ac-placeholder-icon" aria-hidden="true">calendar_month</span>
+      <h2>Select an activity to open its record</h2>
+      <p>Details, participants, documents and results open in place without leaving the schedule.</p>
+    </div>}
   </div>;
 }
 
-function stateFromUrl() {
-  const params = new URL(location.href).searchParams;
+function stateFromUrl(href: string = location.href) {
+  const params = new URL(href).searchParams;
   const requestedTab = params.get('tab') || 'all';
   const detailTab = ['details', 'participants', 'attendance', 'documents', 'results'].includes(requestedTab);
   return { year: params.get('year') || root?.getAttribute('data-year') || String(new Date().getFullYear()),
@@ -133,11 +146,14 @@ function stateFromUrl() {
     preview: params.get('preview') === '1', roster: params.get('roster') || 'psu' };
 }
 
-function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl }: {
+function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl, openRecord, detailUrl, onPrepare }: {
   payload: Payload; filters: ReturnType<typeof stateFromUrl>;
   apply: (event: React.FormEvent<HTMLFormElement>) => void;
   tabUrl: (tab: string) => string;
   recordUrl: (id: number, detail?: string) => string;
+  openRecord: (id: number) => void;
+  detailUrl: (detail: string, page?: number) => string;
+  onPrepare: (id: number) => void;
 }) {
   const items = payload.items || [];
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
@@ -145,6 +161,8 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   const schedule = [['all', 'All schedule states'], ['upcoming', 'Upcoming'],
     ['ongoing', 'Ongoing'], ['past', 'Past'], ['cancelled', 'Cancelled']];
   const start = payload.start;
+  const draftActivity = items.find(item => item.status === 'draft');
+  const resumableProposal = start?.saved_id && start.proposals.some(row => row.id === start.saved_id);
   return <div className="ac-board">
     <header className="ac-head">
       <div><p className="ac-eyebrow"><span>{payload.campus_id ? (payload.campuses.find(c => c.id === payload.campus_id)?.name || 'Campus') : 'All campuses'} · Q{quarter} {filters.year}</span></p>
@@ -155,15 +173,18 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
             <a href={tabUrl('all')} aria-current="page">List</a>
             {payload.calendar_url && <a href={payload.calendar_url}>Calendar</a>}
           </nav>
-          <details className="ac-prepare"><summary>Prepare activity</summary>
-            {start?.proposals?.length ? <form className="ac-prepare-form" method="get">
-              <label>Confirmed proposal<select name="compose" required defaultValue="">
-                <option value="">Choose a proposal</option>
-                {start.proposals.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
-              </select></label>
-              <button className="ac-button" type="submit">Start draft</button>
-            </form> : <p>No confirmed proposals are available for your campus.</p>}
-          </details>
+          {draftActivity ? <button className="ac-button" type="button" onClick={() => openRecord(draftActivity.id)}>Prepare activity</button> : start && (start.has_other_draft || (start.saved_id && !resumableProposal)) ?
+            <a className="ac-button" href={start.saved_drafts_url}>Open saved drafts</a> : start?.proposals?.length ? <form className="ac-prepare" onSubmit={event => {
+            event.preventDefault();
+            const id = Number(new FormData(event.currentTarget).get('compose'));
+            if (id) onPrepare(id);
+          }}>
+            <label className="activities-sr-only" htmlFor="activity-proposal">Confirmed proposal</label>
+            <select id="activity-proposal" name="compose" required defaultValue={String(resumableProposal || start?.proposals[0].id)}>
+              {start.proposals.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+            </select>
+            <button className="ac-button" type="submit">{resumableProposal ? 'Resume activity' : 'Prepare activity'}</button>
+          </form> : <button className="ac-button" type="button" disabled title="No confirmed proposals are available for your campus">Prepare activity</button>}
         </div>
       </div>
     </header>
@@ -183,70 +204,54 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
         <th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
         <tbody>{items.length ? items.map(item => {
           const summary = item.summary || { registered: 0, present: 0, uploaded: 0, gaps: 0, stage: item.status, next_action: 'Edit details' };
-          return <tr key={item.id}>
+          return <tr key={item.id} className="ac-selectable-row" onClick={() => openRecord(item.id)}
+            onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openRecord(item.id); } }}
+            tabIndex={0} aria-label={`Open activity record: ${item.title}`}>
             <th scope="row"><span className="ac-row-title">{item.title}</span>
               <span className="ac-row-meta">{item.campus || 'Campus'} · {item.department || item.category || 'Unit'}</span></th>
             <td>{item.department || item.category || 'Not recorded'}</td>
             <td>{item.date ? `${formatDate(item.date)}${item.end_date ? `–${formatDate(item.end_date)}` : ''}` : 'Not recorded'}</td>
             <td><span className={`ac-badge ac-badge--${String(summary.stage).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{summary.stage}</span></td>
             <td>{summary.registered} registered{summary.present ? ` · ${summary.present} recorded present` : ''}{summary.uploaded ? ` · ${summary.uploaded} evidence file${summary.uploaded === 1 ? '' : 's'}` : ''}{summary.gaps ? ` · ${summary.gaps} outstanding` : ''}</td>
-            <td><a className="ac-action" href={summary.next_action === 'Complete evidence'
-              ? recordUrl(item.id, 'documents') : summary.next_action === 'View report'
-                ? recordUrl(item.id, 'results') : item.detail_url}>{summary.next_action}</a></td>
+            <td><a className="ac-action" href={recordUrl(item.id, summary.next_action === 'Complete evidence'
+              ? 'documents' : summary.next_action === 'View report' ? 'results' : undefined)}
+              onClick={event => event.stopPropagation()}>{summary.next_action}</a></td>
           </tr>;
         }) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
     </div>
     <div className="ac-table-foot"><span>{items.length} records · campus scope</span>
       <span>Attendance is presence only; impact is not inferred.</span></div>
-    <div className="ac-detail-placeholder" role="status">
+    {start?.form ? <div className="ac-inline-detail">
+      <ActivityComposer data={start.form} csrf={root?.dataset.csrfToken || ''} />
+    </div> : payload.selected ? <div className="ac-inline-detail">
+      <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
+        csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'coordinator'}
+        detailUrl={detailUrl} backUrl={tabUrl('all')} page={Number(filters.detailPage)} />
+    </div> : <div className="ac-detail-placeholder" role="status">
       <span className="ac-placeholder-icon" aria-hidden="true">calendar_month</span>
       <h2>Select an activity to open its record</h2>
       <p>Details, participants, documents and results open in place without leaving the schedule.</p>
-    </div>
+    </div>}
   </div>;
 }
 
 function ActivitiesApp() {
-  const filters = stateFromUrl();
+  const [filters, setFilters] = useState<ReturnType<typeof stateFromUrl>>(stateFromUrl);
   const [payload, setPayload] = useState<Payload | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(true);
+  const [navigation, setNavigation] = useState(0);
   useEffect(() => {
-    if (!root) return;
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
-    async function load() {
-      setBusy(true); setFailure(null);
-      try {
-        const sessionRes = await fetch(root!.dataset.sessionUrl!, { credentials: 'same-origin', signal,
-          redirect: 'error', headers: { Accept: 'application/json' } });
-        const session = await sessionRes.json().catch(() => ({}));
-        if (!sessionRes.ok) throw { message: 'Your session ended. Sign in again to continue.', signIn: session.sign_in_url };
-        const query = new URLSearchParams({ year: filters.year, tab: filters.tab, detail: filters.detail,
-          detail_page: filters.detailPage });
-        if (filters.campus) query.set('campus', filters.campus);
-        if (filters.category) query.set('category', filters.category);
-        if (filters.record) query.set('record', filters.record);
-        if (filters.compose) query.set('compose', filters.compose);
-        if (filters.roster === 'external') query.set('roster', 'external');
-        const response = await fetch(`${root!.dataset.apiUrl}?${query}`, { credentials: 'same-origin', signal,
-          redirect: 'error', headers: { Accept: 'application/json', 'X-CSRFToken': session.csrf_token } });
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw { message: body.error || 'Activities could not be loaded.', signIn: body.sign_in_url };
-        setPayload(body as Payload);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        if (error instanceof DOMException && error.name === 'TimeoutError') setFailure({ message: 'Request took too long. Check connection and try again.' });
-        else if (typeof error === 'object' && error && 'message' in error) setFailure(error as Failure);
-        else setFailure({ message: 'Activities could not be loaded. Check connection and try again.' });
-      } finally { if (!controller.signal.aborted) setBusy(false); }
-    }
-    void load(); return () => controller.abort();
-  }, [filters.year, filters.tab, filters.campus, filters.category, filters.record, filters.detail, filters.detailPage, filters.compose, filters.roster]);
+    const onPop = () => { setFilters(stateFromUrl()); setNavigation(value => value + 1); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
-  function apply(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const values = new FormData(event.currentTarget); const next = new URL(location.href);
+  const apply = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const next = new URL(location.href);
     next.searchParams.set('year', String(values.get('year') || filters.year));
     const tab = values.get('tab');
     if (tab !== null) next.searchParams.set('tab', String(tab));
@@ -255,34 +260,109 @@ function ActivitiesApp() {
     const category = values.get('category');
     if (category !== null) category ? next.searchParams.set('category', String(category)) : next.searchParams.delete('category');
     next.searchParams.delete('record'); next.searchParams.delete('detail'); next.searchParams.delete('detail_page');
-    next.searchParams.set('view', 'react'); location.assign(next.toString());
+    next.searchParams.set('view', 'react');
+    go(next.toString());
+  };
+  const go = useCallback((raw: string) => {
+    const url = new URL(raw, location.href);
+    history.pushState(null, '', url.toString());
+    setFilters(stateFromUrl(url.toString()));
+    setNavigation(value => value + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!root?.dataset.apiUrl) return;
+    const controller = new AbortController();
+    setBusy(true);
+    setFailure(null);
+    const api = new URL(root.dataset.apiUrl, location.origin);
+    const page = new URL(location.href);
+    for (const key of ['year', 'tab', 'campus', 'category', 'record', 'detail', 'detail_page', 'compose', 'roster']) {
+      const value = page.searchParams.get(key);
+      if (value !== null) api.searchParams.set(key, value);
+    }
+    fetch(api, { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'application/json' } })
+      .then(async response => {
+        if (!response.ok) throw new Error(response.status === 401 ? 'Your session has expired. Sign in again.' : 'The activity record could not be loaded. Try again.');
+        return response.json() as Promise<Payload>;
+      })
+      .then(data => { setPayload(data); setBusy(false); })
+      .catch(error => {
+        if (error.name !== 'AbortError') { setFailure({ message: error.message, signIn: root?.dataset.sessionUrl }); setBusy(false); }
+      });
+    return () => controller.abort();
+  }, [navigation]);
+
+  function tabUrl(tab: string) {
+    const next = new URL(location.href);
+    next.searchParams.set('tab', tab);
+    next.searchParams.set('view', 'react');
+    next.searchParams.delete('record');
+    next.searchParams.delete('detail');
+    next.searchParams.delete('detail_page');
+    return next.toString();
   }
-  function tabUrl(tab: string) { const next = new URL(location.href); next.searchParams.set('tab', tab); next.searchParams.set('view', 'react'); next.searchParams.delete('record'); next.searchParams.delete('detail'); next.searchParams.delete('detail_page'); return next.toString(); }
-  function detailUrl(detail: string, page = 1) { const next = new URL(location.href); next.searchParams.set('detail', detail); next.searchParams.set('detail_page', String(page)); next.searchParams.set('view', 'react'); return next.toString(); }
+
+  function detailUrl(detail: string, page = 1) {
+    const next = new URL(location.href);
+    next.searchParams.set('detail', detail);
+    next.searchParams.set('detail_page', String(page));
+    next.searchParams.set('view', 'react');
+    return next.toString();
+  }
+
   function recordUrl(id: number, detail?: string) {
     const next = new URL(location.href);
-    next.searchParams.set('year', filters.year); next.searchParams.set('tab', 'all');
-    next.searchParams.set('record', String(id)); next.searchParams.set('view', 'react');
-    next.searchParams.delete('compose'); next.searchParams.delete('detail'); next.searchParams.delete('detail_page');
+    next.searchParams.set('year', filters.year);
+    next.searchParams.set('tab', 'all');
+    next.searchParams.set('record', String(id));
+    next.searchParams.set('view', 'react');
+    next.searchParams.delete('compose');
+    next.searchParams.delete('detail');
+    next.searchParams.delete('detail_page');
     if (detail) next.searchParams.set('detail', detail);
     return next.toString();
   }
 
+  function composeUrl(id: number) {
+    const next = new URL(location.href);
+    next.searchParams.set('year', filters.year);
+    next.searchParams.set('compose', String(id));
+    next.searchParams.set('view', 'react');
+    next.searchParams.delete('record');
+    next.searchParams.delete('detail');
+    next.searchParams.delete('detail_page');
+    return next.toString();
+  }
+
+  const openRecord = (id: number, detail?: string) => go(recordUrl(id, detail));
+
+  useEffect(() => {
+    if (!root) return;
+    function onClick(event: MouseEvent) {
+      const anchor = (event.target as HTMLElement).closest('a');
+      if (!anchor) return;
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (anchor.target && anchor.target !== '_self') return;
+      if (anchor.hasAttribute('download')) return;
+      const url = new URL(anchor.href, location.href);
+      if (url.origin !== location.origin || url.pathname !== location.pathname) return;
+      if (url.searchParams.get('view') !== 'react') return;
+      event.preventDefault();
+      go(url.pathname + url.search + url.hash);
+    }
+    root.addEventListener('click', onClick);
+    return () => root.removeEventListener('click', onClick);
+  }, [go]);
+
   if (failure) return <section className="activities-error" role="alert"><h1>Activities unavailable</h1><p>{failure.message}</p>
     {failure.signIn && <a className="activities-button" href={failure.signIn}>Sign in again</a>}
-    <button className="activities-button activities-button--quiet" onClick={() => location.reload()}>Try again</button></section>;
-
-  if (payload?.start?.form) return <ActivityComposer data={payload.start.form} csrf={root?.dataset.csrfToken || ''} />;
+    <button className="activities-button activities-button--quiet" onClick={() => setNavigation(value => value + 1)}>Try again</button></section>;
 
   const role = root?.dataset.role || '';
   const tabs = [['all', 'All activities'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['past', 'Past'], ['cancelled', 'Cancelled']];
   const selected = payload?.selected;
-  if (selected && filters.detail === 'documents') {
-    return <div className="activities-page evidence-page" aria-busy={busy}>
-      <EvidenceScreen key={selected.id} selected={selected} csrf={root?.dataset.csrfToken || ''}
-        role={role} detailUrl={detailUrl} backUrl={tabUrl('all')} />
-    </div>;
-  }
+  if ((filters.compose && !payload?.start?.form) || busy) return <div className="activities-page" role="status" aria-live="polite">Loading activity details…</div>;
   const workflow = selected?.workflow;
   const steps = ['Preparation', 'Scheduled', 'Delivery', 'Reporting'];
   const currentStep = workflow?.stage.startsWith('Report') || workflow?.stage === 'Ready for Reporting'
@@ -295,15 +375,18 @@ function ActivitiesApp() {
     'Ready for Reporting': 'Attendance and evidence are complete for reporting.',
     Cancelled: 'Open the activity record to review the cancellation.',
   } as Record<string, string>)[workflow.stage];
-  if (!selected && !payload?.start?.form && payload) {
+  if (payload) {
     if (role === 'director' || role === 'admin') {
       return <div className="activities-page" aria-busy={busy}>
-        <DirectorActivitiesBoard payload={payload} filters={filters} apply={apply} tabUrl={tabUrl} />
+        <DirectorActivitiesBoard payload={payload} filters={filters} apply={apply} tabUrl={tabUrl}
+          openRecord={openRecord} recordUrl={recordUrl} detailUrl={detailUrl} />
       </div>;
     }
     if (role === 'coordinator') {
       return <div className="activities-page" aria-busy={busy}>
-        <CoordinatorActivitiesBoard payload={payload} filters={filters} apply={apply} tabUrl={tabUrl} recordUrl={recordUrl} />
+      <CoordinatorActivitiesBoard payload={payload} filters={filters} apply={apply} tabUrl={tabUrl}
+        recordUrl={recordUrl} openRecord={openRecord} detailUrl={detailUrl}
+        onPrepare={id => go(composeUrl(id))} />
       </div>;
     }
   }
@@ -415,8 +498,103 @@ function ActivitiesApp() {
   </div>;
 }
 
+function phtNow() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const p = Object.fromEntries(parts.filter(part => part.type !== 'literal')
+    .map(part => [part.type, part.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+function phtHuman(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value || '')) return '';
+  const [dayText, timeText] = value.split('T');
+  const [year, month, day] = dayText.split('-').map(Number);
+  const [hour, minute] = timeText.split(':').map(Number);
+  const label = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(year, month - 1, day)));
+  return `${label} ${day}, ${year}, ${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+function PhtDateTime({ name, label, value, onChange, mode, otherValue }: {
+  name: string; label: string; value: string; onChange: (value: string) => void;
+  mode: 'start' | 'end'; otherValue?: string;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [date, setDate] = useState('');
+  const [hour, setHour] = useState('08');
+  const [minute, setMinute] = useState('00');
+  const [period, setPeriod] = useState('AM');
+  const [error, setError] = useState('');
+  function open() {
+    const source = value || (mode === 'end' ? (otherValue || phtNow()) : phtNow());
+    setDate(value ? value.slice(0, 10) : source.slice(0, 10));
+    const hour24 = Number(source.slice(11, 13));
+    setHour(String(hour24 % 12 || 12).padStart(2, '0'));
+    setMinute(source.slice(14, 16) || '00');
+    setPeriod(hour24 < 12 ? 'AM' : 'PM');
+    setError('');
+    dialogRef.current?.showModal();
+  }
+  function confirm() {
+    if (!date) { setError('Select a calendar date.'); return; }
+    const h = Number(hour), m = Number(minute);
+    if (!Number.isInteger(h) || h < 1 || h > 12 || !Number.isInteger(m) || m < 0 || m > 59) {
+      setError('Enter an hour from 01 to 12 and a minute from 00 to 59.'); return;
+    }
+    const hour24 = h % 12 + (period === 'PM' ? 12 : 0);
+    const next = `${date}T${String(hour24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    if (mode === 'start' && next <= phtNow()) {
+      setError(`Start must be in the future. Current Philippine time: ${phtHuman(phtNow())}.`); return;
+    }
+    if (mode === 'end' && otherValue && next <= otherValue) {
+      setError(`End must be later than Start (${phtHuman(otherValue)}).`); return;
+    }
+    onChange(next);
+    dialogRef.current?.close();
+  }
+  return <div className="ph-datetime">
+    <span className="ph-datetime-label">{label}</span>
+    <input type="hidden" name={name} value={value} />
+    <button type="button" className="ph-display" onClick={open} aria-haspopup="dialog"
+      aria-invalid={!value ? 'true' : undefined}>
+      {phtHuman(value) || `Select ${mode === 'start' ? 'start' : 'end'} date and time`}
+    </button>
+    <small>Philippine time (UTC+8).</small>
+    <dialog ref={dialogRef} className="ph-dialog" aria-label={label}>
+      <h3>Choose {mode === 'start' ? 'Start' : 'End'} Date and Time</h3>
+      <label>Calendar date<input type="date" value={date}
+        min={mode === 'start' ? phtNow().slice(0, 10) : (otherValue ? otherValue.slice(0, 10) : undefined)}
+        onChange={event => { setDate(event.target.value); setError(''); }} /></label>
+      <div className="ph-time" role="group" aria-label="Time in Philippine time">
+        <label>Hour<select value={hour} onChange={event => setHour(event.target.value)}>
+          {Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0')).map(item =>
+            <option key={item} value={item}>{item}</option>)}
+        </select></label>
+        <span aria-hidden="true">:</span>
+        <label>Minute<select value={minute} onChange={event => setMinute(event.target.value)}>
+          {Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0')).map(item =>
+            <option key={item} value={item}>{item}</option>)}
+        </select></label>
+        <label>AM / PM<select value={period} onChange={event => setPeriod(event.target.value)}>
+          <option>AM</option><option>PM</option>
+        </select></label>
+      </div>
+      {error && <p className="ph-error" role="alert">{error}</p>}
+      <div className="ph-actions">
+        <button type="button" className="ph-button ph-button--quiet" onClick={() => dialogRef.current?.close()}>Cancel</button>
+        <button type="button" className="ph-button" onClick={confirm}>Confirm</button>
+      </div>
+    </dialog>
+  </div>;
+}
+
 function ActivityEdit({ data, csrf }: { data: EditableActivity; csrf: string }) {
   const opened = new URLSearchParams(location.search).get('edit') === '1';
+  const [editStart, setEditStart] = useState(data.date.slice(0, 16));
+  const [editEnd, setEditEnd] = useState(data.end_date?.slice(0, 16) || '');
   function options(name: string, label: string, choices: Choice[], current: string[]) {
     return choices.length > 0 && <fieldset><legend>{label}</legend>{choices.map(choice =>
       <label key={choice.key}><input type="checkbox" name={name} value={choice.key}
@@ -427,8 +605,8 @@ function ActivityEdit({ data, csrf }: { data: EditableActivity; csrf: string }) 
       <input type="hidden" name="aop_goals_present" value="1" />
       <label>Activity title<input name="title" required maxLength={200} defaultValue={data.title} /></label>
       <label>Public activity description<textarea name="description" rows={4} required maxLength={10000} defaultValue={data.description} /></label>
-      <label>Start (Philippine time)<input name="date" type="datetime-local" required defaultValue={data.date.slice(0, 16)} /></label>
-      <label>End (Philippine time)<input name="end_date" type="datetime-local" required defaultValue={data.end_date?.slice(0, 16)} /></label>
+      <PhtDateTime name="date" label="Start (Philippine time)" value={editStart} onChange={setEditStart} mode="start" />
+      <PhtDateTime name="end_date" label="End (Philippine time)" value={editEnd} onChange={setEditEnd} mode="end" otherValue={editStart} />
       <label>Location<input name="location" defaultValue={data.location || ''} /></label>
       <label>Conducting department<select name="conducting_department" defaultValue={data.department || ''}>
         <option value="">No department selected</option>{data.departments.map(row => <option key={row}>{row}</option>)}
@@ -451,28 +629,43 @@ function ActivityEdit({ data, csrf }: { data: EditableActivity; csrf: string }) 
 
 function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
   const [partnership, setPartnership] = useState(data.partnership.partnership_status || '');
-  const [agency, setAgency] = useState(data.partnership.agency_id || '');
   const value = (name: string) => data.values[name]?.[0] || '';
+  const [composeStart, setComposeStart] = useState(value('date'));
+  const [composeEnd, setComposeEnd] = useState(value('end_date'));
+  const [agency, setAgency] = useState(data.partnership.agency_id || '');
   const participating = partnership && partnership !== 'none';
   function checkboxGroup(name: string, title: string, options: Option[], checked = data.values[name] || []) {
     return options.length > 0 && <fieldset><legend>{title}</legend>{options.map(option =>
       <label key={option.id}><input type="checkbox" name={name} value={option.id}
         defaultChecked={checked.includes(String(option.id))} /> {option.label}</label>)}</fieldset>;
   }
-  return <div className="activities-page">
-    <a href={location.pathname}>Back to Activities</a>
-    <header className="activities-header"><div><h1>Prepare activity</h1>
-      <p><span translate="no">{data.proposal_reference}</span> · Version {data.proposal_version} · {data.unit}</p></div></header>
-    <section className="activities-detail">
-      <ActionForm action={data.action} csrf={csrf} label="Save and review activity" className="activities-reference-form">
+  return <div className="activities-page ac-compose-page">
+    <header className="ac-compose-record"><div><div className="ac-compose-ref"><span>{data.proposal_reference}</span><b>Unpublished Draft</b></div>
+      <h2>{data.proposal_title}</h2><p>{data.unit} · Confirmed proposal · Activity creation</p></div>
+      <a className="ac-action" href={location.pathname}>← Back to activities</a></header>
+    <ol className="av-steps ac-compose-steps" aria-label="Activity lifecycle">
+      {['Preparation', 'Published', 'Participation & attendance', 'Evidence & results', 'Report ready'].map((label, index) =>
+        <li key={label} className={index === 0 ? 'is-ok' : 'is-upcoming'}><span aria-hidden="true">{index === 0 ? '●' : '○'}</span><div><p>{label}</p><span>{index === 0 ? 'Current stage' : 'Upcoming'}</span></div></li>)}
+    </ol>
+    <nav className="av-tabs ac-compose-tabs" aria-label="Activity views">
+      <a href="#details" aria-current="page">Details</a><a href="#participants">Participants</a><a href="#documents">Documents</a><a href="#results">Results</a>
+    </nav>
+    <section className="ac-compose-card ac-flow-card"><h2>New-Activity Creation Flow</h2>
+      <p>Entry points: Annual Proposals → Prepare Activity, or Needs Attention → Prepare Activity. This screen creates a new activity from a confirmed proposal; it does not edit an already-published activity.</p>
+      <span className="ac-flow-badge">Prototype handoff</span>
+      <label>Creation state<select defaultValue="ready" aria-label="Creation state"><option>ready</option><option>missing</option><option>invalid</option></select></label>
+      <a className="ac-action" href="/workspace/drafts">Open in Saved Drafts</a>
+    </section>
+    <section className="ac-compose-card ac-form-card">
+      <div className="ac-card-heading"><div><h2>Activity details</h2><p>Prefilled from {data.proposal_reference}. Saving a draft does not publish.</p></div><span className="ac-flow-badge">Unpublished draft</span></div>
+      <ActionForm action={data.action} csrf={csrf} label="Save draft" className="activities-reference-form ac-compose-form">
         <input type="hidden" name="proposal_id" value={data.proposal_id} />
         <input type="hidden" name="aop_goals_present" value="1" />
         <input type="hidden" name="pr.present.additional_agency_ids" value="1" />
-        <h2>Activity details</h2>
         <label>Activity title<input name="title" required maxLength={200} defaultValue={value('title') || data.proposal_title} /></label>
         <label>Public activity description<textarea name="description" rows={4} maxLength={10000} required defaultValue={value('description')} /></label>
-        <label>Start (Philippine time)<input name="date" type="datetime-local" required defaultValue={value('date')} /></label>
-        <label>End (Philippine time)<input name="end_date" type="datetime-local" required defaultValue={value('end_date')} /></label>
+        <PhtDateTime name="date" label="Start (Philippine time)" value={composeStart} onChange={setComposeStart} mode="start" />
+        <PhtDateTime name="end_date" label="End (Philippine time)" value={composeEnd} onChange={setComposeEnd} mode="end" otherValue={composeStart} />
         <label>Location<input name="location" defaultValue={value('location')} /></label>
         <label>Conducting department<select name="conducting_department" defaultValue={
           value('conducting_department') || (data.departments.includes(data.unit) ? data.unit : '')}>
@@ -483,6 +676,7 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
           <option value="">Choose a category</option>
           {data.categories.map(category => <option key={category}>{category}</option>)}
         </select></label>
+        <details className="ac-advanced"><summary>More activity settings</summary><div className="ac-advanced-body">
         <label>Activity cover image<input name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" /></label>
         {data.cover && <p>Saved cover: {data.cover}</p>}
         {checkboxGroup('sdg_ids', 'Sustainable Development Goals', data.sdgs)}
@@ -521,9 +715,12 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
         {data.capture_checks.map(key => <label key={key}><input type="checkbox" name="capture_confirmed" value={key} required />
           I checked {key.replaceAll('_', ' ')} against the approved proposal.</label>)}
         <label><input type="checkbox" name="proposal_reviewed" value="yes" required /> I checked the posting details against the approved proposal.</label>
-        <button type="submit" name="save_draft" value="yes" formNoValidate>Save incomplete draft</button>
+        </div></details>
+        <div className="ac-compose-actions"><button type="submit" name="save_draft" value="yes" formNoValidate>Save draft</button><button type="button" className="ac-secondary">Review publication</button><button type="button" className="ac-danger">Cancel activity</button></div>
       </ActionForm>
     </section>
+    <div className="ac-compose-grid"><section className="ac-compose-card"><div className="ac-card-heading"><h2>Prefilled proposal linkage</h2><span className="ac-flow-badge ac-confirmed">Confirmed</span></div><dl className="ac-compose-kv"><div><dt>Proposal</dt><dd>{data.proposal_reference}</dd></div><div><dt>Institutional approval</dt><dd>BOR Res. 2026-39</dd></div><div><dt>Revision carried forward</dt><dd>Exact confirmed revision</dd></div></dl><p>Creating an activity does not re-open proposal selection.</p></section>
+      <section className="ac-compose-card"><h2>Clearance &amp; document requirements</h2><ul className="ac-requirements"><li>◉ Outreach &amp; Volunteer Evaluation Form <b>Required</b></li><li>✓ Impact Analysis Template <b>Marked not applicable</b></li><li>◉ Extension Terminal Report <b>Required</b></li><li>✓ Client Satisfaction Survey <b>Marked not applicable</b></li></ul><p>Applicability is decided per activity with a reason. The five forms are versioned uploads, not long online questionnaires.</p></section></div>
   </div>;
 }
 
@@ -561,6 +758,141 @@ function ActivityPreparation({ data, csrf }: { data: Preparation; csrf: string }
       </details>}
     </section>}
   </>;
+}
+
+function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl, page }: {
+  selected: Selected; detail: string; csrf: string; role: string;
+  detailUrl: (detail: string, page?: number) => string; backUrl: string; page: number;
+}) {
+  const workflow = selected.workflow;
+  const stats = selected.summary || { registered: 0, present: 0, uploaded: 0, gaps: 0 };
+  const data = selected.detail_data;
+  const cancelled = selected.status === 'cancelled';
+  const draft = selected.status === 'draft';
+  const ended = Boolean(selected.end_date && new Date(selected.end_date) <= new Date());
+  const label = ({ approved: 'Published', draft: 'Unpublished Draft', cancelled: 'Cancelled' } as Record<string, string>)[selected.status] || selected.status;
+  const steps = [
+    { label: 'Preparation', ok: !draft, note: workflow?.reference || 'No linked proposal reference' },
+    { label: 'Published', ok: !draft && !cancelled, note: label },
+    { label: 'Participation & Attendance', ok: stats.present > 0 && stats.present >= stats.registered,
+      note: stats.present ? `${stats.present} recorded present` : 'No attendance recorded' },
+    { label: 'Evidence & Results', ok: stats.uploaded > 0 && !stats.gaps,
+      note: stats.uploaded ? `${stats.uploaded} evidence file${stats.uploaded === 1 ? '' : 's'}` : 'No evidence uploaded' },
+    { label: 'Report Ready', ok: !stats.gaps && !draft && !cancelled,
+      note: stats.gaps ? `Blocked · ${stats.gaps} outstanding` : 'Calculated' },
+  ];
+  const tabs: Array<[string, string]> = [['summary', 'Details'], ['participants', 'Participants'],
+    ['attendance', 'Attendance'], ['documents', 'Documents'], ['results', 'Results']];
+  const externalRoster = new URL(location.href).searchParams.get('roster') === 'external';
+  function rosterUrl(kind: string) {
+    const next = new URL(location.href);
+    if (kind === 'external') next.searchParams.set('roster', 'external');
+    else next.searchParams.delete('roster');
+    return next.toString();
+  }
+  const metrics = [
+    { label: 'Advance registrations', value: stats.registered, note: 'Separate from recorded presence' },
+    { label: 'Recorded present', value: stats.present, note: 'Physical presence only' },
+    { label: 'Evidence files', value: stats.uploaded, note: 'Uploaded to this activity' },
+    { label: 'Open requirements', value: stats.gaps, note: 'Attendance and evidence gaps' },
+  ];
+  return <div className="av-screen">
+    <header className="av-head">
+      <div className="av-head-top"><a href={backUrl}>← Back to activities</a>
+        <span className="av-ref">{workflow?.reference || `Activity #${selected.id}`}</span>
+        <span className={`av-badge av-badge--${cancelled ? 'danger' : draft ? 'warning' : 'success'}`}>{label}</span>
+        {role === 'director' && <span className="av-badge av-badge--outline">Read-only</span>}
+      </div>
+      <h2>{selected.title}</h2>
+      <p>{selected.campus || 'Campus'} · {selected.department || selected.category || 'Unit'} · {selected.date
+        ? formatDateTime(selected.date) : 'Schedule not recorded'}{selected.end_date
+        ? ` – ${formatDateTime(selected.end_date)}` : ''}</p>
+    </header>
+    <ol className="av-steps" aria-label="Activity lifecycle">{steps.map(step => <li key={step.label}
+      className={step.ok ? 'is-ok' : 'is-upcoming'}><span aria-hidden="true">{step.ok ? '✓' : '○'}</span>
+      <div><p>{step.label}</p><span>{step.note}</span></div></li>)}</ol>
+    <nav className="av-tabs" aria-label="Activity views">{tabs.map(([key, labelText]) =>
+      <a key={key} href={detailUrl(key)} aria-current={detail === key ? 'page' : undefined}>{labelText}</a>)}
+    </nav>
+
+    {detail === 'summary' && <div className="av-tab">
+      <div className="av-metrics">{metrics.map(item => <div key={item.label} className="av-metric">
+        <span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</div>
+      <section className="av-card"><h3>Record details</h3>
+        <p>{selected.description || 'No description recorded.'}</p>
+        <dl className="av-kv">
+          <div><dt>Status</dt><dd>{label}</dd></div>
+          <div><dt>Schedule</dt><dd>{selected.date ? formatDateTime(selected.date) : 'Not recorded'}{selected.end_date ? ` – ${formatDateTime(selected.end_date)}` : ''}</dd></div>
+          <div><dt>Location</dt><dd>{selected.location || 'Not recorded'}</dd></div>
+          <div><dt>Volunteer slots</dt><dd>{selected.slots}</dd></div>
+          <div><dt>Category</dt><dd>{selected.category || 'Not recorded'}</dd></div>
+          <div><dt>Department</dt><dd>{selected.department || 'Not recorded'}</dd></div>
+        </dl>
+      </section>
+      {workflow && <section className="av-card"><h3>Do Now</h3>
+        <p>{workflow.requirements.length ? workflow.requirements.join(' ') : 'No outstanding requirements for this activity.'}</p>
+        {workflow.attendance_missing > 0 && <p><a href={detailUrl('attendance')}>Record activity attendance</a></p>}
+        {workflow.evidence_missing_count > 0 && <p><a href={detailUrl('documents')}>Review activity documents</a></p>}
+      </section>}
+      {workflow?.preparation && <ActivityPreparation data={workflow.preparation} csrf={csrf} />}
+      {workflow?.edit && <ActivityEdit data={workflow.edit} csrf={csrf} />}
+      {workflow?.publish_url && <form method="post" action={workflow.publish_url} className="av-inline-form">
+        <input type="hidden" name="csrf_token" value={csrf} />
+        <button className="av-primary" type="submit">Publish Activity</button>
+      </form>}
+      {workflow?.preview_url && <p><a href={workflow.preview_url}>Review publication preview</a></p>}
+      {workflow?.cancel_url && <details className="av-card"><summary>Cancel activity</summary>
+        <form method="post" action={workflow.cancel_url} className="av-inline-form">
+          <input type="hidden" name="csrf_token" value={csrf} />
+          <label>Cancellation reason<textarea name="reason" required minLength={3} maxLength={2000} rows={3} /></label>
+          <button className="av-primary" type="submit">Cancel activity</button>
+        </form>
+      </details>}
+    </div>}
+
+    {(detail === 'participants' || detail === 'attendance') && <div className="av-tab">
+      <div className="av-metrics">{metrics.slice(0, 2).map(item => <div key={item.label} className="av-metric">
+        <span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</div>
+      {data?.aggregate_only && <div className="av-note">Named participant rosters are not returned to the Director role. Totals are aggregate only.</div>}
+      {detail === 'attendance' && !data?.aggregate_only && <nav className="av-subtabs" aria-label="Attendance rosters">
+        <a href={rosterUrl('psu')} aria-current={!externalRoster ? 'page' : undefined}>PSU volunteers</a>
+        <a href={rosterUrl('external')} aria-current={externalRoster ? 'page' : undefined}>External participants</a>
+      </nav>}
+      {data?.external_form && <ExternalRegistration data={data.external_form} csrf={csrf} />}
+      <section className="av-card"><h3>{detail === 'attendance' ? 'Attendance roster' : 'Participant roster'}</h3>
+        {detail === 'attendance' && data?.submit_url ? <form method="post" action={data.submit_url}>
+          <input type="hidden" name="csrf_token" value={csrf} />
+          <input type="hidden" name="event_id" value={selected.id} />
+          <div className="av-table-wrap" tabIndex={0} role="region" aria-label="Attendance roster"><table>
+            <thead><tr><th scope="col">Participant</th><th scope="col">Registration</th><th scope="col">Presence</th></tr></thead>
+            <tbody>{(data.registrations || []).map(row => <tr key={row.id}>
+              <th scope="row"><input type="hidden" name="registration_id" value={row.id} />{row.name}</th>
+              <td>{row.registration_status}</td>
+              <td><select name="status" defaultValue={row.attendance_status} disabled={!data.can_edit}>
+                <option value="">Not marked</option><option value="present">Present</option>
+                <option value="absent">Absent</option>
+                {row.attendance_status === 'excused' && <option value="excused">Excused</option>}
+              </select></td></tr>)}</tbody></table></div>
+          {data.can_edit && <button className="av-primary" type="submit">Save attendance</button>}
+        </form> : <div className="av-table-wrap" tabIndex={0} role="region" aria-label="Participants"><table>
+          <thead><tr><th scope="col">Participant</th><th scope="col">Type</th><th scope="col">Registration</th><th scope="col">Presence</th></tr></thead>
+          <tbody>{(data?.registrations || []).map(row => <tr key={row.id}><th scope="row">{row.name}</th>
+            <td>{row.kind}</td><td>{row.registration_status}</td><td>{row.attendance_status || 'Not marked'}</td></tr>)}</tbody>
+        </table></div>}
+      </section>
+      <DetailPager detail={detail} page={data?.page || page} pages={data?.pages || 1} />
+    </div>}
+
+    {detail === 'documents' && <EvidenceScreen selected={selected} csrf={csrf} role={role}
+      detailUrl={detailUrl} backUrl={backUrl} />}
+
+    {detail === 'results' && <div className="av-tab"><section className="av-card"><h3>Reported results</h3>
+      {(data?.results || []).length ? <ul className="av-list">{(data?.results || []).map((row, index) =>
+        <li key={`${row.reference}-${row.version}-${index}`}><span><strong>{row.reference} v{row.version} · {row.status}</strong>
+          <small>{row.category} · {row.conducted ? 'Conducted' : 'Not conducted'} · {row.participated ? 'Participation recorded' : 'No participation recorded'} · Beneficiaries: {row.beneficiary_encounters ?? 'Not recorded'}</small></span>
+          <a href={row.url}>Open report version</a></li>)}</ul> : <p>No report results include this activity.</p>}
+    </section><DetailPager detail="results" page={data?.page || page} pages={data?.pages || 1} /></div>}
+  </div>;
 }
 
 const EVIDENCE_KINDS: Array<[string, string]> = [

@@ -571,8 +571,8 @@ def test_home_uses_stitch_template_and_other_shells_use_built_assets(app, tmp_pa
     home = client.get('/workspaces/home')
     assert home.status_code == 200
     html = home.get_data(as_text=True)
-    assert 'Annual planning context' in html
-    assert 'Pending actions' in html
+    assert 'Coordinator overview' in html
+    assert 'Your next actions' in html
     assert 'id="overview-root"' not in html
     assert '/static/build/assets/main.js' not in html
 
@@ -586,7 +586,7 @@ def test_home_uses_stitch_template_and_other_shells_use_built_assets(app, tmp_pa
 
     legacy = client.get('/workspaces/home?legacy=1')
     assert legacy.status_code == 200
-    assert 'Annual planning context' in legacy.get_data(as_text=True)
+    assert 'Coordinator overview' in legacy.get_data(as_text=True)
     (manifest_dir / 'manifest.json').unlink()
     assert client.get('/workspaces/home').status_code == 200
     assert client.get('/workspaces/annual').status_code == 503

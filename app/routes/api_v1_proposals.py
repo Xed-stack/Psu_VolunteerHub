@@ -4,6 +4,7 @@ from flask_login import current_user
 
 from app.models import db
 from app.models.event import Campus
+from app.models.user import User
 from app.models.simple_hub import (ApprovalDocument, ApprovalRecord, CallMemorandum, DepartmentProposal,
     HubActivityLink, ProposalCall, ProposalMasterlist)
 from app.services import hub_documents as docs
@@ -91,6 +92,7 @@ def workspace_proposals():
         for row in call_query.order_by(ProposalCall.id.desc()).all()]
     rows, selected = [], None
     call_form = None
+    filter_counts = {}
     masterlist_options = []
     memo_year = db.func.coalesce(CallMemorandum.year,
         db.extract('year', CallMemorandum.released_at), db.extract('year', CallMemorandum.created_at))
@@ -192,14 +194,42 @@ def workspace_proposals():
         if call_id:
             proposals = proposals.filter(DepartmentProposal.call_id == call_id)
         proposals = proposals.order_by(DepartmentProposal.id.desc()).all()
+        def _review_state(status):
+            return {
+                'submitted': 'Pending Review', 'draft': 'Draft',
+                'accepted': 'Accepted for Consolidation', 'returned': 'Returned',
+                'rejected': 'Rejected', 'endorsed': 'Endorsed', 'confirmed': 'Confirmed',
+            }.get(status, status.replace('_', ' ').title())
+
+        def _next_action(row, status):
+            if status == 'draft':
+                return 'Open draft'
+            if status in ('submitted', 'returned'):
+                return 'Review submission'
+            if status == 'accepted':
+                return 'Include in masterlist'
+            return 'Inspect return' if status == 'rejected' else 'Open record'
+
         rows = [dict(id=row.id, reference=row.reference, version=row.version,
             title=row.title or row.department_name, department=row.department_name,
+            unit=row.department_name, unit_verified=bool(row.unit_verified),
             campus=campus_names.get(row.campus_id, 'Unassigned'),
-            status=row.status.replace('_', ' ').title(), submitted_at=row.submitted_at.isoformat(),
+            status=row.status.replace('_', ' ').title(), review_state=_review_state(row.status),
+            next_action=_next_action(row, row.status),
+            correction_deadline=row.return_deadline.isoformat() if row.return_deadline else None,
+            submitted_at=row.submitted_at.isoformat(),
             call_id=row.call_id, url=_record_url('hub.proposal_review', 'proposal_id',
                 row.id, tab, year, campus_id, call_id),
             workspace_url=url_for('workspaces.annual', record=row.id, tab=tab,
                 year=year, campus_id=campus_id, call_id=call_id, view='react')) for row in proposals]
+        filter_counts = {
+            'all': len(proposals),
+            'pending': sum(row.status == 'submitted' for row in proposals),
+            'accepted': sum(row.status in ('accepted', 'confirmed') for row in proposals),
+            'returned': sum(row.status == 'returned' for row in proposals),
+            'rejected': sum(row.status == 'rejected' for row in proposals),
+            'draft': sum(row.status == 'draft' for row in proposals),
+        }
         if record_id:
             proposal = next((row for row in proposals if row.id == record_id), None)
             if proposal is None:
@@ -281,6 +311,10 @@ def workspace_proposals():
         rows = [dict(id=row.id, reference=row.reference, version=row.version,
             campus=campus_names.get(row.campus_id, 'Unassigned'),
             status=row.status.replace('_', ' ').title(), item_count=len(row.items),
+            unit_coverage=f"{len(row.items)} / {len(row.items)} units",
+            endorsed_by=(db.session.get(User, row.endorsed_by_id).name
+                         if getattr(row, 'endorsed_by_id', None) and db.session.get(User, row.endorsed_by_id) else '—'),
+            endorsed_on=(row.endorsed_at.isoformat() if getattr(row, 'endorsed_at', None) else None),
             call_id=row.call_id, url=_record_url('hub.masterlist_detail', 'masterlist_id',
                 row.id, tab, year, campus_id, call_id)) for row in masterlists]
         if record_id:
@@ -305,6 +339,7 @@ def workspace_proposals():
                     title=(proposal.title or proposal.department_name) if proposal else 'Proposal unavailable',
                     department=proposal.department_name if proposal else '',
                     status=proposal.status.replace('_', ' ').title() if proposal else 'Unavailable',
+                    unit_verified=bool(proposal.unit_verified) if proposal else False,
                     approval_authority=approval.approving_authority if approval else None,
                     approval_identifier=approval.approval_identifier if approval else None,
                     decision_date=approval.decision_date.isoformat() if approval and approval.decision_date else None,
@@ -315,6 +350,9 @@ def workspace_proposals():
                 reference=masterlist.reference, version=masterlist.version,
                 campus=campus_names.get(masterlist.campus_id, 'Unassigned'),
                 status=masterlist.status.replace('_', ' ').title(),
+                endorsed_by=(db.session.get(User, masterlist.endorsed_by_id).name
+                             if masterlist.endorsed_by_id and db.session.get(User, masterlist.endorsed_by_id) else '—'),
+                endorsed_on=masterlist.endorsed_at.isoformat() if masterlist.endorsed_at else None,
                 return_note=masterlist.return_note, confirmation_reference=masterlist.confirmation_reference,
                 items=proposal_items,
                 coverage=dict(covered=coverage['covered'], total=coverage['total']),
@@ -341,7 +379,8 @@ def workspace_proposals():
             campus_name=(Campus.query.filter_by(id=campus_id).with_entities(Campus.name).scalar()
                          if campus_id else None)),
         year=year, tab=tab, call_id=call_id, record=record_id,
-        rows=rows, selected=selected, campuses=campuses, call_options=call_options,
+        rows=rows, selected=selected, filter_counts=filter_counts,
+        campuses=campuses, call_options=call_options,
         masterlist_options=masterlist_options,
         actions=dict(new_call=call_form,
             create_masterlist=url_for('hub.masterlists') if current_user.role == 'coordinator' else None,

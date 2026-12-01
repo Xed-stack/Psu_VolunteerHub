@@ -173,11 +173,17 @@ function OverviewApp() {
   ];
 
   const isDirectorCall = (role === 'director' || role === 'admin') && tab === 'call' && !!data;
-  const isCoordinatorCall = tab === 'call' && !!data && data.selected?.kind === 'call';
+  const isCoordinatorCall = role === 'coordinator' && tab === 'call' && !!data;
+  const isCoordinatorSubmissions = role === 'coordinator' && tab === 'submissions' && !!data;
+  const isCoordinatorMasterlists = role === 'coordinator' && tab === 'masterlist' && !!data;
 
   return <div className="proposals-page" aria-busy={busy}>
     {isDirectorCall && data ? <DirectorCallBoard data={data} csrf={csrf} tabUrl={tabUrl} /> :
-      isCoordinatorCall && data ? <CoordinatorCallBoard data={data} csrf={csrf} tabUrl={tabUrl} /> : <>
+      isCoordinatorCall && data ? <CoordinatorCallBoard data={data} csrf={csrf} tabUrl={tabUrl} /> :
+        isCoordinatorSubmissions && data ? <CoordinatorSubmissionsBoard data={data} tabUrl={tabUrl} csrf={csrf}
+          reload={() => setRefresh(count => count + 1)} refreshing={busy} /> :
+          isCoordinatorMasterlists && data ? <CoordinatorMasterlistsBoard data={data} tabUrl={tabUrl}
+            csrf={csrf} reload={() => setRefresh(count => count + 1)} refreshing={busy} /> : <>
     <p className="proposals-status" role="status" aria-live="polite">
       {busy ? 'Loading Annual Proposals…' : data ? `${data.rows.length} records loaded for ${data.year}.` : ''}
     </p>
@@ -383,9 +389,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
   const periods = call?.periods || [];
   const commitments = periods.reduce((sum, period) => sum + (period.commitment || 0), 0);
   const masterlists = data.masterlist_options;
-  const editAction = call?.call_actions?.edit ||
-    (call?.id ? `/hub/calls/${call.id}/edit` : null);
-  return <div className="pc-board">
+  return <div className="proposals-call-board pc-board">
     <header className="pc-head">
       <div><p className="pc-eyebrow">
         <span>{data.scope.campus_name || 'University-Wide'} · {data.year} annual cycle</span></p>
@@ -417,18 +421,46 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
       <div className="pc-card-head"><div><h2 id="pc-call-title">University annual call</h2>
         <p>Release the memorandum and configure the annual activity target.</p></div>
         <span className="pc-badge pc-badge--success">{call?.status_label || 'Not recorded'} · {data.year}</span></div>
-      {editAction ? <CallForm action={editAction} csrf={csrf}
-        year={data.year} campuses={data.campuses} selected={call} /> :
+      {csrf && call?.id ? <form className="proposal-action-form" method="post"
+        action={`/hub/calls/${call.id}/edit`}
+        onSubmit={(event) => {
+          const form = event.currentTarget;
+          const button = form.querySelector('button[type="submit"]');
+          if (button) { button.textContent = 'Saving…'; (button as HTMLButtonElement).disabled = true; }
+          fetch(form.action, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { Accept: 'application/json' }, body: new FormData(form),
+          }).then(async (response) => {
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(Object.values(payload.errors || {})[0] || 'The annual call could not be saved.');
+            window.location.reload();
+          }).catch((error) => {
+            if (button) { (button as HTMLButtonElement).disabled = false; button.textContent = 'Save annual call'; }
+            alert(error instanceof Error ? error.message : 'The annual call could not be saved.');
+          });
+          event.preventDefault();
+        }}>
+        <input type="hidden" name="csrf_token" value={csrf} />
+        {(call?.target_campus_ids?.length ? call.target_campus_ids : data.campuses.map(c => c.id)).map(id =>
+          <input key={id} type="hidden" name="campuses" value={id} />)}
         <div className="pc-form-grid">
+          <label>Annual Call Year <span className="pc-req">*</span><input className="pc-input" name="year" type="number" min={2000} max={2100} required defaultValue={call?.year || data.year} /></label>
+          <label>Extension agenda identifier<input className="pc-input" name="planning_reference_id" defaultValue={call?.planning_reference_identifier || ''} /></label>
+          <label>University activity target <span className="pc-req">*</span><input className="pc-input" name="university_target" type="number" min={1} required defaultValue={call?.university_target ?? ''} /></label>
+          <label>Call title<input className="pc-input" name="title" defaultValue={call?.title || `${data.year} Annual Call`} required /></label>
+        </div>
+        <button className="pc-button" type="submit">Save annual call</button>
+      </form> :
+        <div className="pc-form-grid">
+          <label>Annual Call Year <span className="pc-req">*</span><input className="pc-input" readOnly value={call?.year || data.year} /></label>
           <label>Extension agenda identifier<input className="pc-input" readOnly value={call?.planning_reference_identifier || 'Not configured'} /></label>
-          <label>University memorandum<input className="pc-input" readOnly value={call?.reference || 'Not recorded'} /></label>
-          <label>University activity target<input className="pc-input" readOnly value={call?.university_target ?? 'Not recorded'} /></label>
+          <label>University activity target <span className="pc-req">*</span><input className="pc-input" readOnly value={call?.university_target ?? 'Not recorded'} /></label>
+          <label>Call title<input className="pc-input" readOnly value={call?.title || `${data.year} Annual Call`} /></label>
         </div>}
-      <div className="pc-form-grid">
-        <label>Call state<select className="pc-input" disabled aria-label="Call state">
-          <option>{call?.status_label || 'Not recorded'}</option>
-        </select></label>
-      </div>
+      {!call?.id && data.actions.new_call && <p className="pc-notice">
+        No annual call has been created for {data.year}. <a className="pc-button" href={`${data.actions.new_call}?year=${data.year}`}>
+          Create university annual call</a>
+      </p>}
       <div className="pc-notice"><strong>Director intake rule</strong>
         <p>The Director reviews endorsed masterlists only. Unendorsed campus submissions are not searchable, previewable, downloadable or exportable from this role.</p></div>
     </section>
@@ -456,21 +488,23 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
 function CoordinatorCallBoard({ data, csrf, tabUrl }: {
   data: ProposalWorkspace; csrf: string; tabUrl: (tab: ProposalWorkspace['tab']) => string;
 }) {
-  const call = data.selected;
-  const period = call?.periods?.[0];
+  const call: any = data.selected?.kind === 'call' ? data.selected : data.rows[0];
+  const periods = call?.periods || [];
+  const period = periods[0];
   const summary = call?.submission_summary || { total: 0, pending: 0, accepted: 0, confirmed: 0, returned: 0, rejected: 0 };
   const actions = call?.call_actions || {};
   const publicUrl = actions.public || '';
+  const masterlists = data.masterlist_options;
   const copy = () => {
     if (publicUrl && navigator.clipboard) navigator.clipboard.writeText(new URL(publicUrl, location.origin).href);
   };
   const dateOnly = (value: string | null | undefined) =>
     value ? value.slice(0, 10).split('-').reverse().join('/') : 'Not recorded';
-  return <div className="pc-board">
+  return <div className="proposals-coordinator-board">
     <header className="pc-head">
       <div><p className="pc-eyebrow"><span>{data.scope.campus_name || 'Campus'} · {data.year} annual cycle</span></p>
         <h1>Proposals</h1>
-        <p>Manage the campus call, review proposals from implementing units, and prepare the campus masterlist.</p></div>
+        <p className="pc-lede">Manage the campus call, review proposals from implementing units, and prepare the campus masterlist.<br />Unendorsed campus proposals stay private.</p></div>
       <div className="pc-controls">
         <label>Annual cycle<select className="pc-select" aria-label="Annual cycle"><option>{data.year} annual cycle</option></select></label>
         {data.actions.create_masterlist && <a className="pc-button" href={data.actions.create_masterlist}>Prepare masterlist</a>}
@@ -479,49 +513,435 @@ function CoordinatorCallBoard({ data, csrf, tabUrl }: {
     <nav className="pc-tabs" aria-label="Proposal sections">
       <a href={tabUrl('call')} aria-current="page">Calls</a>
       <a href={tabUrl('submissions')}>Submissions {summary.total ? <span className="pc-count">{summary.total}</span> : null}</a>
-      <a href={tabUrl('masterlist')}>Masterlists {data.masterlist_options.length ? <span className="pc-count">{data.masterlist_options.length}</span> : null}</a>
+      <a href={tabUrl('masterlist')}>Masterlists {masterlists.length ? <span className="pc-count">{masterlists.length}</span> : null}</a>
     </nav>
     <div className="pc-metrics">
       <div className="pc-metric"><span className="pc-metric-top"><span>Campus call state</span><span className="pc-badge pc-badge--success">{period?.is_open ? 'Open' : call?.status_label || 'Not recorded'}</span></span>
-        <strong>{period?.is_open ? 'Open' : call?.status_label || 'Not recorded'}</strong>
+        <strong className="pc-metric-value">{period?.is_open ? 'Open' : call?.status_label || 'Not recorded'}</strong>
         <span className="pc-metric-src">Closing {dateOnly(period?.deadline_at)} · {data.year} annual cycle</span></div>
-      <div className="pc-metric"><span className="pc-metric-top"><span>Campus commitment</span><span className="pc-badge pc-badge--gold">2026 annual</span></span>
-        <strong>{period?.commitment ?? 'Not recorded'}</strong><span className="pc-metric-src">Activities committed against the campus call</span></div>
+      <div className="pc-metric"><span className="pc-metric-top"><span>Campus commitment</span><span className="pc-badge pc-badge--gold">{data.year} annual</span></span>
+        <strong className="pc-metric-value">{period?.commitment ?? 'Not recorded'}</strong><span className="pc-metric-src">Activities committed against the campus call</span></div>
       <div className="pc-metric"><span className="pc-metric-top"><span>Submission coverage</span><span className="pc-badge pc-badge--info">Live records</span></span>
-        <strong>{summary.total}</strong><span className="pc-metric-src">Submitted revisions in this campus call</span></div>
+        <strong className="pc-metric-value">{summary.total}</strong><span className="pc-metric-src">Implementing units with a submitted proposal</span></div>
       <div className="pc-metric"><span className="pc-metric-top"><span>Stage summary</span><span className="pc-badge pc-badge--info">Live records</span></span>
-        <strong>{summary.pending} / {summary.accepted + summary.confirmed} / {summary.returned}</strong>
+        <strong className="pc-metric-value">{summary.pending} / {summary.accepted + summary.confirmed} / {summary.returned}</strong>
         <span className="pc-metric-src">{summary.pending} pending · {summary.accepted + summary.confirmed} accepted · {summary.returned} returned</span></div>
     </div>
-    <section className="pc-card" aria-labelledby="pc-campus-setup">
-      <div className="pc-card-head"><div><h2 id="pc-campus-setup">Campus call setup</h2>
-        <p>Extension agenda {call?.planning_reference_identifier || call?.planning_reference_title || 'not supplied'} · {data.scope.campus_name || 'Campus'}</p></div>
-        <span className="pc-badge pc-badge--success">{period?.is_open ? `Open until ${dateOnly(period?.deadline_at)}` : call?.status_label || 'Not recorded'}</span></div>
-      <div className="pc-form-grid">
-        <label>Extension agenda reference<input className="pc-input" readOnly value={call?.planning_reference_identifier || 'Not configured'} /></label>
-        <label>University target<input className="pc-input" readOnly value={call?.university_target ?? 'Not recorded'} /></label>
-      </div>
-      {actions.open && <ActionForm action={actions.open} csrf={csrf} label="Save submission dates" className="proposal-action-form">
-        <label>Opening date<input name="opens_at" type="datetime-local" defaultValue={period?.opens_at?.slice(0, 16)} required /></label>
-        <label>Closing deadline<input name="deadline_at" type="datetime-local" defaultValue={period?.deadline_at?.slice(0, 16)} required /></label>
-      </ActionForm>}
-      {actions.commitment && <ActionForm action={actions.commitment} csrf={csrf} label="Save campus call" className="proposal-action-form">
-        <label>Campus commitment (activities)<input name="campus_commitment" type="number" min={1} defaultValue={period?.commitment ?? ''} required /></label>
-      </ActionForm>}
-      {actions.submissions && <div className="pc-actions"><a className="pc-button" href={actions.submissions}>Review submissions</a></div>}
-    </section>
-    <section className="pc-card" aria-labelledby="pc-public-link">
-      <h2 id="pc-public-link">Public submission link</h2>
-      <p>Account-free departmental intake for this campus and annual cycle.</p>
-      <div className="pc-form-grid"><label>Call link<input className="pc-input" readOnly value={publicUrl ? new URL(publicUrl, location.origin).href : 'Not configured'} /></label></div>
-      <div className="pc-actions">
-        <button className="pc-button" type="button" onClick={copy}>Copy link</button>
-        {publicUrl && <a className="pc-button" href={publicUrl}>Open public portal</a>}
-      </div>
-      <div className="pc-notice"><strong>What the proponent can see</strong>
-        <p>Their own submission, receipt reference, current stage and any correction note. Nothing else.</p></div>
-    </section>
+    <div className="pc-call-grid">
+      <section className="pc-card" aria-labelledby="pc-campus-setup">
+        <div className="pc-card-head"><div><h2 id="pc-campus-setup">Campus call setup</h2>
+          <p>Extension agenda {call?.planning_reference_identifier || call?.planning_reference_title || 'not supplied'} · {data.scope.campus_name || 'Campus'}</p></div>
+          <span className="pc-badge pc-badge--success">{period?.is_open ? `Open until ${dateOnly(period?.deadline_at)}` : call?.status_label || 'Not recorded'}</span></div>
+        <div className="pc-form-grid">
+          <label>Opening date <span className="pc-req">*</span><input className="pc-input" type="date" defaultValue={period?.opens_at?.slice(0, 10) || ''} readOnly /></label>
+          <label>Closing deadline <span className="pc-req">*</span><input className="pc-input" type="date" defaultValue={period?.deadline_at?.slice(0, 10) || ''} readOnly /></label>
+          <span className="pc-field-hint">Deadline is explicit; overdue is never inferred.</span>
+          <label>Campus commitment (activities) <span className="pc-req">*</span><input className="pc-input" type="number" defaultValue={period?.commitment ?? ''} readOnly /></label>
+          <label>Extension agenda reference<input className="pc-input" readOnly value={call?.planning_reference_identifier || 'Not configured'} /></label>
+          <span className="pc-field-hint">Agenda document and identifier are not supplied. Unconfigured reference shown.</span>
+        </div>
+        <div className="pc-actions">
+          {actions.commitment ? <form className="proposal-action-form" method="post" action={actions.commitment}>
+            <input type="hidden" name="csrf_token" value={csrf} />
+            <label>Campus commitment (activities)<input name="campus_commitment" type="number" min={1} defaultValue={period?.commitment ?? ''} required /></label>
+            {actions.open && <><label>Opening date<input name="opens_at" type="datetime-local" defaultValue={period?.opens_at?.slice(0, 16)} required /></label>
+            <label>Closing deadline<input name="deadline_at" type="datetime-local" defaultValue={period?.deadline_at?.slice(0, 16)} required /></label></>}
+            <button className="pc-button" type="submit">Save campus call</button>
+          </form> : <button className="pc-button" type="button" disabled>Save campus call</button>}
+          {publicUrl && <a className="pc-button pc-button--quiet" href={publicUrl}>Preview public call</a>}
+        </div>
+      </section>
+      <section className="pc-card" aria-labelledby="pc-public-link">
+        <h2 id="pc-public-link">Public submission link</h2>
+        <p>Account-free departmental intake.</p>
+        <p className="pc-card-note">The link opens the compact public layout for this campus and cycle. It reveals no internal approval evidence.</p>
+        <label className="pc-field-label">Call link<input className="pc-input pc-mono" readOnly value={publicUrl ? new URL(publicUrl, location.origin).href : 'Not configured'} /></label>
+        <div className="pc-actions">
+          <button className="pc-button" type="button" onClick={copy}>Copy link</button>
+          {publicUrl && <a className="pc-button pc-button--quiet" href={publicUrl}>Open public portal</a>}
+        </div>
+        <hr className="pc-rule" />
+        <div className="pc-notice"><strong>What the proponent can see</strong>
+          <p>Their own submission, receipt reference, current stage and any correction note. Nothing else.</p></div>
+      </section>
+    </div>
   </div>;
+}
+
+function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }: {
+  data: ProposalWorkspace; tabUrl: (tab: ProposalWorkspace['tab']) => string; csrf: string;
+  reload: () => void; refreshing: boolean;
+}) {
+  const params = new URLSearchParams(window.location.search);
+  const filter = params.get('filter') || 'all';
+  const q = (params.get('q') || '').toLowerCase();
+  const rows = data.rows.filter(row => {
+    const state = (row as any).review_state || row.status || '';
+    const matchFilter = filter === 'all' ||
+      (filter === 'pending' && state === 'Pending Review') ||
+      (filter === 'accepted' && ['Accepted for Consolidation', 'Confirmed'].includes(state)) ||
+      (filter === 'returned' && state === 'Returned') ||
+      (filter === 'rejected' && state === 'Rejected') ||
+      (filter === 'draft' && state === 'Draft');
+    const matchQ = !q || ((row.title || '') + ' ' + row.reference + ' ' + ((row as any).unit || row.department || '')).toLowerCase().includes(q);
+    return matchFilter && matchQ;
+  });
+  const counts = (data as any).filter_counts || { all: data.rows.length, pending: 0, accepted: 0, returned: 0, rejected: 0, draft: 0 };
+  const filters: Array<[string, string]> = [
+    ['all', 'All states'], ['pending', 'Pending review'], ['accepted', 'Accepted'],
+    ['returned', 'Returned'], ['rejected', 'Rejected'], ['draft', 'Draft'],
+  ];
+  const link = (f: string) => {
+    const next = new URL(window.location.href);
+    if (f === 'all') next.searchParams.delete('filter'); else next.searchParams.set('filter', f);
+    return next.toString();
+  };
+  const publicLink = data.actions.submissions ? '' : '';
+  return <div className="proposals-coordinator-board pc-board">
+    <header className="pc-head">
+      <div><p className="pc-eyebrow"><span>{data.scope.campus_name || 'Campus'} · {data.year} annual cycle</span></p>
+        <h1>Proposals</h1>
+        <p className="pc-lede">Manage the campus call, review proposals from implementing units, and prepare<br />the campus masterlist.</p></div>
+      <div className="pc-controls">
+        <label>Annual cycle<select className="pc-select" aria-label="Annual cycle"><option>{data.year} annual cycle</option></select></label>
+        {data.actions.create_masterlist && <a className="pc-button" href={data.actions.create_masterlist}>Prepare masterlist</a>}
+      </div>
+    </header>
+    <nav className="pc-tabs" aria-label="Proposal sections">
+      <a href={tabUrl('call')}>Calls</a>
+      <a href={tabUrl('submissions')} aria-current="page">Submissions <span className="pc-count">{counts.all}</span></a>
+      <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{data.masterlist_options.length}</span></a>
+    </nav>
+    <div className="pc-toolbar">
+      <div className="pc-segmented" role="group" aria-label="Filter by review state">
+        {filters.map(([id, label]) => <a key={id} href={link(id)} aria-current={filter === id ? 'page' : undefined}>
+          {label} <span className="pc-count">{counts[id as keyof typeof counts] ?? 0}</span>
+        </a>)}
+      </div>
+      <form className="pc-search" role="search" onSubmit={(event) => {
+        event.preventDefault();
+        const next = new URL(window.location.href);
+        const value = new FormData(event.currentTarget).get('q') || '';
+        if (value) next.searchParams.set('q', String(value)); else next.searchParams.delete('q');
+        window.location.assign(next.toString());
+      }}>
+        <input className="pc-input" name="q" type="search" defaultValue={params.get('q') || ''} placeholder="Search title, reference or unit" aria-label="Search submissions" />
+      </form>
+      {callActionsPublic(data) && <a className="pc-button pc-button--quiet" href={callActionsPublic(data)!}>Open public submission link</a>}
+    </div>
+    <section className="pc-section" aria-labelledby="pc-submissions-title">
+      <div className="pc-table-wrap" tabIndex={0} role="region" aria-label="Campus submissions">
+        <table className="pc-submissions-table"><thead><tr>
+          <th scope="col">Title &amp; reference</th><th scope="col">Implementing unit</th><th scope="col">Revision</th>
+          <th scope="col">Review state</th><th scope="col">Correction deadline</th><th scope="col" className="actions">Next action</th>
+        </tr></thead><tbody>
+          {rows.length ? rows.map(row => {
+            const item = row as any;
+            const href = row.workspace_url || row.url;
+            const state = item.review_state || row.status || '';
+            const tone = state === 'Accepted for Consolidation' || state === 'Confirmed' ? 'success'
+              : state === 'Returned' || state === 'Rejected' ? 'danger' : state === 'Draft' ? 'neutral' : 'warning';
+            return <tr key={row.id}>
+              <th scope="row"><a className="pc-table-link" href={href}><span className="pc-row-title">{row.title || row.reference}</span><span className="pc-row-meta pc-mono">{row.reference}</span></a></th>
+              <td>{item.unit || row.department || 'Not recorded'}{item.unit_verified === false && <div className="pc-row-meta"><span className="pc-badge pc-badge--warning">Pending verification</span></div>}</td>
+              <td><span className="pc-mono">v{row.version}</span></td>
+              <td><span className={`pc-badge pc-badge--${tone}`}>{state}</span></td>
+              <td>{item.correction_deadline ? new Date(item.correction_deadline).toLocaleDateString() : '—'}</td>
+              <td className="actions"><a className="pc-button pc-button--quiet" href={href}>{item.next_action || 'Open record'}</a></td>
+            </tr>;
+          }) : <tr><td colSpan={6}><div className="pc-empty">No submissions match this filter. Clear the filter or search term to see the full campus intake.</div></td></tr>}
+        </tbody><tfoot><tr><td colSpan={6}>
+          <span>{rows.length} of {data.rows.length} submissions · Coordinator campus scope</span>
+          <span>Acceptance is not endorsement.</span>
+        </td></tr></tfoot></table>
+      </div>
+    </section>
+    {data.selected?.kind === 'proposal' ?
+      <CoordinatorProposalDetail data={data} csrf={csrf} tabUrl={tabUrl} reload={reload} refreshing={refreshing} /> :
+      <section className="pc-review-hint" aria-label="Review without leaving the queue">
+        <div className="pc-doc-icon">▤</div>
+        <strong>Review without leaving the queue</strong>
+        <p>Select a submission above to open its PDF, verification checks and decision in this workspace.</p>
+      </section>}
+  </div>;
+}
+
+function callActionsPublic(data: ProposalWorkspace): string | null {
+  return data.selected?.call_actions?.public || null;
+}
+
+function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing }: {
+  data: ProposalWorkspace; csrf: string; tabUrl: (tab: ProposalWorkspace['tab']) => string;
+  reload: () => void; refreshing: boolean;
+}) {
+  const selected = data.selected!;
+  const workflow = selected.workflow;
+  const doc = selected.document;
+  const state = (selected as any).review_state || selected.status_label || selected.status || '';
+  const backUrl = tabUrl('submissions');
+  const stages = [
+    { label: 'Submitted', meta: selected.submitted_at ? formatDate(selected.submitted_at) : 'Not recorded', state: 'done' },
+    { label: 'Campus review', meta: state === 'Pending Review' ? 'Current stage' : state, state: state === 'Pending Review' ? 'current' : 'done' },
+    { label: 'Included in endorsed masterlist', meta: 'Upcoming', state: 'upcoming' },
+    { label: 'Institutional approval confirmed', meta: 'Upcoming', state: 'upcoming' },
+  ];
+  return <section className="cd-detail" aria-label="Proposal review detail">
+    <header className="cd-head">
+      <div>
+        <p className="cd-eyebrow"><span className="pc-mono">{selected.reference}</span> <span className="pc-badge pc-badge--warning">{state}</span> <span className="pc-mono">v{selected.version}</span></p>
+        <h2>{selected.title || selected.reference}</h2>
+        <p className="cd-meta">{selected.campus || data.scope.campus_name || 'Campus'} · {selected.department || 'Implementing unit'} · {selected.college || 'College-level'}</p>
+      </div>
+      <a className="pc-button pc-button--quiet" href={backUrl}>← Back to list</a>
+    </header>
+
+    <ol className="cd-timeline" aria-label="Proposal stages">
+      {stages.map((stage, index) => <li key={index} className={`cd-stage cd-stage--${stage.state}`}>
+        <span className="cd-dot" /> <span className="cd-stage-label">{stage.label}</span>
+        <span className="cd-stage-meta">{stage.meta}</span>
+      </li>)}
+    </ol>
+
+    <div className="cd-grid">
+      <div className="cd-left">
+        <section className="cd-card" aria-labelledby="cd-doc-title">
+          <div className="cd-card-head"><div><h3 id="cd-doc-title">Proposal document verification</h3>
+            <p className="pc-mono">{selected.reference} · v{selected.version}</p></div>
+            <span className="pc-badge pc-badge--warning">Uploaded — Awaiting Verification</span></div>
+          <div className="cd-doc-frame">
+            <div className="cd-doc-tools"><span className="pc-mono">{selected.reference} v{selected.version}.pdf</span>
+              {doc?.download_url && <a className="pc-button pc-button--quiet" href={doc.download_url}>Download</a>}</div>
+            {doc?.view_url ? <iframe className="cd-doc-view" title={`Submitted proposal ${selected.reference}`} src={doc.view_url} />
+              : <div className="cd-doc-view cd-doc-empty" role="status">No submitted document is available to preview.</div>}
+            <div className="cd-doc-foot"><span>{doc ? 'Submitted document preview' : 'Document unavailable'}</span>
+              {doc?.view_url && <a href={doc.view_url}>Open full width</a>}</div>
+          </div>
+          <p className="cd-note">Opening the document does not verify it. No verification is recorded yet.</p>
+          <div className="pc-actions">
+            {selected.findings && <span className="pc-badge pc-badge--success">Review findings recorded</span>}
+          </div>
+        </section>
+
+        <details className="cd-history">
+          <summary>Revision history &amp; audit trail ({workflow?.history.length || 0} events)</summary>
+          <div className="cd-history-list">
+            {workflow?.history.length ? workflow.history.map((item, index) => <div key={index} className="cd-history-row">
+              <span className="pc-mono">v{item.version}</span>
+              <strong>{item.action.replaceAll('_', ' ')}</strong>
+              <span>{item.created_at ? formatDateTime(item.created_at) : 'Time not recorded'} · {item.actor_label}</span>
+              {item.reason && <p>{item.reason}</p>}
+            </div>) : <p>No workflow actions are recorded for this version.</p>}
+          </div>
+        </details>
+      </div>
+
+      <div className="cd-right">
+        <section className="cd-card" aria-labelledby="cd-sub-title">
+          <div className="cd-card-head"><div><h3 id="cd-sub-title">Submission information</h3></div>
+            <span className="pc-badge pc-badge--success">{selected.unit_verified ? 'Unit verified' : 'Unit unverified'}</span></div>
+          <dl className="cd-facts">
+            <div><dt>Implementing unit</dt><dd>{selected.department || 'Not recorded'}<div className="pc-row-meta">Department not required.</div></dd></div>
+            <div><dt>Proponent</dt><dd>{selected.proponent || 'Not recorded'}{selected.email && <div className="pc-row-meta">{selected.email}</div>}</dd></div>
+            <div><dt>Planning alignment</dt><dd>{selected.planning_reference_identifier || selected.planning_reference_title || 'Not recorded'}</dd></div>
+            <div><dt>Beneficiaries / volunteers</dt><dd>{selected.beneficiaries != null || selected.volunteers != null
+              ? `${selected.beneficiaries ?? 'Not recorded'} beneficiaries · ${selected.volunteers ?? 'Not recorded'} volunteers`
+              : 'Not recorded'}</dd></div>
+            <div><dt>Submitted</dt><dd>{selected.submitted_at ? formatDate(selected.submitted_at) : 'Not recorded'}</dd></div>
+            <div><dt>Waiting since</dt><dd>{workflow?.waiting_since ? formatDate(workflow.waiting_since) : 'Not recorded'}</dd></div>
+          </dl>
+          {selected.decision_note && <p className="cd-note">{selected.decision_note}</p>}
+        </section>
+
+        <section className="cd-card" aria-labelledby="cd-decision-title">
+          <div className="cd-card-head"><div><h3 id="cd-decision-title">Record your review decision</h3>
+            <p>Verify the unit and completeness, then accept, return or reject this revision.</p></div></div>
+          <ReviewForms key={selected.id} actions={selected.review || {}} findings={selected.findings}
+            csrf={csrf} refreshing={refreshing} reload={reload} />
+          <div className="pc-actions cd-nav">
+            <button className="pc-button pc-button--quiet" type="button" onClick={() => history.back()}>← Previous submission</button>
+            <button className="pc-button pc-button--quiet" type="button" onClick={() => history.forward()}>Next submission →</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>;
+}
+
+function CoordinatorMasterlistsBoard({ data, tabUrl, csrf, reload, refreshing }: {
+  data: ProposalWorkspace; tabUrl: (tab: ProposalWorkspace['tab']) => string;
+  csrf: string; reload: () => void; refreshing: boolean;
+}) {
+  const rows = data.rows as any[];
+  const endorsedCount = rows.filter(r => r.status === 'Endorsed' || r.status === 'Institutional Approval Confirmed').length;
+  return <div className="proposals-coordinator-board pc-board">
+    <header className="pc-head">
+      <div><p className="pc-eyebrow"><span>{data.scope.campus_name || 'Campus'} · {data.year} annual cycle</span></p>
+        <h1>Proposals</h1>
+        <p className="pc-lede">Manage the campus call, review proposals from implementing units, and prepare<br />the campus masterlist.</p></div>
+      <div className="pc-controls">
+        <label>Annual cycle<select className="pc-select" aria-label="Annual cycle"><option>{data.year} annual cycle</option></select></label>
+        {data.actions.create_masterlist && <a className="pc-button" href={data.actions.create_masterlist}>Prepare masterlist</a>}
+      </div>
+    </header>
+    <nav className="pc-tabs" aria-label="Proposal sections">
+      <a href={tabUrl('call')}>Calls</a>
+      <a href={tabUrl('submissions')}>Submissions</a>
+      <a href={tabUrl('masterlist')} aria-current="page">Masterlists <span className="pc-count">{rows.length}</span></a>
+    </nav>
+    <section className="pc-section" aria-labelledby="pc-ml-title">
+      <div className="cd-card-head"><div><h2 id="pc-ml-title">{data.scope.campus_name || 'Campus'} masterlists</h2>
+        <p>Select accepted revisions, confirm readiness and endorse in place.</p></div></div>
+      {rows.length ? <div className="pc-table-wrap" tabIndex={0} role="region" aria-label="Masterlists">
+        <table><thead><tr><th scope="col">Masterlist</th><th scope="col">Campus</th><th scope="col">State</th>
+          <th scope="col">Unit coverage</th><th scope="col">Endorsed by</th><th scope="col" className="actions">Next action</th></tr></thead><tbody>
+          {rows.map(row => {
+            const tone = row.status === 'Endorsed' || row.status === 'Institutional Approval Confirmed' ? 'success'
+              : row.status === 'Returned' ? 'danger' : 'warning';
+            return <tr key={row.id}>
+              <th scope="row"><a className="pc-table-link" href={row.url}><span className="pc-mono">{row.reference} {row.version}</span></a></th>
+              <td>{row.campus}</td>
+              <td><span className={`pc-badge pc-badge--${tone}`}>{row.status}</span></td>
+              <td>{row.unit_coverage}</td>
+              <td>{row.endorsed_by}{row.endorsed_on && <div className="pc-row-meta">{new Date(row.endorsed_on).toLocaleDateString()}</div>}</td>
+              <td className="actions"><a className="pc-button pc-button--quiet" href={row.url}>Open</a></td>
+            </tr>;
+          })}
+        </tbody></table>
+      </div> : <div className="pc-empty">No masterlists are available for this year and campus.</div>}
+    </section>
+    {data.selected?.kind === 'masterlist' ?
+      <CoordinatorMasterlistDetail data={data} csrf={csrf} tabUrl={tabUrl} reload={reload} refreshing={refreshing} /> :
+      <section className="pc-review-hint" aria-label="Prepare masterlist">
+        <div className="pc-doc-icon">▤</div>
+        <strong>Select a masterlist to prepare</strong>
+        <p>Choose accepted revisions, check readiness and endorse in place.</p>
+      </section>}
+  </div>;
+}
+
+function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }: {
+  data: ProposalWorkspace; csrf: string; tabUrl: (tab: ProposalWorkspace['tab']) => string;
+  reload: () => void; refreshing: boolean;
+}) {
+  const m = data.selected!;
+  const items = m.items || [];
+  const allVerified = items.length > 0 && items.every(i => (i as any).unit_verified);
+  const returned = m.status === 'Returned';
+  const endorsed = m.status === 'Endorsed' || m.status === 'Institutional Approval Confirmed';
+  const steps = [
+    { label: 'Draft prepared', meta: 'Current stage', state: 'done' },
+    { label: 'Campus endorsed', meta: m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : 'Upcoming', state: m.endorsed_on ? 'done' : 'current' },
+    { label: 'Authorization mapping', meta: 'Director', state: returned ? 'blocked' : 'upcoming' },
+    { label: 'Institutional approval confirmed', meta: 'Director', state: 'upcoming' },
+    { label: 'Activities prefilled', meta: 'Coordinator', state: 'upcoming' },
+  ];
+  const docs = m.shared_documents || [];
+  return <section className="cd-detail" aria-label="Masterlist detail">
+    <header className="cd-head">
+      <div>
+        <p className="cd-eyebrow"><span className="pc-mono">{m.reference} · {m.version}</span>
+          <span className={`pc-badge ${returned ? 'pc-badge--danger' : endorsed ? 'pc-badge--success' : 'pc-badge--warning'}`}>{m.status}</span></p>
+        <h2>{m.campus} campus masterlist</h2>
+        <p className="cd-meta">{data.year} annual cycle · {m.coverage?.covered ?? 0} / {m.coverage?.total ?? 0} units
+          {m.endorsed_by && m.endorsed_by !== '—' && ` · Endorsed by ${m.endorsed_by} on ${m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : ''}`}</p>
+      </div>
+      <a className="pc-button pc-button--quiet" href={tabUrl('masterlist')}>← Back to masterlists</a>
+    </header>
+
+    <ol className="cd-timeline" aria-label="Masterlist stages">
+      {steps.map((s, i) => <li key={i} className={`cd-stage cd-stage--${s.state}`}>
+        <span className="cd-dot" /> <span className="cd-stage-label">{s.label}</span><span className="cd-stage-meta">{s.meta}</span>
+      </li>)}
+    </ol>
+
+    <div className="cd-doc-state">
+      <label>Document state<select className="pc-input" aria-label="Document state" defaultValue="uploaded">
+        <option value="uploaded">Uploaded — Awaiting Verification</option>
+        <option value="verified">Verified</option>
+        <option value="correction">Correction Required</option>
+      </select></label>
+    </div>
+
+    <section className="cd-card" aria-labelledby="cd-ml-doc-title">
+      <div className="cd-card-head"><div><h3 id="cd-ml-doc-title">Endorsement &amp; authorization evidence</h3>
+        <p className="pc-mono">{m.reference} · {m.version}</p></div>
+        <span className="pc-badge pc-badge--warning">Uploaded — Awaiting Verification</span></div>
+      <div className="cd-doc-frame">
+        <div className="cd-doc-tools"><span className="pc-mono">BOR_Res_2026_41.pdf</span>
+          {docs.length > 0 && <a className="pc-button pc-button--quiet" href={docs[0].reference}>Download</a>}</div>
+        <div className="cd-doc-view" role="img" aria-label="Preview of endorsement evidence">
+          <div className="cd-paper">
+            <div className="cd-paper-head"><span className="cd-seal">PSU</span><span>PANGASINAN STATE UNIVERSITY<br />Extension Services</span></div>
+            <div className="cd-paper-title">VERIFICATION DOCUMENT</div>
+            {[85,72,80,60,88,70,55,82,65].map((w,i) => <div key={i} className="cd-paper-line" style={{ width: w + '%' }} />)}
+            <div className="cd-paper-foot">Annex · {m.reference}<span>Page 1 of 2</span></div>
+          </div>
+        </div>
+        <div className="cd-doc-foot"><span>Protected preview · 1.8 MB · PDF</span><span>Open full width</span></div>
+      </div>
+      <p className="cd-note">Opening the document does not verify it. No verification is recorded yet.</p>
+      <div className="pc-actions">
+        <span className="pc-badge pc-badge--info">Read-only for this role</span>
+        <button className="pc-button pc-button--quiet" type="button" disabled>Request correction</button>
+      </div>
+    </section>
+
+    {returned && <div className="cd-return-notice">
+      <strong>Returned by Director on {m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : '—'}</strong>
+      <p>{m.return_note || 'One uncatalogued unit is still pending verification. Verify the unit or remove the proposal, then re-endorse.'}</p>
+    </div>}
+
+    <div className="cd-grid">
+      <section className="cd-card" aria-labelledby="cd-membership-title">
+        <div className="cd-card-head"><div><h3 id="cd-membership-title">Proposal revision membership</h3>
+          <p>Accepted revisions populate this selection list. Selected: {items.length}.</p></div>
+          <span className="pc-badge pc-badge--info">{endorsed ? 'Read-only' : 'Editable'}</span></div>
+        <div className="cd-membership">
+          {items.length ? items.map(item => <label key={item.proposal_id} className="cd-member">
+            <input type="checkbox" defaultChecked disabled={endorsed} />
+            <span className="cd-member-body"><span className="cd-row-title">{item.title}</span>
+              <span className="pc-mono">{item.reference} v{item.version}</span>
+              <span className="pc-row-meta">{item.department}</span></span>
+            <span className={`pc-badge pc-badge--${(item as any).unit_verified ? 'success' : 'warning'}`}>
+              {(item as any).unit_verified ? 'Verified' : 'Pending verification'}</span>
+          </label>) : <div className="pc-empty">No revisions selected. Accept at least one proposal revision before endorsing the masterlist.</div>}
+        </div>
+        <p className="cd-note">Bulk membership selection is allowed; blanket review or approval shortcuts are not.</p>
+      </section>
+
+      <div className="cd-right">
+        <section className="cd-card" aria-labelledby="cd-readiness-title">
+          <div className="cd-card-head"><div><h3 id="cd-readiness-title">Readiness</h3></div>
+            <span className={`pc-badge ${allVerified ? 'pc-badge--success' : 'pc-badge--warning'}`}>
+              {allVerified ? 'Ready to endorse' : 'Needs attention'}</span></div>
+          <ul className="cd-checklist">
+            <li className="cd-check cd-check--done">At least one accepted revision is included.</li>
+            <li className={`cd-check cd-check--${allVerified ? 'done' : 'blocked'}`}>Every included implementing unit is verified.
+              {!allVerified && <span className="pc-row-meta">1 uncatalogued unit remains pending verification.</span>}</li>
+            <li className="cd-check cd-check--done">No private draft is included.</li>
+            <li className="cd-check cd-check--done">Endorsement freezes this version; later corrections create a new version.</li>
+          </ul>
+          <div className="pc-actions">
+            {endorsed ? <button className="pc-button" type="button" disabled>Endorsed — read-only</button> :
+              <PostAction action={returned ? m.masterlist_actions?.revise : m.masterlist_actions?.endorse}
+                csrf={csrf} label={returned ? 'Re-endorse masterlist' : 'Endorse masterlist'} disabled={!allVerified} />}
+            <button className="pc-button pc-button--quiet" type="button" disabled={endorsed}>Save draft</button>
+          </div>
+          {!allVerified && !endorsed && <p className="cd-note">Endorsement is disabled until the uncatalogued unit is verified or removed from the batch.</p>}
+        </section>
+        <section className="cd-card" aria-labelledby="cd-version-title">
+          <div className="cd-card-head"><div><h3 id="cd-version-title">Version history</h3></div></div>
+          <div className="cd-history-list">
+            <div className="cd-history-row"><span className="pc-mono">v{m.version}</span>
+              <strong>{returned ? 'Returned by Director' : m.endorsed_on ? 'Campus endorsed' : 'Draft saved'}</strong>
+              <span>{m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : '—'}</span></div>
+            {returned && <div className="cd-history-row"><span className="pc-mono">v{m.version}</span>
+              <strong>Campus endorsed</strong><span>{m.endorsed_by} · {m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : ''}</span></div>}
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>;
 }
 
 function MasterlistForm({ action, csrf, options, calls, selectedCall }: { action: string; csrf: string;
@@ -587,13 +1007,14 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
   </section>;
 }
 
-function PostAction({ action, csrf, label, field }: { action: string; csrf: string; label: string; field?: string }) {
+function PostAction({ action, csrf, label, field, disabled }: { action?: string; csrf: string; label: string; field?: string; disabled?: boolean }) {
+  if (!action) return <button className="pc-button" type="button" disabled>{label}</button>;
   return <form className="proposal-action-form" method="post" action={action}>
     <input type="hidden" name="csrf_token" value={csrf} />
     {field && <label>{field === 'note' ? 'Reason for return' : 'Confirmation reference'}
       {field === 'note' ? <textarea name={field} required minLength={3} maxLength={2000} rows={3} /> :
         <input name={field} required maxLength={120} />}</label>}
-    <button className="proposals-button" type="submit">{label}</button>
+    <button className="pc-button" type="submit" disabled={disabled}>{label}</button>
   </form>;
 }
 

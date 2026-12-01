@@ -40,8 +40,27 @@ type StaffData = {
   article?: { slug: string; title: string; summary: string; steps: string[];
     warnings: string[]; actions: Array<{ label: string; url: string }> } | null;
   related?: Array<{ slug: string; title: string }>;
+  is_admin?: boolean; is_self_id?: number; final_director_id?: number | null;
+  settings?: { max_slots: number; min_password: number };
+  active_total?: number; deactivated_total?: number;
+  users?: AdminUser[]; deactivated?: AdminUser[]; audit?: AuditEntry[];
+  skills?: CatalogueItem[]; categories?: CatalogueItem[];
+  urls?: Record<string, string>;
+  drafts?: DraftRow[];
   error?: string;
 };
+type AdminUser = { id: number; name: string; email: string; role: string; campus: string;
+  affiliation: string; status: string; url: string; edit_url: string; reset_url: string;
+  deactivate_url?: string | null; reactivate_url?: string; delete_url?: string | null;
+  days_deactivated?: number; reactivation_requested?: boolean;
+  protected: boolean; is_self: boolean; final_admin: boolean; delete_eligible?: boolean };
+type DraftRow = { id: number | string; key: string; type: string; title: string;
+  reference: string; campus: string; saved_at: string | null; blockers: string;
+  exclusions: string; resume_url: string };
+type AuditEntry = { id: number; action: string; actor: string; target: string;
+  details: string; at: string | null };
+type CatalogueItem = { id: number; name: string; interests?: string[]; volunteers?: number;
+  activities: number; active: boolean; edit_url?: string; archive_url: string };
 type Failure = { message: string; signIn?: string };
 const root = document.getElementById('staff-root');
 
@@ -123,6 +142,8 @@ function StaffApp() {
     {screen === 'aop' && data && <Aop data={data} query={query} onFilter={filters} />}
     {screen === 'management' && data && <Management data={data} />}
     {screen === 'help' && data && <Help data={data} query={query} onFilter={filters} />}
+    {screen === 'admin' && data && <AdminWorkspace data={data} />}
+    {screen === 'drafts' && data && <Drafts data={data} />}
   </div>;
 }
 
@@ -130,6 +151,7 @@ function Partners({ data, onFilter }: { data: StaffData;
   onFilter: (event: React.FormEvent<HTMLFormElement>) => void }) {
   const selected = data.selected;
   const csrf = root?.dataset.csrfToken || '';
+  const [addingPartner, setAddingPartner] = useState(false);
   return <>
     <div className="pt-board">
       <header className="pt-head">
@@ -141,10 +163,16 @@ function Partners({ data, onFilter }: { data: StaffData;
       </header>
       <div className="pt-notice"><strong>Volunteerism &amp; agreement rule</strong>
         <p>An MOA/MOU is not required for every volunteer activity; link one where applicable. Date coverage does not establish institutional approval or legal validity. For externally initiated engagements see REI Manual Section 3.16.</p></div>
-      {data.create_url && <details className="staff-panel staff-form-panel">
-        <summary>Add partner</summary>
-        <PartnerForm action={data.create_url} csrf={csrf} />
-      </details>}
+      {data.create_url && <section className="staff-panel staff-form-panel" aria-labelledby="add-partner-heading">
+        <button className="pt-button pt-button--primary" type="button" aria-expanded={addingPartner}
+          aria-controls="add-partner-form" onClick={() => setAddingPartner(open => !open)}>
+          {addingPartner ? 'Close partner form' : '+ Add partner agency'}
+        </button>
+        {addingPartner && <div id="add-partner-form">
+          <h2 id="add-partner-heading" className="staff-visually-hidden">Add partner agency</h2>
+          <PartnerForm action={data.create_url} csrf={csrf} />
+        </div>}
+      </section>}
       <section className="pt-card" aria-labelledby="pt-agencies-title">
         <div className="pt-card-head"><div><h2 id="pt-agencies-title">Campus Agencies ({data.summary?.total ?? 0})</h2>
           <p>Validity compared against current date (simulated).</p></div>
@@ -447,8 +475,302 @@ function Help({ data, query, onFilter }: { data: StaffData; query: URLSearchPara
   </>;
 }
 
+function AdminWorkspace({ data }: { data: StaffData }) {
+  const params = new URL(location.href).searchParams;
+  const rawTab = params.get('tab');
+  const tab = rawTab === 'skills' || rawTab === 'settings' ? rawTab : 'users';
+  const rawSub = params.get('sub');
+  const sub = rawSub === 'deactivated' || rawSub === 'log' ? rawSub : 'active';
+  const catTab = params.get('cat') === 'categories' ? 'categories' : 'skills';
+  const catStatus = params.get('cat_status') === 'archived' ? 'archived' : 'active';
+  const [search, setSearch] = useState('');
+  const [campus, setCampus] = useState('');
+  const [role, setRole] = useState('');
+  const [affiliation, setAffiliation] = useState('');
+  const [selected, setSelected] = useState<AdminUser | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createFormHtml, setCreateFormHtml] = useState('');
+  const [createError, setCreateError] = useState('');
+  const csrf = root?.dataset.csrfToken || '';
+  const urls = data.urls || {};
+  const users = data.users || [];
+  const deactivated = data.deactivated || [];
+  const rows = sub === 'deactivated' ? deactivated : users;
+  const visible = rows.filter(item =>
+    (!search || item.name.toLowerCase().includes(search.toLowerCase())
+      || item.email.toLowerCase().includes(search.toLowerCase())) &&
+    (!campus || item.campus === campus) && (!role || item.role === role) &&
+    (!affiliation || item.affiliation === affiliation));
+  const roles = Array.from(new Set([...users, ...deactivated].map(item => item.role))).sort();
+  const items = (catTab === 'skills' ? data.skills || [] : data.categories || []).filter(item =>
+    item.active === (catStatus === 'active') && (!search || item.name.toLowerCase().includes(search.toLowerCase())));
+  const token = <input type="hidden" name="csrf_token" value={csrf} />;
+  function sectionLink(changes: Record<string, string>) {
+    const next = new URL(location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      value ? next.searchParams.set(key, value) : next.searchParams.delete(key);
+    }
+    return next.toString();
+  }
+  async function openCreate() {
+    setCreateOpen(true); setCreateFormHtml(''); setCreateError('');
+    try {
+      const response = await fetch(urls.create_user, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Could not open the create account form.');
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const form = Array.from(doc.querySelectorAll('form')).find(
+        candidate => candidate.querySelector('[name="name"]') && candidate.querySelector('[name="email"]'));
+      if (!form) throw new Error('Create account form was not found.');
+      form.setAttribute('action', urls.create_user);
+      setCreateFormHtml(form.outerHTML);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Could not open the create account form.');
+    }
+  }
+  const tabs: Array<[string, string]> = [['users', 'User Accounts'],
+    ['skills', 'Skills & Categories'], ['settings', 'System Settings']];
+
+  return <div className="ad-board">
+    <div className="ad-head">
+      <div><div className="ad-eyebrow"><span className="ad-badge">Director &amp; Admin Scope</span>
+        <span>An Admin-only account does not gain proposal approval authority.</span></div>
+        <h2>Administrator Workspace</h2></div>
+    </div>
+    <nav className="ad-tabs" aria-label="Administrator Sections">{tabs.map(([key, label]) =>
+      <a key={key} href={sectionLink({ tab: key })} aria-current={tab === key ? 'page' : undefined}>{label}</a>)}
+    </nav>
+
+    {tab === 'users' && <div className="ad-section">
+      <div className="ad-section-head">
+        <p>Account directory only — not an approval dashboard. Export includes all accounts regardless of list filters and excludes passwords.</p>
+        <div className="ad-actions">
+          {urls.create_user && <button className="ad-button" type="button" onClick={openCreate}>+ Add User</button>}
+          {urls.import_users && <a className="ad-button ad-button--quiet" href={urls.import_users}>Import Users</a>}
+          {urls.export_users && <a className="ad-button ad-button--quiet" href={urls.export_users}>Export All Accounts</a>}
+        </div>
+      </div>
+      <nav className="ad-subtabs" aria-label="Account views">
+        <a href={sectionLink({ sub: 'active' })} aria-current={sub === 'active' ? 'page' : undefined}>Active Users ({data.active_total ?? users.length})</a>
+        <a href={sectionLink({ sub: 'deactivated' })} aria-current={sub === 'deactivated' ? 'page' : undefined}>Deactivated Users ({data.deactivated_total ?? deactivated.length})</a>
+        <a href={sectionLink({ sub: 'log' })} aria-current={sub === 'log' ? 'page' : undefined}>Activity Log</a>
+      </nav>
+      {sub === 'log' ? <div className="ad-table-wrap" tabIndex={0} role="region" aria-label="Activity log">
+        <table><thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th>
+          <th scope="col">Target</th><th scope="col">Details</th></tr></thead>
+          <tbody>{(data.audit || []).length ? (data.audit || []).map(row => <tr key={row.id}>
+            <td>{row.at ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(row.at)) : 'Not recorded'}</td>
+            <td>{row.actor}</td><td>{row.action}</td><td>{row.target}</td><td>{row.details || '—'}</td>
+          </tr>) : <tr><td colSpan={5}>No recorded administrative actions.</td></tr>}</tbody></table>
+      </div> : <>
+        <div className="ad-filters">
+          <input type="search" aria-label="Search name or email" placeholder="Search name or email..."
+            value={search} onChange={event => setSearch(event.target.value)} />
+          <select aria-label="Filter by campus" value={campus} onChange={event => setCampus(event.target.value)}>
+            <option value="">All Campuses</option>
+            {(data.campuses || []).map(row => <option key={row.id} value={row.name}>{row.name}</option>)}
+          </select>
+          <select aria-label="Filter by role" value={role} onChange={event => setRole(event.target.value)}>
+            <option value="">All Roles</option>{roles.map(item => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <select aria-label="Filter by college affiliation" value={affiliation}
+            onChange={event => setAffiliation(event.target.value)}>
+            <option value="">All College Affiliations</option>
+            {(data.affiliations || []).map(item => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </div>
+        {visible.length ? <div className="ad-table-wrap" tabIndex={0} role="region" aria-label="Accounts">
+          <table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th>
+            <th scope="col">Campus</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+            <tbody>{visible.map(row => <tr key={row.id}>
+              <th scope="row">{row.name}</th><td>{row.email}</td><td>{row.role}</td>
+              <td>{row.campus}</td>
+              <td><span className={`ad-badge ad-badge--${row.status === 'Active' ? 'success' : 'neutral'}`}>{row.status}</span>
+                {row.reactivation_requested && <span className="ad-badge ad-badge--warning">Reactivation Requested</span>}</td>
+              <td><div className="ad-row-actions"><button className="ad-action" type="button"
+                onClick={() => { setSelected(row); setConfirmDelete(false); }}>View Record</button>
+                {row.deactivate_url && <form method="post" action={row.deactivate_url}>{token}
+                  <button className="ad-action ad-action--danger" type="submit">Deactivate</button></form>}
+                {row.reactivate_url && <form method="post" action={row.reactivate_url}>{token}
+                  <button className="ad-action" type="submit">Reactivate</button></form>}
+                {row.delete_url && <form method="post" action={row.delete_url}>{token}
+                  <button className="ad-action ad-action--danger" type="submit"
+                    onClick={event => { if (!window.confirm('Permanently delete this account?')) event.preventDefault(); }}>Delete</button></form>}
+              </div></td>
+            </tr>)}</tbody></table>
+        </div> : <div className="ad-empty"><p>No Matching Accounts Found</p>
+          <p>Adjust your search or campus, role, and college affiliation filters.</p>
+          <button className="ad-button" type="button" onClick={() => { setSearch(''); setCampus(''); setRole(''); setAffiliation(''); }}>Reset Filters</button>
+        </div>}
+        <div className="ad-table-foot"><span>Showing {visible.length} of {rows.length} accounts · Page 1 of 1</span></div>
+      </>}
+    </div>}
+
+    {tab === 'skills' && <div className="ad-section">
+      <div className="ad-subtabs"><a href={sectionLink({ cat: 'skills' })} aria-current={catTab === 'skills' ? 'page' : undefined}>Skills</a>
+        <a href={sectionLink({ cat: 'categories' })} aria-current={catTab === 'categories' ? 'page' : undefined}>Activity Categories</a>
+        <span className="ad-count">{items.length} {catTab === 'skills' ? 'skill(s)' : 'category(ies)'} · Alphabetical</span></div>
+      <div className="ad-filters">
+        <input type="search" aria-label="Search skills or categories" placeholder="Search alphabetically..."
+          value={search} onChange={event => setSearch(event.target.value)} />
+        <select aria-label="Filter by status" value={catStatus}
+          onChange={event => { const next = new URL(location.href); event.target.value
+            ? next.searchParams.set('cat_status', event.target.value) : next.searchParams.delete('cat_status');
+            next.searchParams.set('tab', 'skills'); location.assign(next.toString()); }}>
+          <option value="active">Active</option><option value="archived">Archived</option>
+        </select>
+      </div>
+      {catTab === 'skills' && urls.skill_new && <p><a className="ad-button" href={urls.skill_new}>+ Add Skill</a></p>}
+      {catTab === 'categories' && <form className="ad-inline-form" method="post" action={urls.category_create}>
+        {token}<input name="name" maxLength={50} placeholder="New category name..." required />
+        <button className="ad-button" type="submit">Add Category</button></form>}
+      {items.length ? <ul className="ad-list">{items.map(item => <li key={item.id}>
+        <div><strong>{item.name}</strong>
+          <small>{catTab === 'skills'
+            ? `Interests: ${(item.interests || []).join(', ') || 'Not recorded'} · ${item.volunteers || 0} volunteers · ${item.activities} activities`
+            : `${item.activities} activities`}</small></div>
+        <div className="ad-row-actions">
+          {item.edit_url && <a className="ad-action" href={item.edit_url}>Edit Interests</a>}
+          <form method="post" action={item.archive_url}>{token}
+            <button className="ad-action" type="submit">{item.active ? 'Archive' : 'Restore'}</button></form>
+        </div>
+      </li>)}</ul> : <div className="ad-empty"><p>No Matching Items</p>
+        <p>Clear your search or switch between Active and Archived status.</p></div>}
+    </div>}
+
+    {tab === 'settings' && <div className="ad-section ad-settings">
+      <section className="ad-card"><h3>Operational Settings</h3>
+        <p>Current university-wide operational limits.</p>
+        <form method="post" action={urls.settings}>{token}
+          <label>Max Slots per Event (1–10,000)
+            <input name="max_slots_per_event" type="number" min={1} max={10000}
+              defaultValue={data.settings?.max_slots ?? 50} required /></label>
+          <label>Minimum Password Length (8–128)
+            <input name="default_password_length" type="number" min={8} max={128}
+              defaultValue={data.settings?.min_password ?? 10} required /></label>
+          <button className="ad-button" type="submit">Save Settings</button>
+        </form>
+      </section>
+      <section className="ad-card"><h3>College Affiliations</h3>
+        <p>University-wide choices used in account forms and filters; not the campus department directory.</p>
+        <form className="ad-inline-form" method="post" action={urls.settings}>{token}
+          <input name="college_affiliation_add" maxLength={150} placeholder="Add college affiliation..." required />
+          <button className="ad-button" type="submit">Add Affiliation</button></form>
+        <ul className="ad-list">{(data.affiliations || []).map(item => <li key={item}>
+          <span>{item}</span>
+          <form method="post" action={urls.settings}>{token}
+            <input type="hidden" name="college_affiliation_remove" value={item} />
+            <button className="ad-action ad-action--danger" type="submit">Remove</button></form>
+        </li>)}</ul>
+      </section>
+    </div>}
+
+    {selected && <aside className="ad-drawer" role="dialog" aria-modal="true"
+      aria-label={`User record ${selected.name}`}>
+      <header className="ad-drawer-head"><div><p>USER RECORD</p><h3>{selected.name}</h3></div>
+        <button className="ad-drawer-back" type="button"
+          onClick={() => { setSelected(null); setConfirmDelete(false); }}>← Back</button></header>
+      <div className="ad-drawer-body">
+        <dl className="ad-drawer-kv">
+          <div><dt>Name</dt><dd>{selected.name}</dd></div>
+          <div><dt>Email</dt><dd>{selected.email}</dd></div>
+          <div><dt>Role</dt><dd>{selected.role}</dd></div>
+          <div><dt>Campus</dt><dd>{selected.campus}</dd></div>
+          <div><dt>College Affiliation</dt><dd>{selected.affiliation}</dd></div>
+          <div><dt>Status</dt><dd><span className={`ad-badge ad-badge--${selected.status === 'Active' ? 'success' : 'neutral'}`}>{selected.status}</span></dd></div>
+        </dl>
+        {selected.reactivation_requested && <div className="ad-drawer-note ad-drawer-note--warn">
+          <strong>Reactivation Request Pending</strong>
+          <p>This volunteer submitted a reactivation request after account deactivation.</p>
+        </div>}
+        {selected.protected && <div className="ad-drawer-note">
+          Protected account: the signed-in user and the final active Director cannot be deactivated or deleted.
+        </div>}
+        {selected.status === 'Deactivated' && <div className="ad-drawer-note ad-drawer-note--warn">
+          {selected.delete_eligible
+            ? `Eligible for permanent deletion (${selected.days_deactivated} days deactivated).`
+            : `Permanent deletion requires 30 days deactivated (${selected.days_deactivated ?? 0} days elapsed).`}
+        </div>}
+        {confirmDelete && selected.delete_url && <div className="ad-drawer-note ad-drawer-note--danger">
+          <strong>Confirm Permanent Deletion</strong>
+          <p>Permanent deletion cannot be undone. All personal account credentials will be erased.</p>
+          <form method="post" action={selected.delete_url}>{token}
+            <button className="ad-drawer-action ad-drawer-action--danger" type="submit">Permanently Delete Account</button>
+          </form>
+        </div>}
+        <div className="ad-drawer-actions">
+          <a className="ad-drawer-action" href={selected.edit_url}>Edit Account</a>
+          <a className="ad-drawer-action" href={selected.reset_url}>Reset Password</a>
+          {selected.deactivate_url && <form method="post" action={selected.deactivate_url}>{token}
+            <button className="ad-drawer-action ad-drawer-action--danger" type="submit">Deactivate Account</button></form>}
+          {selected.reactivate_url && <form method="post" action={selected.reactivate_url}>{token}
+            <button className="ad-drawer-action ad-drawer-action--primary" type="submit">Reactivate Account</button></form>}
+          <button className={`ad-drawer-action${selected.delete_url ? ' ad-drawer-action--danger' : ' ad-drawer-action--disabled'}`}
+            type="button" disabled={!selected.delete_url} onClick={() => setConfirmDelete(true)}>
+            Permanent Delete (30-Day Rule)</button>
+        </div>
+      </div>
+    </aside>}
+
+    {createOpen && <aside className="ad-drawer" role="dialog" aria-modal="true" aria-label="Create account">
+      <header className="ad-drawer-head"><div><p>CREATE ACCOUNT</p><h3>New user account</h3></div>
+        <button className="ad-drawer-back" type="button" onClick={() => setCreateOpen(false)}>← Back</button></header>
+      <div className="ad-drawer-body">
+        {createError && <div className="ad-drawer-note ad-drawer-note--danger">{createError}</div>}
+        {!createError && !createFormHtml && <p role="status">Loading create account form…</p>}
+        {createFormHtml && <div className="ad-create-form"
+          dangerouslySetInnerHTML={{ __html: createFormHtml }} />}
+      </div>
+    </aside>}
+  </div>;
+}
+
+function Drafts({ data }: { data: StaffData }) {
+  const [type, setType] = useState('all');
+  const drafts = data.drafts || [];
+  const shown = type === 'all' ? drafts : drafts.filter(row => row.type === type);
+  const tabs: Array<[string, string]> = [['all', 'All Drafts'], ['Proposals', 'Proposals'],
+    ['Activities', 'Activities'], ['Reports', 'Reports']];
+  return <div className="dr-board">
+    <header className="dr-head">
+      <div><h1>Saved Drafts</h1>
+        <p>Resume unfinished work across Proposals, Activities and Reports. Both this view and the owning workspace resume the exact same draft.</p></div>
+      <a className="dr-button dr-button--quiet" href={data.urls?.overview || '/workspaces/home'}>← Back to Overview</a>
+    </header>
+    <div className="dr-notice"><strong>Saved — all entered values and staged uploads preserved</strong>
+      <p>A local save failure keeps entries in place. A record changed elsewhere must be reviewed before overwriting.</p></div>
+    <section className="dr-card">
+      <div className="dr-card-head"><h2>Draft register</h2>
+        <p>Informational exclusions are shown; campus-private drafts remain hidden from the Director.</p></div>
+      <nav className="dr-tabs" aria-label="Draft categories">{tabs.map(([key, label]) =>
+        <button key={key} type="button" onClick={() => setType(key)}
+          aria-pressed={type === key} className={type === key ? 'is-active' : ''}>{label}</button>)}
+      </nav>
+      {shown.length ? <div className="dr-table-wrap" tabIndex={0} role="region" aria-label="Saved drafts">
+        <table><thead><tr><th scope="col">Draft type</th><th scope="col">Title &amp; reference</th>
+          <th scope="col">Campus</th><th scope="col">Last saved</th><th scope="col">Completion blockers</th>
+          <th scope="col">Informational exclusions</th><th scope="col">Action</th></tr></thead>
+          <tbody>{shown.map(row => <tr key={row.key}>
+            <td><span className="dr-badge">{row.type}</span></td>
+            <th scope="row">{row.title}<span className="dr-mono">{row.reference}</span></th>
+            <td>{row.campus}</td>
+            <td>{row.saved_at ? new Intl.DateTimeFormat('en-PH', {
+              day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+            }).format(new Date(row.saved_at)) : 'Not recorded'}</td>
+            <td>{row.blockers}</td><td>{row.exclusions}</td>
+            <td><a className="dr-action" href={row.resume_url}>Resume</a></td>
+          </tr>)}</tbody></table>
+      </div> : <div className="dr-empty"><p>No Saved Drafts</p>
+        <p>There are no unpublished drafts in this category. Start work in Proposals, Activities or Reports.</p></div>}
+      <div className="dr-table-foot"><span>{shown.length} draft(s) shown</span>
+        <span>Drafts are saved in the workspace, not in browser memory.</span></div>
+    </section>
+  </div>;
+}
+
 function screenTitle(screen: string) {
-  return ({ partners: 'Partners & MOAs', aop: 'AOP Goals', management: 'Management', help: 'Help and Guides' } as Record<string, string>)[screen] || 'Workspace';
+  return ({ partners: 'Partners & MOAs', aop: 'AOP Goals', management: 'Management',
+    help: 'Help and Guides', admin: 'Administrator', drafts: 'Saved Drafts' } as Record<string, string>)[screen] || 'Workspace';
 }
 
 if (root) createRoot(root).render(<StaffApp />);

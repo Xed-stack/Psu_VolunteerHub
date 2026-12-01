@@ -13,7 +13,7 @@ type CalendarData = { role: string; scope: { campus_id: number | null; campus_na
   category: string; campus_filter: number | null; previous_url: string | null; next_url: string | null;
   today_url: string;
   drafts: Array<{ id: number; reference: string; title: string; date: string | null;
-    campus: string; unit: string; resume_url: string }> };
+    campus: string; unit: string; can_resume: boolean; resume_url: string | null }> };
 type Failure = { message: string; signIn?: string };
 const root = document.getElementById('calendar-root');
 
@@ -115,7 +115,9 @@ function CalendarBoard({ data, filters, selectedDayUrl }: {
             <th scope="row"><span className="cy-mono">{draft.reference}</span>
               <span className="cy-draft-title">{draft.title}</span></th>
             <td>{formatProposed(draft.date)}</td><td>{draft.unit}</td>
-            <td><a className="cy-action" href={draft.resume_url}>Resume draft</a></td>
+            <td>{draft.can_resume && draft.resume_url
+              ? <a className="cy-action" href={draft.resume_url}>Resume draft</a>
+              : <span className="cy-count">Not available to Director</span>}</td>
           </tr>) : <tr><td colSpan={4}>No unpublished drafts are available in this workspace. <a href="/workspace/drafts">Open saved drafts</a></td></tr>}</tbody></table>
       </div>
     </section>

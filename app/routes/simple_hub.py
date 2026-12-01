@@ -11,7 +11,7 @@ from werkzeug.exceptions import BadRequest, Conflict
 
 from app.models import db
 from app.models.event import Attendance, Campus, Event, Registration
-from app.models.notification import notify_campus_coordinators
+from app.models.notification import notify_campus_coordinators, notify_directors, workflow_message
 from app.models.simple_hub import (ActivityEvidenceDecision, ApprovalDocument, CallMemorandum,
                                    ProposalCall, DepartmentProposal, ProposalMasterlist,
                                    ProposalMasterlistItem, ProposalUnitReview, ApprovalRecord,
@@ -471,7 +471,7 @@ def call_close(call_id):
 
 @hub_bp.route('/proposals')
 @login_required
-@role_required('coordinator')
+@roles_required('coordinator', 'director', 'admin')
 def proposals():
     call_id = request.args.get('call_id', type=int)
     campus_id = _campus_scope()
@@ -681,6 +681,10 @@ def masterlist_endorse(masterlist_id):
                                actor_id=current_user.id)
     tracking.record_action(masterlist.reference, masterlist.version, 'endorsed',
                            'Endorsed masterlist to Director', actor_id=current_user.id)
+    notify_directors('Campus masterlist endorsed',
+        workflow_message(f'{masterlist.reference} v{masterlist.version} is ready for review.',
+                         'masterlist', masterlist.id, masterlist.campus_id),
+        'workflow', commit=False)
     db.session.commit()
     flash('Masterlist endorsed to the Director.', 'success')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))

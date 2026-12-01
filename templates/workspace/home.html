@@ -62,6 +62,24 @@
       {% for icon,title,description in [('person_search','Choose Your Cause','Select interests and skills to discover activities that match.'),('volunteer_activism','Find Your Activity','Review the schedule, campus, requirements, and agreement before joining.'),('fact_check','Follow Your Commitment','Keep upcoming activities in your calendar and track verified participation.')] %}
       <article><span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span><div><h2>{{ title }}</h2><p>{{ description }}</p></div></article>{% endfor %}
     </section>
+    <section class="landing-section landing-analytics" aria-labelledby="public-analytics-title">
+      <header class="section-top"><div><h2 id="public-analytics-title">Volunteerism results</h2><p>Endorsed campus reports only. Draft reports and individual volunteer records are excluded.</p></div></header>
+      <form class="landing-analytics-filters" method="get" action="{{ url_for('home') }}" autocomplete="off">
+        <label for="analytics-year">Year</label>
+        <input id="analytics-year" name="year" type="number" min="2000" max="{{ footer_year }}" value="{{ analytics_year }}" required>
+        <label for="analytics-campus">Campus</label>
+        <select id="analytics-campus" name="campus_id"><option value="">All campuses</option>{% for campus in campus_options %}<option value="{{ campus.id }}"{{ ' selected' if analytics_campus == campus.id }}>{{ campus.name }}</option>{% endfor %}</select>
+        <button class="btn btn--outline" type="submit">Show results</button>
+      </form>
+      {% if public_analytics.reports %}
+      <dl class="landing-analytics-stats">
+        <div><dt>Endorsed activities</dt><dd>{{ '{:,}'.format(public_analytics.overall_count) if public_analytics.overall_count is not none else 'Not recorded' }}</dd></div>
+        <div><dt>Recorded present attendance</dt><dd>{{ '{:,}'.format(public_analytics.attendance_verified) if public_analytics.attendance_verified is not none else 'Not recorded' }}</dd></div>
+        <div><dt>Beneficiary encounters</dt><dd>{{ '{:,}'.format(public_analytics.beneficiary_encounters) if public_analytics.beneficiary_encounters is not none else 'Not recorded' }}</dd></div>
+      </dl>
+      <p class="landing-analytics-note">Attendance and beneficiary encounters are counts of records, not unique people.</p>
+      {% else %}<p class="empty-state">No endorsed reports are available for this year and campus.</p>{% endif %}
+    </section>
     <section class="landing-impact" aria-labelledby="impact-title"><div class="landing-section"><div><h2 id="impact-title">PSU’s Documented Service</h2><p class="mt-4">Historical source records are reported separately from live participation and annual-plan evidence.</p><a class="btn landing-on-dark mt-5" href="{{ url_for('historical_activities') }}">Review Source Records</a></div><dl><div><dt>Historical Activity Records</dt><dd>{{ '{:,}'.format(historical_summary.activities) }}</dd></div><div><dt>Known Reported Participations</dt><dd>{{ '{:,}'.format(historical_summary.participants) if historical_summary.participants is not none else 'Not recorded' }}</dd></div></dl><p class="landing-impact-note">Aggregate participations are not unique volunteers. {{ historical_summary.activities - historical_summary.known_counts }} records have no recorded participation count.</p></div></section>
     <section class="landing-section" aria-labelledby="stories-title"><header class="section-top"><div><h2 id="stories-title">Service in Action</h2><p class="mt-2 text-slate-600">Past approved activities with a recorded end time.</p></div></header><div class="landing-stories">{% for event in completed_events %}<article class="landing-story">
       <div class="landing-card-media">{% if event.cover_image_path %}<img src="{{ url_for('static',filename=event.cover_image_path) }}" alt="Cover for {{ event.title }}" width="640" height="400" loading="lazy">{% else %}<div class="landing-event-art" aria-hidden="true"><span class="material-symbols-outlined">handshake</span></div>{% endif %}</div>

@@ -1,6 +1,7 @@
 {% extends 'layouts/onboarding_base.html' %}
 {% from 'partials/auth_forms.html' import field, select_field, error_summary with context %}
 {% set onboarding_step = 2 %}
+{% set show_flow_bar = false %}
 {% from 'partials/password_feedback.html' import password_feedback %}
 {% set errors = errors|default({}) %}
 {% block title %}Create Account | PSU Volunteer Hub{% endblock %}

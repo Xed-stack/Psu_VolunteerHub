@@ -36,6 +36,48 @@ def return_to_notifications():
 
 def guidance_content(note):
     """Decode only our guidance format and generate an authorized internal link."""
+    if note.notification_type == 'workflow':
+        unavailable = dict(text='This workflow item is unavailable. Open the relevant workspace for current records.', url=None)
+        try:
+            from app.models.simple_hub import DepartmentProposal, ProposalMasterlist, HubReport
+            payload = json.loads(note.message)
+            record_id = payload['record_id']
+            campus_id = payload['campus_id']
+            text = payload['text']
+            if payload.get('version') != 1 or not isinstance(record_id, int) or not isinstance(text, str):
+                return unavailable
+            kind = payload['record_type']
+            if kind == 'proposal':
+                row = db.session.get(DepartmentProposal, record_id)
+                if not row or row.campus_id != campus_id or current_user.role != 'coordinator' or current_user.campus_id != campus_id:
+                    return unavailable
+                link = url_for('workspaces.annual', tab='submissions', year=row.call.year,
+                               call_id=row.call_id, record=row.id, view='react')
+            elif kind == 'masterlist':
+                row = db.session.get(ProposalMasterlist, record_id)
+                if not row or row.campus_id != campus_id or row.status not in ('endorsed', 'confirmed'):
+                    return unavailable
+                if current_user.role not in ('director', 'admin'):
+                    return unavailable
+                link = url_for('workspaces.annual', tab='masterlist', year=row.call.year,
+                               call_id=row.call_id, record=row.id, view='react')
+            elif kind == 'report':
+                row = db.session.get(HubReport, record_id)
+                if not row or row.campus_id != campus_id:
+                    return unavailable
+                if current_user.role == 'coordinator' and current_user.campus_id == campus_id:
+                    pass
+                elif current_user.role in ('director', 'admin') and row.status in ('endorsed', 'submitted', 'superseded'):
+                    pass
+                else:
+                    return unavailable
+                link = url_for('workspaces.reports', tab='reports', year=row.year,
+                               quarter=row.quarter or 0, record=row.id)
+            else:
+                return unavailable
+            return dict(text=text, url=link)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return unavailable
     if note.notification_type == 'aop_goal':
         try:
             payload = json.loads(note.message)

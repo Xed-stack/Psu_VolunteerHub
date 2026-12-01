@@ -434,6 +434,18 @@ def workspace_activities():
     elif request.args.get('compose'):
         abort(403)
 
+    selected_summary = None
+    if selected is not None:
+        selected_query = Registration.query.filter_by(event_id=selected.id).filter(
+            Registration.status != 'cancelled')
+        selected_summary = dict(
+            registered=selected_query.count(),
+            present=selected_query.filter(Registration.attendance_record.has(
+                Attendance.status == 'present')).count(),
+            uploaded=Milestone.query.filter_by(event_id=selected.id).count(),
+            gaps=(len(hub_reports.evidence_gaps(selected.id))
+                  + len(hub_reports.attendance_gaps(selected.id))))
+
     result = {
         'year': year, 'tab': tab, 'campus_id': campus_id,
         'campuses': ([{'id': campus.id, 'name': campus.name}
@@ -448,6 +460,7 @@ def workspace_activities():
                       'description': selected.description,
                       'location': selected.location,
                       'slots': selected.slots,
+                       'summary': selected_summary,
                       'workflow': workflow,
                       'detail': detail,
                       'detail_data': detail_data,

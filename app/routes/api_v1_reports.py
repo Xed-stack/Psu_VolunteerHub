@@ -186,6 +186,8 @@ def workspace_reports():
                     consolidation_id=consolidation.id, format='xlsx') if current_user.role == 'director' else None))
 
     deadline = hub_reports.deadline_for(campus_id, year, quarter or None)
+    if selected_row is not None:
+        selected_row['deadline'] = deadline
     directory_query = HubReport.query
     if campus_id is not None:
         directory_query = directory_query.filter_by(campus_id=campus_id)

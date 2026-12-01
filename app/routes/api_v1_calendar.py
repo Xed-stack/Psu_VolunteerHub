@@ -99,12 +99,14 @@ def workspace_calendar():
             return (value[0] if value else '') if isinstance(value, list) else (value or '')
         proposal_id = payload.get('_hub_proposal_id')
         proposal = db.session.get(DepartmentProposal, proposal_id) if proposal_id else None
+        can_resume = role == 'coordinator' and row.user_id == current_user.id
         drafts.append(dict(id=row.id, reference=f'Draft #{row.id}',
             title=draft_value('title') or 'New activity', date=draft_value('date'),
             campus=(db.session.get(Campus, row.campus_id).name if row.campus_id else 'Not assigned'),
             unit=(proposal.department_name if proposal else 'Not recorded'),
-            resume_url=(url_for('workspaces.activities', compose=proposal_id) if proposal_id
-                        else url_for('workspace.create_activity', step=1))))
+            can_resume=can_resume,
+            resume_url=((url_for('workspaces.activities', compose=proposal_id) if proposal_id
+                         else url_for('workspace.create_activity', step=1)) if can_resume else None)))
 
     # The compact screen starts the week on Sunday; the shared context is Monday-first.
     weeks = [[week[6], *week[:6]] for week in context['calendar_weeks']]

@@ -122,6 +122,9 @@ class ProductionConfig(Config):
     SECRET_KEY = os.environ.get('SECRET_KEY')
     SESSION_COOKIE_SECURE = True
     PREFERRED_URL_SCHEME = 'https'
+    # Set when the app is mounted under a sub-path (e.g. /hub) so url_for()
+    # generates correct absolute links such as the public proposal URL.
+    APPLICATION_ROOT = os.environ.get('APPLICATION_ROOT', '/')
     TRUSTED_PROXY_COUNT = int(os.environ.get('TRUSTED_PROXY_COUNT', '1'))
 
 

@@ -84,6 +84,50 @@
   section driven by real saved `activity:new` drafts (reference, title, proposed
   date, unit and resume link). `api_v1_calendar` now supplies `drafts` and a
   Sunday-first week layout without changing the shared legacy calendar context.
+- The Report version detail screen was cloned, completing the partially cloned
+  Reports flow: reference/status header, five-step workflow timeline, and
+  Summary / Activities & evidence / History tabs. Metrics, readiness checklist,
+  included and excluded activities, MOV index, version identity, endorsement
+  record and history all come from the real selected-report DTO; real Flask POST
+  forms are retained for form decisions, results, exclusions, endorsement,
+  OVPREI submission/receipt and revision. `rtab` selects the detail tab.
+- The Administrator workspace was cloned from the reference screen onto
+  `/admin_dash` for Director and Admin roles: scope banner, User Accounts /
+  Skills & Categories / System Settings tabs, active/deactivated/activity-log
+  views, real account directory with working add/import/export/deactivate/
+  reactivate/delete links, catalogue skills and categories with archive forms,
+  and operational settings / college affiliation forms. A new
+  `api_v1_admin` endpoint supplies real users, audit records, catalogue items,
+  affiliations and settings; all writes still post to the Flask routes. The
+  Director sidebar item now points directly to `/admin_dash` and is labelled
+  Administrator (matching the reference), instead of opening the old Management
+  directory first. "View Record" now opens an in-page USER RECORD drawer instead
+  of the legacy `/admin/users/<id>` page: real account fields, reactivation and
+  protection notes, and real Edit/Reset/Deactivate/Reactivate/Delete actions with
+  the 30-day deletion rule enforced by the DTO and Flask routes. "Add User" now
+  opens a CREATE ACCOUNT drawer that loads the real `/admin/users/create` form
+  (name, email, PSU ID, password, role, campus, volunteer category, affiliation)
+  and posts to that Flask route; no account is simulated client-side.
+- The Saved Drafts register was cloned onto `/workspace/drafts`: saved-state
+  notice, All Drafts / Proposals / Activities / Reports tabs, and a draft table
+  with real type, title/reference, campus, last saved, completion blockers,
+  informational exclusions and working Resume links. A new `api_v1_drafts`
+  endpoint reads the signed-in user's `FormDraft` rows plus draft
+  `DepartmentProposal` and `HubReport` records; campus-private drafts stay
+  hidden from the Director.
+- The Activity record detail screen was cloned for both roles: back link,
+  reference/status badge, title and campus/unit/schedule meta, five-step
+  lifecycle, and Details / Participants / Attendance / Documents / Results tabs.
+  Details shows real record fields, metrics and Do Now; Participants/Attendance
+  use the real roster and Flask attendance form; Documents reuses the cloned
+  evidence screen; Results lists real report versions. `api_v1_activities` now
+  supplies a per-selected summary (registered, present, evidence files, gaps).
+  The Participants tab exposes the real "Add external participants" form
+  (agency, group, typed roster or UTF-8 CSV, optional mark-present), and the
+  Attendance tab now has PSU / External roster sub-tabs for presence recording.
+  Calendar draft rows carry a `can_resume` flag: Coordinators get the real
+  Resume draft link; Directors see "Not available to Director" instead of a
+  link to the coordinator-only route that returned HTTP 403.
 - The Coordinator's campus-call screen was also cloned (not just the Director's
   university-call screen): campus call state, commitment, submission counts,
   stage summary, real submission-date/commitment forms posting to

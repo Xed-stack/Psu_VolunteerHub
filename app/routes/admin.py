@@ -86,6 +86,14 @@ def admin_dash():
     active_tab = request.args.get('tab', 'users')
     if active_tab not in ('users', 'deactivated', 'audit'):
         active_tab = 'users'
+    from app.ui import staff_vite_entry
+    entry = staff_vite_entry('ui/staff/main.tsx')
+    if entry:
+        return render_template('workspaces/react_staff.html',
+                               ui_page_title='Administrator', staff_title='Administrator',
+                               staff_screen='admin',
+                               staff_api_url=url_for('api_v1_admin.workspace'),
+                               vite_entry=entry)
     campus_id = request.args.get('campus_id', type=int)
     search = request.args.get('search', '').strip()[:200]
     role = request.args.get('role', '').strip()

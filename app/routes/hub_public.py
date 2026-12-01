@@ -13,6 +13,7 @@ from app.models.simple_hub import DepartmentProposal, ImplementingUnit, Proposal
 from app.services import hub_documents as docs
 from app.services import hub_tracking as tracking
 from app.services.activity_workflow import save_document
+from app.models.notification import notify_campus_coordinators, workflow_message
 
 public_bp = Blueprint('public', __name__, url_prefix='/public')
 
@@ -121,6 +122,9 @@ def submit(token):
             document = None
         if not errors:
             proposal = _submission(call, values, document)
+            notify_campus_coordinators(call.campus_id, 'New department proposal submitted',
+                workflow_message(f'{proposal.reference} v{proposal.version} from {proposal.department_name} is ready for review.',
+                    'proposal', proposal.id, call.campus_id), 'workflow', commit=False)
             db.session.commit()
             return render_template('public/receipt.html', proposal=proposal, call=call,
                                    status_url=url_for('public.status',
@@ -179,6 +183,9 @@ def revise(token):
             document = None
         if not errors:
             proposal = _submission(call, values, document, previous=previous)
+            notify_campus_coordinators(call.campus_id, 'Proposal revision resubmitted',
+                workflow_message(f'{proposal.reference} v{proposal.version} from {proposal.department_name} is ready for review.',
+                    'proposal', proposal.id, call.campus_id), 'workflow', commit=False)
             db.session.commit()
             return redirect(url_for('public.status', token=proposal.receipt_token))
     else:

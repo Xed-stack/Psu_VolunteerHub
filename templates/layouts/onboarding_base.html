@@ -1,4 +1,5 @@
 {% extends 'layouts/auth_base.html' %}
+{% block auth_navigation %}{% if show_flow_bar is not defined or show_flow_bar %}{% include 'partials/auth_flow_bar.html' %}{% endif %}{% endblock %}
 {% block auth_page_class %} onboarding-page{% endblock %}
 {% block auth_theme_color %}#ffffff{% endblock %}
 {% block body %}

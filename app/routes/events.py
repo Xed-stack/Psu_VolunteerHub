@@ -398,7 +398,7 @@ def volunteer_dash():
     Suggestions use upcoming candidates and save logs at final page commit.
     History filters/pagination affect history only, not summary or calendar.
     Summary total counts all signup statuses; Active/New label is not earned
-    certification. Calendar shows future confirmed signups for selected month.
+    certification. Calendar shows future pending and confirmed signups for the selected month.
     Cancellation states explain review availability without changing signups.
     """
     profile = current_user.profile
@@ -453,13 +453,14 @@ def volunteer_dash():
             'cancellation_status': r.cancellation_request.status if r.cancellation_request else None,
         }
         for r in pagination.items]
-    year = request.args.get('calendar_year', now.year, type=int) or now.year
-    month = request.args.get('calendar_month', now.month, type=int) or now.month
+    first_commitment = upcoming[0].event.date if upcoming else now
+    year = request.args.get('calendar_year', first_commitment.year, type=int) or first_commitment.year
+    month = request.args.get('calendar_month', first_commitment.month, type=int) or first_commitment.month
     if month < 1 or month > 12 or not 1 <= year <= 9998:
         year, month = now.year, now.month
     month_start = datetime(year, month, 1)
     month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
-    active_calendar = registrations.filter(Registration.status == 'confirmed', Event.date > now,
+    active_calendar = registrations.filter(Registration.status.in_(('pending', 'confirmed')), Event.date > now,
                                            Event.date >= month_start, Event.date < month_end).all()
     events_by_day = {}
     for registration in active_calendar:

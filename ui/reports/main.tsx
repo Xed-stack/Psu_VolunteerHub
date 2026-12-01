@@ -22,7 +22,8 @@ type ReportSelection = Report & { results: Record<string, string | number | null
   actions: Partial<Record<'forms' | 'results' | 'exclusions' | 'endorse' | 'return_report' |
     'ovprei' | 'receipt' | 'revise', string>>;
   timeline: Array<{ id: number; action: string; actor: string; recorded_at: string | null }>;
-  receipt: { reference: string; received_at: string } | null };
+  receipt: { reference: string; received_at: string } | null;
+  deadline: { configured: boolean; label: string; reference?: string | null } };
 type Workspace = {
   role: string; year: number; quarter: number; campus_id: number | null; campus_name: string | null;
   reports: Report[];
@@ -254,7 +255,7 @@ function stateFromUrl() {
   const params = new URL(location.href).searchParams;
   return { year: params.get('year') || root?.dataset.year || String(new Date().getFullYear()),
     quarter: params.get('quarter') || root?.dataset.quarter || '0', campus: params.get('campus_id') || '',
-    record: params.get('record') || '' };
+    record: params.get('record') || '', rtab: params.get('rtab') || 'summary' };
 }
 
 function ReportsApp() {
@@ -302,7 +303,19 @@ function ReportsApp() {
     next.searchParams.set('quarter', String(values.get('quarter')));
     const campus = String(values.get('campus_id') || '');
     campus ? next.searchParams.set('campus_id', campus) : next.searchParams.delete('campus_id');
-    next.searchParams.delete('record'); location.assign(next.toString());
+    next.searchParams.delete('record'); next.searchParams.delete('rtab'); location.assign(next.toString());
+  }
+  function detailUrl(tab: string) {
+    const next = new URL(location.href);
+    next.searchParams.set('tab', 'reports'); next.searchParams.set('view', 'react');
+    next.searchParams.set('record', filters.record); next.searchParams.set('rtab', tab);
+    return next.toString();
+  }
+  function backToReports() {
+    const next = new URL(location.href);
+    next.searchParams.delete('record'); next.searchParams.delete('rtab');
+    next.searchParams.set('tab', 'reports'); next.searchParams.set('view', 'react');
+    return next.toString();
   }
 
   if (failure) return <section className="reports-error" role="alert"><h1>Reports unavailable</h1><p>{failure.message}</p>
@@ -318,6 +331,12 @@ function ReportsApp() {
   if (role === 'coordinator' && screen === 'reports' && !selected && data) {
     return <div className="reports-workspace">
       <CoordinatorReportsBoard data={data} filters={filters} apply={apply} csrf={csrf} />
+    </div>;
+  }
+  if (selected && screen === 'reports' && data) {
+    return <div className="reports-workspace">
+      <ReportDetailScreen key={selected.id} report={selected} csrf={csrf} rtab={filters.rtab}
+        tabUrl={detailUrl} backUrl={backToReports()} role={role || ''} />
     </div>;
   }
   if (screen === 'consolidation') return <div className="reports-workspace">
@@ -507,6 +526,206 @@ function ConsolidationWorkspace({ data, csrf, year, quarter }: { data: Workspace
       </section>
     </>}
   </>;
+}
+
+function ReportDetailScreen({ report, csrf, rtab, tabUrl, backUrl, role }: {
+  report: ReportSelection; csrf: string; rtab: string;
+  tabUrl: (tab: string) => string; backUrl: string; role: string;
+}) {
+  const draft = report.status.toLowerCase().includes('draft');
+  const endorsed = report.status.toLowerCase().includes('endorsed');
+  const items = report.items || [];
+  const exclusions = report.exclusions || [];
+  const formEntries = Object.entries(report.form_statuses || {});
+  const missingDecisions = formEntries.filter(([, value]) => !value.status).length;
+  const missingDocs = formEntries.filter(([kind, value]) =>
+    value.status === 'required' && !report.form_urls[kind]?.view);
+  const hasResults = Object.values(report.actual || {}).some(value => String(value || '').trim());
+  const checklist = [
+    { label: 'Form applicability recorded', ok: formEntries.length > 0 && missingDecisions === 0,
+      note: `${formEntries.length} form${formEntries.length === 1 ? '' : 's'} with a recorded decision` },
+    { label: 'Required evidence uploaded', ok: missingDocs.length === 0,
+      note: missingDocs.length ? missingDocs.map(([kind]) => report.form_labels[kind] || kind).join(', ') : 'All required forms have a document' },
+    { label: 'Included activities recorded', ok: items.length > 0, note: `${items.length} included` },
+    { label: 'Results supplied', ok: hasResults, note: hasResults ? 'Reported results recorded' : 'No results entered yet' },
+    { label: 'Exclusions justified', ok: exclusions.every(row => !!row.reason), note: `${exclusions.length} excluded` },
+  ];
+  const figures = report.results || report.frozen || {};
+  const period = `${report.quarter ? `Q${report.quarter}` : 'Annual'} ${report.year}`;
+  const linkage = ['endorsed', 'submitted'].includes(report.status.toLowerCase())
+    ? 'included when selected in consolidation' : 'not yet included';
+  const endorsementEntry = (report.timeline || []).find(entry => /endors/i.test(entry.action));
+  const timeline = [
+    { label: 'Preparation', ok: true, note: `Saved ${date(report.saved_on)}` },
+    { label: 'Campus endorsement', ok: endorsed || report.status.toLowerCase() === 'submitted',
+      note: endorsed || report.status.toLowerCase() === 'submitted'
+        ? `Endorsed ${date(report.endorsed_on)}` : draft ? 'Current stage' : report.status },
+    { label: 'Extension Services Director review', ok: report.status.toLowerCase() === 'submitted',
+      note: report.status.toLowerCase() === 'submitted' ? 'Under university review'
+        : endorsed ? 'Frozen version' : 'Upcoming' },
+    { label: 'Submission to OVPREI', ok: !!report.submitted_on,
+      note: report.submitted_on ? `Submitted ${date(report.submitted_on)}` : 'Via university package' },
+    { label: 'Receipt recorded', ok: !!report.receipt,
+      note: report.receipt ? `Received ${date(report.receipt.received_at)}` : 'Upcoming' },
+  ];
+  const tabs: Array<[string, string]> = [['summary', 'Summary'],
+    ['activities', 'Activities & evidence'], ['history', 'History']];
+  const current = tabs.some(([key]) => key === rtab) ? rtab : 'summary';
+  const activityUrl = (id: number, detail?: string) => {
+    const next = new URL('/workspaces/activities', location.origin);
+    next.searchParams.set('year', String(report.year)); next.searchParams.set('tab', 'all');
+    next.searchParams.set('record', String(id)); next.searchParams.set('view', 'react');
+    if (detail) next.searchParams.set('detail', detail);
+    return next.toString();
+  };
+
+  return <div className="rd-screen">
+    <header className="rd-head">
+      <div className="rd-head-top"><a href={backUrl}>← Back to reports</a>
+        <span className="rd-ref">{report.reference} · v{report.version}</span>
+        <span className={`rd-badge rd-badge--${endorsed ? 'success' : draft ? 'warning' : 'danger'}`}>{report.status}</span>
+        {role === 'director' && <span className="rd-badge rd-badge--outline">Director review</span>}
+      </div>
+      <h2>{period} {report.campus} campus accomplishment report</h2>
+      <p>{items.length} included · {exclusions.length} excluded · Generated {date(report.saved_on)} · University package linkage: {linkage}</p>
+    </header>
+    <ol className="rd-timeline" aria-label="Report workflow">{timeline.map(step => <li key={step.label}
+      className={step.ok ? 'is-ok' : 'is-upcoming'}>
+      <span aria-hidden="true">{step.ok ? '✓' : '○'}</span><div><p>{step.label}</p><span>{step.note}</span></div>
+    </li>)}</ol>
+    <nav className="rd-tabs" aria-label="Report detail views">{tabs.map(([key, label]) =>
+      <a key={key} href={tabUrl(key)} aria-current={current === key ? 'page' : undefined}>{label}</a>)}</nav>
+
+    {current === 'summary' && <div className="rd-tab">
+      <div className="rd-metrics">
+        <div className="rd-metric"><span className="rd-metric-top"><span>Included activities</span><span className="rd-badge rd-badge--info">Version</span></span>
+          <strong>{items.length}</strong><span className="rd-metric-src">{report.reference} v{report.version}</span></div>
+        <div className="rd-metric"><span className="rd-metric-top"><span>Recorded present</span><span className="rd-badge rd-badge--success">Verified</span></span>
+          <strong>{figures.attendance_verified ?? 'Not recorded'}</strong><span className="rd-metric-src">Physical presence only</span></div>
+        <div className="rd-metric"><span className="rd-metric-top"><span>Beneficiaries reached</span><span className="rd-badge rd-badge--neutral">Reported</span></span>
+          <strong>{figures.beneficiary_encounters ?? 'Not recorded'}</strong>
+          <span className="rd-metric-src">Sum of reported activity counts; individuals may repeat</span></div>
+        <div className="rd-metric"><span className="rd-metric-top"><span>Evidence completeness</span>
+          <span className="rd-badge rd-badge--warning">{endorsed ? 'Frozen' : 'Draft'}</span></span>
+          <strong>{items.length ? `${items.length - exclusions.length} / ${items.length}` : 'Not recorded'}</strong>
+          <span className="rd-metric-src">{exclusions.length} ended activity{exclusions.length === 1 ? '' : 'ies'} excluded</span></div>
+      </div>
+      <div className="rd-split">
+        <section className="rd-card"><div className="rd-card-head"><h3>Readiness &amp; endorsement</h3>
+          <span className={`rd-badge rd-badge--${endorsed ? 'success' : draft ? 'warning' : 'danger'}`}>{report.status}</span></div>
+          <p>{draft ? 'This version is still a campus-private draft.' : 'This version is the official endorsed record.'}</p>
+          <ul className="rd-checklist">{checklist.map(row => <li key={row.label} className={row.ok ? 'is-ok' : 'is-warn'}>
+            <span aria-hidden="true">{row.ok ? '✓' : '!'}</span><span><strong>{row.label}</strong><small>{row.note}</small></span>
+          </li>)}</ul>
+          {draft && <div className="rd-notice"><strong>This version will become read-only.</strong>
+            <p>Later corrections are saved as a new version. The previously endorsed record is never overwritten.</p></div>}
+          {endorsed && <div className="rd-notice rd-notice--ok"><strong>Endorsed · read-only</strong>
+            <p>Version {report.version} is frozen. Corrections create a new version and retain this record.</p></div>}
+          {role === 'director' && draft && <div className="rd-notice rd-notice--warn"><strong>Director access is restricted</strong>
+            <p>This draft is campus-private and not available to the Director role.</p></div>}
+          {report.export_urls.pdf && <p className="rd-actions"><a href={report.export_urls.pdf}>Export PDF</a>
+            <a href={report.export_urls.xlsx}>Export XLSX</a></p>}
+          {report.actions.endorse && <PostForm action={report.actions.endorse} csrf={csrf}
+            title="Endorse report" confirm="Endorse this report version? It will become read-only.">
+            <p>Endorsement freezes this version and makes it read-only.</p></PostForm>}
+          {report.actions.return_report && <PostForm action={report.actions.return_report} csrf={csrf}
+            title="Return for correction" fields={[{ name: 'note', label: 'Return reason', required: true, minLength: 3, maxLength: 2000 }]} />}
+          {report.actions.ovprei && <PostForm action={report.actions.ovprei} csrf={csrf} title="Record OVPREI submission"
+            fields={[{ name: 'submission_reference', label: 'Submission reference', required: true, maxLength: 120 },
+              { name: 'submitted_at', label: 'Submission date', type: 'date', required: true }]} />}
+          {(report.actions.receipt || report.receipt) && <section className="rd-card">
+            <h3>OVPREI receipt</h3>{report.receipt
+              ? <p role="status">Receipt {report.receipt.reference} received {date(report.receipt.received_at)}.</p>
+              : <form method="post" action={report.actions.receipt} encType="multipart/form-data">
+                <input type="hidden" name="csrf_token" value={csrf} />
+                <label>Receipt reference<input name="receipt_reference" required maxLength={120} /></label>
+                <label>Date received<input type="date" name="received_at" required /></label>
+                <label>Receipt document, if supplied<input type="file" name="receipt_document" accept=".pdf,.docx" /></label>
+                <button className="rd-button" type="submit">Record receipt</button>
+              </form>}
+          </section>}
+          {report.actions.revise && <PostForm action={report.actions.revise} csrf={csrf} title="Create corrected version"
+            confirm="Create a corrected version? The endorsed version remains preserved." />}
+        </section>
+        <div className="rd-stack">
+          <section className="rd-card"><h3>Version identity</h3><dl className="rd-kv">
+            <div><dt>Reference</dt><dd className="rd-mono">{report.reference}</dd></div>
+            <div><dt>Version</dt><dd className="rd-mono">v{report.version}</dd></div>
+            <div><dt>Period</dt><dd>{period}</dd></div>
+            <div><dt>Campus</dt><dd>{report.campus}</dd></div>
+            <div><dt>Generated</dt><dd>{date(report.saved_on)}</dd></div>
+            <div><dt>Reporting deadline</dt><dd>{report.deadline?.configured ? report.deadline.label : 'Not configured'}</dd></div>
+            <div><dt>State</dt><dd>{report.status}</dd></div>
+          </dl></section>
+          <section className="rd-card"><h3>Endorsement record</h3>
+            {endorsementEntry ? <dl className="rd-kv">
+              <div><dt>Endorsed by</dt><dd>{endorsementEntry.actor}</dd></div>
+              <div><dt>Action</dt><dd>{endorsementEntry.action}</dd></div>
+              <div><dt>Date</dt><dd>{date(endorsementEntry.recorded_at)}</dd></div>
+            </dl> : <p>No endorsement recorded. Drafts do not count as official accomplishments.</p>}
+            <p>Endorsement is a campus action. University submission and receipt are recorded separately.</p>
+          </section>
+        </div>
+      </div>
+    </div>}
+
+    {current === 'activities' && <div className="rd-tab">
+      <div className="rd-notice"><strong>Source distinctions are preserved</strong>
+        <p>Included and excluded activities are separate. Excluding an activity does not delete its attendance or evidence record.</p></div>
+      <section className="rd-card"><div className="rd-card-head"><h3>Included activities</h3>
+        <span className="rd-badge rd-badge--success">{items.length} included</span></div>
+        {items.length ? items.map(item => <details key={item.id} className="rd-disclose"><summary>
+          <span className="rd-mono">{item.title}</span><span>{item.category}</span></summary>
+          <dl className="rd-kv">
+            <div><dt>Category</dt><dd>{item.category}</dd></div>
+            <div><dt>Conducted</dt><dd>{item.conducted ? 'Conducted' : 'Not conducted'}</dd></div>
+            <div><dt>Participation</dt><dd>{item.participated ? 'Participation recorded' : 'No participation recorded'}</dd></div>
+            <div><dt>Beneficiaries</dt><dd>{item.beneficiary_encounters ?? 'Not recorded'}</dd></div>
+            <div><dt>Indicators</dt><dd>{item.category_codes.join(', ') || 'None recorded'}</dd></div>
+          </dl>
+          <p><a href={activityUrl(item.activity_id)}>Open activity record</a></p>
+        </details>) : <p>No included activities are recorded for this report.</p>}
+      </section>
+      <section className="rd-card"><div className="rd-card-head"><h3>Excluded activities</h3>
+        <span className="rd-badge rd-badge--warning">{exclusions.length} excluded</span></div>
+        {exclusions.length ? <ul className="rd-list">{exclusions.map(row => {
+          const item = items.find(entry => entry.activity_id === row.activity_id);
+          return <li key={row.activity_id}><span><strong className="rd-mono">{item?.title || `Activity ${row.activity_id}`}</strong>
+            <small>Excluded reason: {row.reason || 'Not recorded'}</small></span>
+            <a href={activityUrl(row.activity_id, 'documents')}>Fix evidence</a></li>;
+        })}</ul> : <p>No exclusions recorded for this report.</p>}
+      </section>
+      <section className="rd-card"><h3>Means of Verification index</h3>
+        <div className="rd-table-wrap" tabIndex={0} role="region" aria-label="Means of Verification index"><table>
+          <thead><tr><th scope="col">Form</th><th scope="col">Applicability</th><th scope="col">Latest upload</th></tr></thead>
+          <tbody>{formEntries.length ? formEntries.map(([kind, value]) => <tr key={kind}>
+            <th scope="row">{report.form_labels[kind] || kind}</th>
+            <td>{value.status === 'not_applicable' ? 'Not applicable' : value.status === 'required' ? 'Required' : 'Not recorded'}</td>
+            <td>{report.form_urls[kind]?.view
+              ? <a href={report.form_urls[kind].view}>{report.form_urls[kind].name || 'View document'}</a>
+              : value.status === 'not_applicable' ? (value.reason || '—') : 'Not uploaded'}</td>
+          </tr>) : <tr><td colSpan={3}>No form decisions are recorded for this draft.</td></tr>}</tbody>
+        </table></div>
+      </section>
+      {draft && report.actions.forms && <div className="rd-editor"><ReportEditor report={report} csrf={csrf} /></div>}
+    </div>}
+
+    {current === 'history' && <div className="rd-tab">
+      <section className="rd-card"><div className="rd-card-head"><h3>Version history</h3></div>
+        <p>Endorsed and superseded versions are retained. Nothing is overwritten.</p>
+        <ul className="rd-list">{report.timeline.length ? report.timeline.map(entry => <li key={entry.id}>
+          <span><strong className="rd-mono">{report.reference} · {entry.action}</strong>
+            <small>{entry.actor} · {date(entry.recorded_at)}</small></span>
+          <span className="rd-badge rd-badge--neutral">Recorded</span>
+        </li>) : <li>No recorded history entries.</li>}</ul>
+      </section>
+      <section className="rd-card"><h3>Timeline</h3>
+        <ol className="rd-timeline rd-timeline--inline">{timeline.map(step => <li key={step.label}
+          className={step.ok ? 'is-ok' : 'is-upcoming'}><span aria-hidden="true">{step.ok ? '✓' : '○'}</span>
+          <div><p>{step.label}</p><span>{step.note}</span></div></li>)}</ol>
+      </section>
+    </div>}
+  </div>;
 }
 
 function ReportDetail({ report, csrf }: { report: ReportSelection; csrf: string }) {

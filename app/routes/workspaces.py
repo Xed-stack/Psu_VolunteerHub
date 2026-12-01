@@ -108,7 +108,7 @@ def home():
 @roles_required('director', 'admin', 'coordinator')
 def annual():
     campus_id = _campus_scope()
-    default_tab = 'submissions' if campus_id is not None else 'call'
+    default_tab = 'call'
     tab = request.args.get('tab', default_tab)
     if tab not in ('call', 'submissions', 'masterlist'):
         abort(400, description='Choose a listed proposal workspace.')

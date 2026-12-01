@@ -144,23 +144,21 @@ def test_three_named_views_render_with_source_links(app):
 
         coordinator = login(app.test_client(), app, 'coordinator_a')
         overview = coordinator.get('/hub/analytics?year=2026&quarter=4')
-        assert overview.status_code == 200
-        body = overview.get_data(as_text=True)
-        assert 'Live Results' in body and 'Endorsed Accomplishments' in body
-        assert '/workspace/reports/results' in body
-        assert 'aria-label="University activity target' in body
-        assert coordinator.get('/hub/analytics?view=comparisons').status_code == 200
-        assert 'University target and campus commitments' in coordinator.get(
-            '/hub/analytics?view=comparisons').get_data(as_text=True)
-        attention = coordinator.get('/hub/analytics?view=needs_attention')
-        assert attention.status_code == 200
-        assert 'Needs Attention' in attention.get_data(as_text=True)
+        assert overview.status_code == 302
+        assert '/workspaces/reports?tab=analytics' in overview.location
+        screen = coordinator.get(overview.location)
+        assert screen.status_code == 200 and b'Analytics' in screen.data
+        data = coordinator.get('/api/v1/workspaces/analytics?year=2026&quarter=4').json
+        assert data['endorsed']['activities'] == 1
+        assert data['annual']['metrics'][0]['value'] == 10
+        assert data['attention']['queue_url']
 
         other = login(app.test_client(), app, 'coordinator_b')
-        assert 'Completed outreach a' not in other.get(
-            '/hub/analytics?year=2026&quarter=4').get_data(as_text=True)
+        assert other.get('/api/v1/workspaces/analytics?year=2026&quarter=4').json[
+            'endorsed']['activities'] is None
         assert login(app.test_client(), app, 'volunteer').get('/hub/analytics').status_code == 403
-        assert login(app.test_client(), app, 'director').get('/hub/analytics').status_code == 200
+        assert login(app.test_client(), app, 'director').get(
+            '/api/v1/workspaces/analytics?year=2026&quarter=4').status_code == 200
 
 
 def test_category_totals_separate_with_one_overall_count(app):
@@ -291,9 +289,9 @@ def test_missing_values_unrecorded_and_overachievement_not_clamped(app):
         assert comparison['difference']['value'] is None
         assert comparison['overachievement'] is False
         page = login(app.test_client(), app, 'coordinator_a').get(
-            '/hub/analytics?view=comparisons').get_data(as_text=True)
-        assert 'Not recorded' in page
-        assert 'University activity target</th><td>0<' not in page
+            '/api/v1/workspaces/analytics?year=2026&quarter=0').json
+        assert page['annual']['metrics'][0]['value'] is None
+        assert page['annual']['metrics'][1]['value'] is None
 
         data['memo'].university_target = 10
         data['call'].campus_commitment = 12
@@ -303,9 +301,9 @@ def test_missing_values_unrecorded_and_overachievement_not_clamped(app):
         assert comparison['commitment_sum']['value'] == 12
         assert comparison['difference']['value'] == 2
         assert comparison['overachievement'] is True
-        body = login(app.test_client(), app, 'coordinator_a').get(
-            '/hub/analytics?view=comparisons').get_data(as_text=True)
-        assert 'Overachievement' in body
+        data = login(app.test_client(), app, 'coordinator_a').get(
+            '/api/v1/workspaces/analytics?year=2026&quarter=0').json
+        assert [metric['value'] for metric in data['annual']['metrics'][:2]] == [10, 12]
 
 
 def test_tracking_state_and_component_rules(app):

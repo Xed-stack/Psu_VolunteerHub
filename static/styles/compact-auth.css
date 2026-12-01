@@ -272,11 +272,15 @@ body.auth-page:not(.login-page) .policy-copy {
 }
 body.auth-page:not(.login-page) .check-row { display: flex; align-items: center; gap: 8px; min-height: 44px; font: 400 14px/20px Inter, sans-serif; }
 body.auth-page:not(.login-page) .onboarding-progress ol { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 16px; }
-body.auth-page:not(.login-page) .onboarding-progress li { flex: 1; }
+body.auth-page:not(.login-page) .onboarding-progress li { flex: 1; display: flex; justify-content: center; }
 body.auth-page:not(.login-page) .onboarding-progress a,
 body.auth-page:not(.login-page) .onboarding-progress span { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid #c2c6d4; border-radius: 8px; color: #424752; font: 600 12px/16px Inter, sans-serif; text-decoration: none; }
 body.auth-page:not(.login-page) .onboarding-progress li[aria-current="step"] a,
 body.auth-page:not(.login-page) .onboarding-progress li[aria-current="step"] span { border-color: #00408b; background: #d8e2ff; color: #001a41; }
+
+/* Remove border from the step number badge itself */
+body.auth-page:not(.login-page) .onboarding-progress li .onboarding-progress__number,
+body.auth-page:not(.login-page) .onboarding-progress li span.onboarding-progress__number { border: 0 !important; background: transparent !important; }
 
 @media (max-width: 719px) {
   body.auth-page:not(.login-page) .auth-shell,
