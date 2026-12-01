@@ -36,6 +36,7 @@ type Workspace = {
     quarter: number | null; status: string; frozen: Record<string, any>;
     endorse_url: string | null; pdf_url: string | null; xlsx_url: string | null };
   consolidate_url: string | null;
+  consolidation_save_url: string | null;
   deadline_url: string | null;
   templates_url: string | null;
   deadline: { configured: boolean; label: string; reference?: string | null };
@@ -505,7 +506,7 @@ function ConsolidationWorkspace({ data, csrf, year, quarter }: { data: Workspace
         <p>Export the package above for onward submission. OVPREI submission and receipt are recorded on each endorsed campus report version, not on this consolidated package.</p></section>
       <a className="reports-text-link" href={`/workspaces/reports?tab=consolidation&year=${encodeURIComponent(year)}&quarter=${encodeURIComponent(quarter)}`}>Back to consolidation</a>
     </> : <>
-      {(data?.role === 'director') && data.consolidate_url && <form className="reports-panel" method="post" action={data.consolidate_url}>
+      {(data?.role === 'director') && data.consolidation_save_url && <form className="reports-panel" method="post" action={data.consolidation_save_url}>
         <input type="hidden" name="csrf_token" value={csrf} />
         <div className="reports-panel-heading"><div><h2>Current endorsed reports</h2>
           <p>Choose source versions for the selected period. Drafts are excluded.</p></div>

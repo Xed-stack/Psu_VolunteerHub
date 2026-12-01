@@ -230,6 +230,8 @@ def workspace_reports():
         selected_consolidation=selected_consolidation,
         consolidate_url=(url_for('workspaces.reports', tab='consolidation', year=year, quarter=quarter)
                          if current_user.role == 'director' else None),
+        consolidation_save_url=(url_for('hub_reports.consolidate')
+                               if current_user.role == 'director' else None),
         deadline_url=url_for('hub_reports.deadline_new') if current_user.role == 'director' else None,
         templates_url=url_for('hub_reports.templates') if current_user.role in ('coordinator', 'director') else None,
         deadline=deadline, preparation=preparation,
