@@ -32,6 +32,7 @@ param(
     [switch]$SkipServer
 )
 
+$resetWasRequested = $Reset
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -220,7 +221,7 @@ except sqlite3.Error:
 
 $env:DATABASE_URL = "sqlite:///" + ($dbPath -replace "\\", "/")
 $env:APP_ENV = "development"
-if (-not (Test-Path $dbPath) -or $Reset) {
+if (-not (Test-Path $dbPath) -or $resetWasRequested) {
     Write-Host "Seeding 2026 data into $dbPath ..."
     & $venvPython -m flask --app app.py seed-2026 --database $dbPath --yes
     if ($LASTEXITCODE -ne 0) {
