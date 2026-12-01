@@ -255,8 +255,12 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
     ? (data.campuses.find(row => String(row.id) === campus)?.name || 'Campus') : 'University-Wide');
   const campusRows = data.dimensions.find(group => group.label === 'Campus')?.rows || [];
   const categoryRows = data.dimensions.find(group => group.label === 'Category')?.rows || [];
+  const sexRows = data.dimensions.find(group => group.label === 'Sex')?.rows || [];
+  const sdgRows = data.dimensions.find(group => group.label === 'Sustainable Development Goal')?.rows || [];
   const maxCampus = Math.max(1, ...campusRows.map(row => row.count));
   const maxCategory = Math.max(1, ...categoryRows.map(row => row.count));
+  const maxSex = Math.max(1, ...sexRows.map(row => row.count));
+  const maxSdg = Math.max(1, ...sdgRows.map(row => row.count));
   const reporting = data.attention.reporting;
   const overview = data.overview;
   const deadline = data.attention.configuration.find(row => row.label === 'Reporting deadline');
@@ -332,6 +336,22 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
         </div>
         <div className="an-legend">{categoryRows.map(row => <span key={row.name}>{row.name} · {row.count}</span>)}</div>
         <p className="an-note">Beneficiaries reached: {value(data.endorsed.beneficiaries)}. Reported totals may include the same person in more than one activity.</p>
+      </section>
+    </div>
+    <div className="an-grid-2">
+      <section className="an-card" aria-labelledby="an-sex">
+        <h2 id="an-sex">Live sex breakdown</h2>
+        <p>Verified present attendance by recorded sex. Operational counts, not endorsed totals.</p>
+        {sexRows.length ? <ul className="an-bars">{sexRows.map(row => <li key={row.name}>
+          <span>{row.name}</span><span className="an-bar"><i style={{ width: `${(row.count / maxSex) * 100}%` }} /></span><strong>{row.count}</strong>
+        </li>)}</ul> : <p className="an-note">No verified presence records in this scope.</p>}
+      </section>
+      <section className="an-card" aria-labelledby="an-sdg">
+        <h2 id="an-sdg">Live SDG usage</h2>
+        <p>Activities tagged with a Sustainable Development Goal. Operational counts, not endorsed totals.</p>
+        {sdgRows.length ? <ul className="an-bars">{sdgRows.map(row => <li key={row.name}>
+          <span>{row.name}</span><span className="an-bar"><i style={{ width: `${(row.count / maxSdg) * 100}%` }} /></span><strong>{row.count}</strong>
+        </li>)}</ul> : <p className="an-note">No activities are tagged with an SDG in this scope.</p>}
       </section>
     </div>
     <section className="an-section" aria-labelledby="an-sources">
