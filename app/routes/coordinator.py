@@ -747,9 +747,11 @@ def download_milestone(milestone_id):
     if milestone.upload_path.startswith('uploads/'):
         abort(410)
     directory, filename = os.path.split(milestone.upload_path)
+    inline = request.args.get('inline') == '1' and os.path.splitext(milestone.filename)[1].lower() in {
+        '.pdf', '.jpg', '.jpeg', '.png', '.webp'}
     return send_from_directory(
         os.path.join(current_app.config['PRIVATE_UPLOAD_FOLDER'], directory),
-        filename, as_attachment=True, download_name=milestone.filename)
+        filename, as_attachment=not inline, download_name=milestone.filename)
 
 
 @coordinator_bp.route('/reports/events.csv')

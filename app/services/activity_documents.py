@@ -74,7 +74,7 @@ def form_success(event, kind, message, anchor):
     flash(message, 'success')
     if request.accept_mimetypes.best == 'application/json':
         return jsonify(redirect_url=url_for('workspaces.activities', tab='all',
-            year=event.date.year, record=event.id, detail='documents'))
+            year=event.date.year, record=event.id, detail='documents', view='react'))
     return redirect(document_url(event.id, view=kind, page=1, anchor=anchor))
 
 

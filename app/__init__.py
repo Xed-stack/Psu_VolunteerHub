@@ -110,7 +110,9 @@ def create_app(config_name=None):
                                         'max-age=31536000; includeSubDomains')
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'DENY')
-        if request.endpoint == 'hub.document_file':
+        if request.endpoint == 'hub.document_file' or (
+                request.endpoint == 'coordinator.download_milestone'
+                and request.args.get('inline') == '1'):
             # Native inline PDF viewing needs same-origin framing on this response only.
             response.headers['X-Frame-Options'] = 'SAMEORIGIN'
             policy = response.headers.get('Content-Security-Policy')
