@@ -403,6 +403,7 @@ function CallActions({ selected, csrf, year, campuses }: { selected: NonNullable
 }
 
 function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; csrf: string; tabUrl: (tab: ProposalWorkspace['tab']) => string }) {
+  const [saveError, setSaveError] = useState('');
   const call: any = data.selected?.kind === 'call' ? data.selected : data.rows[0];
   const periods = call?.periods || [];
   const commitments = periods.reduce((sum, period) => sum + (period.commitment || 0), 0);
@@ -446,6 +447,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
       {csrf && call?.id ? <form className="proposal-action-form" method="post"
         action={`/hub/calls/${call.id}/edit`}
         onSubmit={(event) => {
+          setSaveError('');
           const form = event.currentTarget;
           const button = form.querySelector('button[type="submit"]');
           if (button) { button.textContent = 'Saving…'; (button as HTMLButtonElement).disabled = true; }
@@ -462,7 +464,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
               button.textContent = call?.status_label === 'Draft'
                 ? 'Save & publish annual call' : 'Save annual call changes';
             }
-            alert(error instanceof Error ? error.message : 'The annual call could not be saved.');
+            setSaveError(error instanceof Error ? error.message : 'The annual call could not be saved.');
           });
           event.preventDefault();
         }}>
@@ -477,6 +479,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
         </div>
         <button className="pc-button" type="submit">{call?.status_label === 'Draft'
           ? 'Save & publish annual call' : 'Save annual call changes'}</button>
+        {saveError && <p role="alert" className="proposal-review-error">{saveError}</p>}
       </form> :
         <div className="pc-form-grid">
           <label>Annual Call Year <span className="pc-req">*</span><input className="pc-input" readOnly value={call?.year || data.year} /></label>
