@@ -21,6 +21,10 @@
         <p class="ch-lede">How {{ campus_name if is_director else current_user.campus.name }} is performing in {{ 'the ' if period_label.startswith(year|string) else '' }}{{ period_label }} and which records need attention.</p>
       </div>
       <form class="ch-filter" method="get" aria-label="Home filters">
+        <label for="home-year">Year</label>
+        <select id="home-year" name="year">
+          {% for value in [2025, 2026, 2027, 2028] %}<option value="{{ value }}"{{ ' selected' if year == value }}>{{ value }}</option>{% endfor %}
+        </select>
         <label for="home-period">Period</label>
         <select id="home-period" name="quarter">
           {% for value in [4, 3, 2, 1, 0] %}<option value="{{ value }}"{{ ' selected' if quarter == value }}>{{ ('Q' ~ value ~ ' ' ~ year) if value else (year ~ ' annual cycle') }}</option>{% endfor %}
@@ -32,7 +36,7 @@
             {% for c in campuses %}<option value="{{ c.id }}"{{ ' selected' if campus_id == c.id }}>{{ c.name }}</option>{% endfor %}
           </select>
         {% else %}<input type="hidden" name="campus_id" value="{{ campus_id or '' }}">{% endif %}
-        <button type="submit">Apply</button>
+        <button type="submit">Filter</button>
       </form>
     </header>
 

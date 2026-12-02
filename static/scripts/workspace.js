@@ -149,4 +149,8 @@
   }));
   window.addEventListener('resize', () => tips.forEach(placeTip));
   window.addEventListener('scroll', () => tips.forEach(placeTip), true);
+  document.getElementById('home-year')?.addEventListener('change', () => {
+    const period = document.getElementById('home-period');
+    if (period) period.value = '0';
+  });
 })();
