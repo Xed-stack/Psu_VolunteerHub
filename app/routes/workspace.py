@@ -1109,8 +1109,13 @@ def overview():
         agenda = scoped_events().filter(Event.lifecycle_status == 'approved',
             or_(Event.date > now, db.and_(Event.date <= now, Event.end_date > now))
         ).order_by(Event.date, Event.id).limit(5).all()
+    from app.models.simple_hub import CallMemorandum
+    annual_call_2027_published = CallMemorandum.query.filter(
+        CallMemorandum.year == 2027,
+        CallMemorandum.status.in_(['released', 'published'])).first() is not None
     return render_template('workspace/overview.html', **data, **overview_context(data, findings),
-                           follow_ups=findings, agenda=agenda,reviews_ready=reviews_ready,review_summary=review_summary,attention_summary=attention_summary)
+                           follow_ups=findings, agenda=agenda,reviews_ready=reviews_ready,review_summary=review_summary,attention_summary=attention_summary,
+                           annual_call_2027_published=annual_call_2027_published)
 
 
 @workspace_bp.route('/reports')
@@ -1626,6 +1631,71 @@ def document_upload(event_id):
         from app.routes.coordinator import upload_milestone,publish_announcement
         return publish_announcement(event_id) if kind=='announcement' else upload_milestone(event_id)
     return render_template('workspace/document_form.html',**context,errors={})
+
+
+@workspace_bp.route('/activities/<int:event_id>/documents/decision', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def document_decision(event_id):
+    """Save one coordinator evidence applicability decision."""
+    from app.models.simple_hub import ActivityEvidenceDecision
+    from app.services.hub_reports import FORM_KINDS
+    event = owned_event(event_id)
+    kind = request.form.get('kind', '').strip()
+    status = request.form.get('status', '').strip()
+    reason = request.form.get('reason', '').strip()[:2000]
+    if kind not in FORM_KINDS or status != 'not_applicable' or not reason:
+        abort(400, description='Choose a listed form and give a reason for marking it not applicable.')
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).first()
+    if decision is None:
+        decision = ActivityEvidenceDecision(activity_id=event.id, kind=kind)
+        db.session.add(decision)
+    decision.status = status
+    decision.reason = reason
+    decision.document = None
+    decision.decided_by_id = current_user.id
+    db.session.commit()
+    flash('Evidence form marked not applicable.', 'success')
+    return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                            record=event.id, detail='documents', view='react'))
+
+
+@workspace_bp.route('/activities/<int:event_id>/documents/verify', methods=['POST'])
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def verify_activity_document(event_id):
+    """Record a review of the exact uploaded activity document."""
+    from app.models.event import Milestone
+    from app.models.simple_hub import ActivityEvidenceDecision
+    from app.services.hub_reports import FORM_KINDS
+    event = owned_event(event_id)
+    kind = request.form.get('kind', '').strip()
+    milestone_id = request.form.get('milestone_id', type=int)
+    if kind not in FORM_KINDS or not milestone_id:
+        abort(400)
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).first_or_404()
+    document = decision.document
+    milestone = db.session.get(Milestone, milestone_id)
+    if (decision.status != 'required' or not document or not milestone
+            or milestone.event_id != event.id or milestone.category != kind):
+        abort(409, description='The selected document is no longer the current form upload.')
+    current_id = document.get('milestone_id')
+    if current_id is None:
+        latest = Milestone.query.filter_by(event_id=event.id, category=kind).order_by(
+            Milestone.uploaded_at.desc(), Milestone.id.desc()).first()
+        current_id = latest.id if latest else None
+    if current_id != milestone_id:
+        abort(409, description='The selected document is no longer the current form upload.')
+    if not (Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / milestone.upload_path).is_file():
+        abort(409, description='The uploaded document cannot be opened for review.')
+    decision.document = {**document, 'milestone_id': milestone.id,
+                         'verified_at': datetime.utcnow().isoformat(),
+                         'verified_by_id': current_user.id}
+    decision.decided_by_id = current_user.id
+    db.session.commit()
+    flash('Document verification recorded.', 'success')
+    return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                            record=event.id, detail='documents', view='react'))
 
 
 @workspace_bp.route('/imports/<kind>', methods=['GET', 'POST'])

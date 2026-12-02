@@ -98,6 +98,45 @@ def anon(app):
     return app.test_client()
 
 
+def test_document_verification_is_bound_to_current_upload(hub):
+    with hub.app_context():
+        event = Event(title='Evidence review', description='Test activity',
+                      date=local_now(), end_date=local_now() + timedelta(hours=1),
+                      slots=10, category='Community',
+                      campus_id=hub.extra['campuses']['Lingayen'].id,
+                      lifecycle_status='approved',
+                      created_by_id=hub.extra['users']['coordinator_l'])
+        db.session.add(event)
+        db.session.flush()
+        old = Milestone(event_id=event.id, filename='old.pdf',
+                        upload_path='milestones/old.pdf', category='proposal',
+                        uploaded_by_id=hub.extra['users']['coordinator_l'])
+        current = Milestone(event_id=event.id, filename='current.pdf',
+                            upload_path='milestones/current.pdf', category='proposal',
+                            uploaded_by_id=hub.extra['users']['coordinator_l'])
+        db.session.add_all([old, current])
+        db.session.flush()
+        decision = ActivityEvidenceDecision(activity_id=event.id, kind='proposal',
+            status='required', document={'name': 'current.pdf', 'milestone_id': current.id})
+        db.session.add(decision)
+        db.session.commit()
+        folder = Path(hub.config['PRIVATE_UPLOAD_FOLDER']) / 'milestones'
+        folder.mkdir()
+        (folder / 'current.pdf').write_bytes(b'%PDF-1.4 test')
+
+        coordinator = login(hub.test_client(), hub, 'coordinator_l')
+        url = f'/workspace/activities/{event.id}/documents/verify'
+        assert coordinator.post(url, data={'kind': 'proposal', 'milestone_id': old.id}).status_code == 409
+        assert decision.document.get('verified_at') is None
+        assert login(hub.test_client(), hub, 'coordinator_u').post(
+            url, data={'kind': 'proposal', 'milestone_id': current.id}).status_code == 404
+        coordinator = login(coordinator, hub, 'coordinator_l')
+        assert coordinator.post(url, data={'kind': 'proposal', 'milestone_id': current.id}).status_code == 302
+        assert decision.document['verified_by_id'] == hub.extra['users']['coordinator_l']
+        assert decision.document['milestone_id'] == current.id
+        assert decision.document['verified_at']
+
+
 def data_for(title='Community outreach', unit_name='New Extension Unit', **extra):
     data = dict(department_name=unit_name, proponent='Juan Dela Cruz', contact='09171234567',
                 email='unit@psu.edu', title=title,

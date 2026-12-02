@@ -2,6 +2,7 @@ from flask import Blueprint, abort, current_app, jsonify, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import extract, func
 
+from app.models import db
 from app.models.event import Attendance, Campus, Event, EventAnnouncement, Milestone, Registration
 from app.models.simple_hub import (ApprovalRecord, DepartmentProposal, HubActivityLink,
                                    HubReport, HubReportItem)
@@ -265,10 +266,37 @@ def workspace_activities():
                     attendance_status=mark['status'] or '',
                     attendance_default=mark['basis'] == 'system_default'))
 
-            decisions = [dict(kind=row.kind, status=row.status, reason=row.reason,
-                              document=row.document)
-                         for row in ActivityEvidenceDecision.query.filter_by(
-                             activity_id=selected.id).order_by(ActivityEvidenceDecision.id)]
+            from app.services.hub_reports import FORM_KINDS
+            saved_decisions = {row.kind: row for row in ActivityEvidenceDecision.query.filter_by(
+                activity_id=selected.id).order_by(ActivityEvidenceDecision.id)}
+            decisions = []
+            for kind in FORM_KINDS:
+                row = saved_decisions.get(kind)
+                document = row.document if row else None
+                if document:
+                    milestone = (db.session.get(Milestone, document.get('milestone_id'))
+                                 if document.get('milestone_id') else None)
+                    if milestone and (milestone.event_id != selected.id or milestone.category != kind):
+                        milestone = None
+                    if milestone is None:
+                        milestone = Milestone.query.filter_by(
+                            event_id=selected.id, category=kind).order_by(
+                                Milestone.uploaded_at.desc(), Milestone.id.desc()).first()
+                    if milestone:
+                        document = {**document, 'milestone_id': milestone.id,
+                            'filename': milestone.filename,
+                            'download_url': url_for('coordinator.download_milestone',
+                                                    milestone_id=milestone.id),
+                            'verified_at': (document.get('verified_at')
+                                            if document.get('milestone_id') == milestone.id else None)}
+                    else:
+                        document = None
+                decisions.append(dict(kind=kind,
+                    status=row.status if row else 'required',
+                    reason=row.reason if row else None,
+                    document=document,
+                    decision_url=url_for('workspace.document_decision', event_id=selected.id),
+                    verify_url=url_for('workspace.verify_activity_document', event_id=selected.id)))
 
             reports_query = HubReport.query.filter_by(campus_id=selected.campus_id)
             if role in ('director', 'admin'):

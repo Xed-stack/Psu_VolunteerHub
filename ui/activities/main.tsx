@@ -52,7 +52,8 @@ type Selected = Item & { description: string; location: string | null; slots: nu
     roster?: Array<{ id: number; name: string; kind: string; registration_status: string;
       attendance_status: string; attendance_default: boolean }>;
     evidence_decisions?: Array<{ kind: string; status: string; reason: string | null;
-      document: Record<string, unknown> | null }>;
+      document: { milestone_id?: number; filename?: string; download_url?: string; verified_at?: string | null } | null;
+      decision_url?: string; verify_url?: string }>;
     details?: { location: string | null; department: string | null; campus: string | null;
       reference: string | null; approval_reference: string | null };
   } };
@@ -976,7 +977,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
     </div>}
 
     {detail === 'documents' && <EvidenceScreen selected={selected} csrf={csrf} role={role}
-      detailUrl={detailUrl} backUrl={backUrl} />}
+      detailUrl={detailUrl} />}
 
     {detail === 'results' && <div className="av-tab"><section className="av-card"><h3>Reported results</h3>
       {(data?.results || []).length ? <ul className="av-list">{(data?.results || []).map((row, index) =>
@@ -988,11 +989,11 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
 }
 
 const EVIDENCE_KINDS: Array<[string, string]> = [
-  ['post_evaluation', 'Form 2 — Post-activity evaluation'],
-  ['impact_analysis', 'Form 3 — Impact analysis'],
-  ['terminal_report', 'Form 4 — Extension terminal report'],
-  ['client_survey', 'Client survey'],
-  ['proposal', 'Proposal'],
+  ['proposal', 'PSU Outreach & Volunteerism Proposal Form'],
+  ['post_evaluation', 'Outreach & Volunteer Evaluation Form'],
+  ['impact_analysis', 'Impact Analysis Template'],
+  ['terminal_report', 'Extension Terminal Report'],
+  ['client_survey', 'Client Satisfaction Survey'],
   ['report', 'Supporting evidence'],
 ];
 function evidenceLabel(kind: string) {
@@ -1000,89 +1001,41 @@ function evidenceLabel(kind: string) {
   return known ? known[1] : kind.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 }
 
-function EvidenceScreen({ selected, csrf, role, detailUrl, backUrl }: {
+function EvidenceScreen({ selected, csrf, role, detailUrl }: {
   selected: Selected; csrf: string; role: string;
-  detailUrl: (detail: string) => string; backUrl: string;
+  detailUrl: (detail: string) => string;
 }) {
   const data = selected.detail_data;
   const [tab, setTab] = useState<'movs' | 'attendance' | 'participants' | 'details'>('movs');
-  const [docId, setDocId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
+  const [uploadKind, setUploadKind] = useState('report');
+  const [previewDocument, setPreviewDocument] = useState<{ title: string; filename: string; url: string;
+    kind: string; milestoneId: number; verifyUrl: string; verifiedAt?: string | null } | null>(null);
+  const [naKind, setNaKind] = useState<string | null>(null);
+  const naDialogRef = useRef<HTMLDialogElement>(null);
+  const previewDialogRef = useRef<HTMLDialogElement>(null);
   if (!data) return <p className="activities-empty" role="status">Loading activity details…</p>;
 
   const canEdit = role === 'coordinator';
   const workflow = selected.workflow;
   const summary = data.attendance_summary;
   const docs = data.documents || [];
+  const doc = docs[0] || null;
   const gaps = data.evidence_gaps || [];
   const attendanceGaps = data.attendance_gaps || 0;
   const requirements = workflow?.requirements || [];
   const results = data.results || [];
   const meta = data.details;
-  const doc = docs.find(row => row.id === docId) || docs[0] || null;
-  const ended = Boolean(selected.end_date && new Date(selected.end_date) <= new Date());
   const ready = !gaps.length && !attendanceGaps && !requirements.length;
-  const stageLabel = workflow?.stage === 'Cancelled' ? 'Cancelled'
-    : ended && !ready ? 'Ended — Incomplete Evidence' : workflow?.stage || selected.status;
-
-  const lifecycle = [
-    { label: 'Preparation', ok: Boolean(workflow?.reference), note: workflow?.reference || 'No linked proposal reference' },
-    { label: 'Published', ok: selected.status === 'approved', note: selected.status },
-    { label: 'Participation & Attendance', ok: attendanceGaps === 0,
-      note: attendanceGaps ? `${attendanceGaps} outcome${attendanceGaps === 1 ? '' : 's'} not recorded`
-        : `${summary?.present || 0} recorded present` },
-    { label: 'Evidence & Results', ok: gaps.length === 0,
-      note: gaps[0] || 'All required evidence recorded' },
-    { label: 'Report Ready (Calculated)', ok: ready, note: ready ? 'Ready for reporting' : 'Blocked' },
-  ];
-
-  const movRows = [
-    ...docs.map(row => ({ key: `doc-${row.id}`, title: evidenceLabel(row.category),
-      subtitle: `${row.filename} · ${row.uploaded_at ? formatDate(row.uploaded_at) : 'Date not recorded'}`,
-      status: row.unavailable ? 'File unavailable' : 'Uploaded', tone: row.unavailable ? 'warn' : 'ok',
-      select: row.id })),
-    ...(data.evidence_decisions || []).map(row => ({ key: `decision-${row.kind}`,
-      title: evidenceLabel(row.kind),
-      subtitle: row.status === 'not_applicable' ? (row.reason || 'Marked not applicable by the campus coordinator.')
-        : row.document ? `Required · ${String((row.document as { name?: string } | null)?.name || 'document attached')}`
-          : 'Required · No document recorded',
-      status: row.status === 'not_applicable' ? 'Not Applicable' : 'Required',
-      tone: row.status === 'not_applicable' ? 'neutral' : 'warn', select: null })),
-    ...gaps.map((gap, index) => ({ key: `gap-${index}`, title: 'Outstanding requirement', subtitle: gap,
-      status: 'Not Uploaded', tone: 'warn', select: null })),
-  ];
+  const naRow = (data.evidence_decisions || []).find(row => row.kind === naKind);
 
   const roster = (data.roster || []).filter(row =>
     !query || row.name.toLowerCase().includes(query.toLowerCase()));
   const tabs: Array<['movs' | 'attendance' | 'participants' | 'details', string]> = [
     ['movs', 'Means of Verification (MOVs)'],
-    ['attendance', `Attendance (${summary?.present || 0})`],
-    ['participants', `Participants (${summary?.registered || 0})`],
-    ['details', 'Details'],
   ];
 
   return <div className="evidence-screen">
-    <header className="ev-head">
-      <div className="ev-head-top">
-        <a href={backUrl}>← Back to Activities</a>
-        <span className="ev-ref">{workflow?.reference || `Activity #${selected.id}`}</span>
-        <span className={`ev-badge ev-badge--${stageLabel === 'Ready for Reporting' ? 'ready'
-          : stageLabel === 'Cancelled' ? 'cancelled' : 'warn'}`}>{stageLabel}</span>
-      </div>
-      <h2>{selected.title}</h2>
-      <p>{meta?.campus || 'Campus'} · {meta?.department || selected.category || 'Unit'} · {selected.date
-        ? formatDateTime(selected.date) : 'Schedule not recorded'}{selected.end_date
-        ? ` – ${formatDateTime(selected.end_date)}` : ''}</p>
-    </header>
-
-    <nav className="ev-lifecycle" aria-label="Activity Lifecycle Progress"><ol>
-      {lifecycle.map((step, index) => <li key={step.label} className={step.ok ? 'is-ok'
-        : index === 4 ? 'is-blocked' : 'is-warn'}>
-        <span aria-hidden="true">{step.ok ? '✓' : index === 4 ? '○' : '!'}</span>
-        <div><p>{step.label}</p><span>{step.note}</span></div>
-      </li>)}
-    </ol></nav>
-
     <div className="ev-layout">
       <section className="ev-main" aria-label="Delivery Sections">
         <nav className="ev-tabs" role="tablist" aria-label="Delivery Sections">
@@ -1092,39 +1045,47 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, backUrl }: {
         </nav>
 
         {tab === 'movs' && <div className="ev-panel">
-          <div className="ev-mov-list">
-            {movRows.length ? movRows.map(row => <div key={row.key}
-              className={`ev-mov-row ev-mov-row--${row.tone}`}>
-              <div><p>{row.title}</p><span>{row.subtitle}</span></div>
-              {row.select !== null ? <button type="button" className="ev-small-button"
-                onClick={() => setDocId(row.select)}>Inspect Document</button>
-                : <span className="ev-tag">{row.status}</span>}
-            </div>) : <p className="ev-empty">No evidence requirements or documents are recorded for this activity.</p>}
-          </div>
-
-          <div className="ev-preview">
-            <div className="ev-preview-head">
-              <div><div className="ev-preview-labels">
-                <span className="ev-file-name">{doc ? doc.filename : 'No file uploaded'}</span>
-                {doc && <span className="ev-tag">{evidenceLabel(doc.category)}</span>}
-              </div>
-                <p>{doc ? `${doc.uploaded_at ? formatDate(doc.uploaded_at) : 'Date not recorded'}`
-                  : 'Not uploaded yet.'}</p></div>
-              {doc?.download_url && <a className="ev-small-button" href={doc.download_url}>Download</a>}
-            </div>
-            {doc && !doc.unavailable ? <div className="ev-preview-body">
-              <p className="ev-preview-kicker">Recorded evidence · {evidenceLabel(doc.category)}</p>
-              <h3>{selected.title}</h3>
-              <p>{meta?.campus || 'Campus'} · {meta?.department || 'Unit'} · {selected.date ? formatDate(selected.date) : 'Date not recorded'}</p>
-              <p>The file is held in private storage. Download it to review the full document; opening it does not record verification.</p>
-            </div> : <div className="ev-preview-state">
-              <span aria-hidden="true">{doc ? 'description' : 'upload_file'}</span>
-              <p>{doc ? 'In-Browser Preview Unavailable for This File' : 'No Document Uploaded for Selected Requirement'}</p>
-              <span>{doc ? 'This file cannot be rendered inline. Download it to review it.'
-                : 'Upload the required means of verification before reporting.'}</span>
-            </div>}
-          </div>
-
+          <section className="ev-card ev-mov-card" aria-labelledby="ev-mov-title">
+            <div className="ev-panel-head"><div><h3 id="ev-mov-title">Means of Verification (MOVs)</h3>
+              <p>Versioned uploads. Form applicability is decided per activity with a reason.</p></div>
+              <span className="ev-tag">{docs.length} uploaded</span></div>
+            <div className="ev-mov-forms">{(data.evidence_decisions || []).map(row => {
+              const title = evidenceLabel(row.kind);
+              const uploaded = Boolean(row.document);
+              const formCode = ({proposal: 'F1', post_evaluation: 'F2', impact_analysis: 'F3', terminal_report: 'F4', client_survey: 'F5'} as Record<string, string>)[row.kind];
+              return <div className="ev-mov-form" key={row.kind}>
+                <div className="ev-mov-copy"><span className="ev-form-code">{formCode}</span><strong>{title}</strong><small>{row.status === 'not_applicable' ? `Not applicable · ${row.reason || 'Reason not recorded'}` : uploaded ? `${row.document?.verified_at ? 'Verified' : 'Uploaded'} · ${row.document?.filename || 'Document saved'}` : 'Required after delivery'}</small></div>
+                <div className="ev-mov-actions">
+                  {uploaded && row.document?.download_url && row.document.milestone_id && row.verify_url ? <button className="ev-small-button" type="button"
+                    onClick={() => {
+                      const url = new URL(row.document!.download_url!, window.location.href);
+                      url.searchParams.set('inline', '1');
+                      setPreviewDocument({title, filename: row.document!.filename || title, url: url.toString(),
+                        kind: row.kind, milestoneId: row.document!.milestone_id!, verifyUrl: row.verify_url!,
+                        verifiedAt: row.document!.verified_at});
+                      previewDialogRef.current?.showModal();
+                    }}>View Document</button> : canEdit && row.status !== 'not_applicable' && data.upload_url ? <form className="ev-mov-upload-form" method="post"
+                      action={data.upload_url} encType="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value={csrf} />
+                    <input type="hidden" name="category" value={row.kind} />
+                    <input type="hidden" name="evidence_kind" value={row.kind} />
+                    <label className="ev-small-button ev-file-picker">Upload
+                      <input name="file" type="file" required aria-label={`Choose file for ${title}`}
+                        accept=".jpg,.jpeg,.png,.webp,.pdf,.docx" onChange={event => {
+                          if (event.currentTarget.files?.length) event.currentTarget.form?.requestSubmit();
+                        }} />
+                    </label>
+                  </form> : null}
+                  {canEdit && !uploaded && row.status !== 'not_applicable' && <button className="ev-small-button" type="button" onClick={() => {
+                    setNaKind(row.kind);
+                    naDialogRef.current?.showModal();
+                  }}>Mark N/A</button>}
+                </div>
+              </div>;
+            })}</div>
+            <p className="ev-mov-file-types">JPEG, PNG, WebP, PDF, or DOCX</p>
+            <p className="ev-mov-foot">Attendance ({summary?.present || 0}) and participants ({summary?.registered || 0}) remain separate from evidence uploads.</p>
+          </section>
           {docs.length > 1 && <details className="ev-versions"><summary>Previous versions ({docs.length - 1})</summary>
             {docs.slice(1).map(row => <div key={row.id}><span>{row.filename}</span>
               <time>{row.uploaded_at ? formatDate(row.uploaded_at) : 'Date not recorded'}</time></div>)}
@@ -1139,17 +1100,47 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, backUrl }: {
             <p>Recorded presence is physical attendance only; impact, satisfaction and service hours are not inferred from it.</p>
           </div>
 
-          {data.upload_url && <details id="ev-upload" className="ev-upload"><summary>Upload evidence</summary>
-            <ActionForm action={data.upload_url} csrf={csrf} label="Upload evidence" className="ev-form">
-              <label>Requirement<select name="category" defaultValue="report">
-                {EVIDENCE_KINDS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select></label>
-              <label>Evidence file<input name="file" type="file" required
-                accept=".jpg,.jpeg,.png,.webp,.pdf,.docx" /></label>
-              <p>JPEG, PNG, WebP, PDF, or DOCX{data.max_upload_bytes
+          {data.upload_url && <section id="ev-upload" className="ev-upload" aria-labelledby="ev-upload-title">
+            <h3 id="ev-upload-title">{uploadKind === 'report' ? 'Photo evidence' : `Upload ${evidenceLabel(uploadKind)}`}</h3>
+            <p>{uploadKind === 'report' ? 'Take a photo or choose one for activity documentation.' : 'Choose the completed form or a photo of it.'}</p>
+            <ActionForm action={data.upload_url} csrf={csrf} label={uploadKind === 'report' ? 'Upload photo evidence' : 'Upload form'} className="ev-form">
+              <input type="hidden" name="category" value={uploadKind === 'report' ? 'photo' : uploadKind} />
+              <input type="hidden" name="evidence_kind" value={uploadKind === 'report' ? '' : uploadKind} />
+              <label>{uploadKind === 'report' ? 'Take or choose photo' : 'Form file'}<input key={uploadKind} name="file" type="file" required
+                {...(uploadKind === 'report' ? {capture: 'environment'} : {})}
+                accept={uploadKind === 'report' ? '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp' : '.jpg,.jpeg,.png,.webp,.pdf,.docx'} /></label>
+              <p>{uploadKind === 'report' ? 'JPEG, PNG, or WebP' : 'JPEG, PNG, WebP, PDF, or DOCX'}{data.max_upload_bytes
                 ? ` up to ${data.max_upload_bytes / 1048576} MB` : ''}.</p>
             </ActionForm>
-          </details>}
+          </section>}
+          <dialog className="ev-document-dialog" ref={previewDialogRef} aria-labelledby="ev-document-title"
+            onClick={event => { if (event.target === previewDialogRef.current) previewDialogRef.current?.close(); }}>
+            <header><div><h2 id="ev-document-title">Document preview</h2>
+              <p>{previewDocument?.title}</p></div>
+              <button type="button" aria-label="Close document preview"
+                onClick={() => previewDialogRef.current?.close()}>×</button></header>
+            {previewDocument && <div className="ev-document-content">
+              <div className="ev-document-toolbar"><span>{previewDocument.filename}</span>
+                <a className="ev-small-button" href={(() => { const url = new URL(previewDocument.url); url.searchParams.delete('inline'); return url.toString(); })()}>Download</a></div>
+              <p className="ev-document-review-status">{previewDocument.verifiedAt
+                ? `Verified on ${formatDateTime(previewDocument.verifiedAt)}`
+                : 'Not verified. Review the document before recording verification.'}</p>
+              {/\.(pdf|png|jpe?g|webp)(?:$|\?)/i.test(previewDocument.filename)
+                ? <iframe title={`${previewDocument.title} preview`} src={previewDocument.url} />
+                : <p className="ev-document-fallback">Preview is unavailable for this file type. Download it to open the document.</p>}
+            </div>}
+            <footer>{previewDocument && <>
+              <a className="ev-small-button" href={previewDocument.url} target="_blank" rel="noopener noreferrer">Open in Full</a>
+              {!previewDocument.verifiedAt && <form method="post" action={previewDocument.verifyUrl}>
+                <input type="hidden" name="csrf_token" value={csrf} />
+                <input type="hidden" name="kind" value={previewDocument.kind} />
+                <input type="hidden" name="milestone_id" value={previewDocument.milestoneId} />
+                <button className="ev-small-button ev-small-button--solid" type="submit">Verify Document</button>
+              </form>}
+            </>}
+              <button className="ev-small-button" type="button"
+              onClick={() => previewDialogRef.current?.close()}>Close</button></footer>
+          </dialog>
           <DetailPager detail="documents" page={data.page || 1} pages={data.pages || 1} />
         </div>}
 
@@ -1169,16 +1160,26 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, backUrl }: {
           <p><a href={detailUrl('attendance')}>Open attendance view</a></p>
         </div>}
 
-        {tab === 'participants' && <div className="ev-panel"><dl className="ev-summary">
-          <div><dt>Advance registrations</dt><dd>{summary?.registered || 0}</dd></div>
-          <div><dt>PSU accounts</dt><dd>{(summary?.registered || 0) - (summary?.external || 0)}</dd></div>
-          <div><dt>External participants</dt><dd>{summary?.external || 0}</dd></div>
-          <div><dt>Recorded present</dt><dd>{summary?.present || 0}</dd></div>
-        </dl>
-          {roster.length ? <ul className="ev-roster">{roster.map(row => <li key={row.id}>
-            <span>{row.name}<small>{row.kind} · {row.registration_status}</small></span>
-            <span>{row.attendance_status || 'Not recorded'}</span></li>)}</ul>
-            : <p className="ev-empty">No registered participants.</p>}
+        {tab === 'participants' && <div className="ev-participants">
+          {role === 'director' || role === 'admin' ? <p className="ev-participant-notice">Aggregate participation only. Named participant rosters and private file paths are not available in this view.</p> : null}
+          <div className="ev-participant-metrics">
+            <div><span>Advance registrations</span><strong>{summary?.registered || 0}</strong><small>PSU accounts and external participants</small></div>
+            <div><span>Recorded present</span><strong>{summary?.present || 0}</strong><small>Physical presence only</small></div>
+            <div><span>Beneficiaries reached</span><strong>{results.find(row => row.beneficiary_encounters !== null)?.beneficiary_encounters ?? 'Not reported'}</strong><small>Reported result, not inferred from attendance</small></div>
+          </div>
+          {role === 'coordinator' && <p className="ev-participant-notice">{data.attendance_gaps ? 'Attendance needs review.' : 'Attendance records are up to date.'} Attendance records physical presence only. <a href={detailUrl('attendance')}>Open attendance</a></p>}
+          {role === 'coordinator' && <section className="ev-participant-card" aria-labelledby="ev-participant-roster-title">
+            <div className="ev-participant-card-head"><div><h3 id="ev-participant-roster-title">Participant roster</h3><p>{roster.length} shown of {summary?.registered || 0} registrations · {summary?.external || 0} external participants.</p></div>
+              <a href={detailUrl('participants')}>Add external participant</a></div>
+            {roster.length ? <div className="ev-participant-table" role="region" aria-label="Participant roster" tabIndex={0}><table><thead><tr><th scope="col">Participant</th><th scope="col">Account type</th><th scope="col">Registration</th><th scope="col">Presence</th><th scope="col">Action</th></tr></thead><tbody>
+              {roster.map(row => <tr key={row.id}><th scope="row">{row.name}</th><td>{row.kind}</td><td>{row.registration_status}</td><td>{row.attendance_status === 'present' ? 'Recorded present' : 'Not recorded'}</td><td><a href={detailUrl('attendance')}>Open attendance</a></td></tr>)}
+            </tbody></table></div> : <p className="ev-empty">No registered participants.</p>}
+            <p>Advance registration does not create attendance. Recorded present and actual volunteers are separate measures.</p>
+          </section>}
+          <div className="ev-participant-lower">
+            <section className="ev-participant-card"><h3>Registration summary</h3><dl><div><dt>Advance registrations</dt><dd>{summary?.registered || 0} total ({(summary?.registered || 0) - (summary?.external || 0)} PSU accounts · {summary?.external || 0} external)</dd></div><div><dt>Recorded present</dt><dd>{summary?.present || 0} (separate from advance registration)</dd></div><div><dt>Venue</dt><dd>{meta?.location || 'Not recorded'}</dd></div></dl></section>
+            <section className="ev-participant-card"><h3>Attendance rules</h3><ul><li>Presence is recorded only during the permitted window.</li><li>Started and ended attendance locks are preserved.</li><li>Impact, satisfaction and service hours are never inferred from attendance.</li></ul></section>
+          </div>
         </div>}
 
         {tab === 'details' && <div className="ev-panel"><dl className="ev-details">
@@ -1226,7 +1227,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, backUrl }: {
             : 'No document recorded for this requirement.'}</p>
           <p>Opening a document does not verify it. Form applicability and institutional approval are recorded in the quarterly report workflow.</p>
           <div className="ev-verification-actions">
-            {canEdit && data.upload_url && <a href="#ev-upload" onClick={() => setTab('movs')}>Upload evidence</a>}
+            {canEdit && data.upload_url && <a href="#ev-upload" onClick={() => { setTab('movs'); setUploadKind('report'); }}>Add photo evidence</a>}
             {canEdit && <a href={detailUrl('attendance')}>Review attendance</a>}
             {results.length > 0 && <a href={detailUrl('results')}>Open reported results</a>}
           </div>
@@ -1234,6 +1235,21 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, backUrl }: {
         <div className="ev-next"><span>Next:</span> Readiness is recalculated after saving based on all applicable attendance and Means of Verification requirements.</div>
       </aside>
     </div>
+    <dialog ref={naDialogRef} className="ev-na-dialog" aria-labelledby="ev-na-title">
+      {naRow && <form method="post" action={naRow.decision_url}>
+        <input type="hidden" name="csrf_token" value={csrf} />
+        <input type="hidden" name="kind" value={naRow.kind} />
+        <input type="hidden" name="status" value="not_applicable" />
+        <h2 id="ev-na-title">Mark {evidenceLabel(naRow.kind)} not applicable</h2>
+        <p>Applicability is a Coordinator decision and requires a reason.</p>
+        <label>Reason <span aria-hidden="true">*</span><textarea name="reason" required maxLength={2000}
+          placeholder="Why does this form not apply to this activity?" /></label>
+        <div className="ev-na-dialog-actions">
+          <button type="button" className="ev-small-button" onClick={() => naDialogRef.current?.close()}>Cancel</button>
+          <button type="submit" className="ev-na-submit">Record not applicable</button>
+        </div>
+      </form>}
+    </dialog>
   </div>;
 }
 
