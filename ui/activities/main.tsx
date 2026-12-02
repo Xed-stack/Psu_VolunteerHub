@@ -52,8 +52,10 @@ type Selected = Item & { description: string; location: string | null; slots: nu
     roster?: Array<{ id: number; name: string; kind: string; registration_status: string;
       attendance_status: string; attendance_default: boolean }>;
     evidence_decisions?: Array<{ kind: string; status: string; reason: string | null;
-      document: { milestone_id?: number; filename?: string; download_url?: string; verified_at?: string | null } | null;
-      decision_url?: string; verify_url?: string }>;
+      document: { milestone_id?: number; filename?: string; download_url?: string;
+        verified_at?: string | null; correction_requested_at?: string | null;
+        correction_reason?: string | null } | null;
+      decision_url?: string; verify_url?: string; correction_request_url?: string }>;
     details?: { location: string | null; department: string | null; campus: string | null;
       reference: string | null; approval_reference: string | null };
   } };
@@ -1000,6 +1002,13 @@ function evidenceLabel(kind: string) {
   const known = EVIDENCE_KINDS.find(([key]) => key === kind);
   return known ? known[1] : kind.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 }
+function evidenceReviewState(row: { document: { verified_at?: string | null;
+  correction_requested_at?: string | null; correction_reason?: string | null } | null }) {
+  if (row.document?.correction_requested_at) {
+    return `Correction requested · ${row.document.correction_reason || 'Reason not recorded'}`;
+  }
+  return row.document?.verified_at ? 'Verified' : 'Uploaded';
+}
 
 function EvidenceScreen({ selected, csrf, role, detailUrl }: {
   selected: Selected; csrf: string; role: string;
@@ -1013,10 +1022,13 @@ function EvidenceScreen({ selected, csrf, role, detailUrl }: {
     kind: string; milestoneId: number; verifyUrl: string; verifiedAt?: string | null } | null>(null);
   const [naKind, setNaKind] = useState<string | null>(null);
   const naDialogRef = useRef<HTMLDialogElement>(null);
+  const [correctionKind, setCorrectionKind] = useState<string | null>(null);
+  const correctionDialogRef = useRef<HTMLDialogElement>(null);
   const previewDialogRef = useRef<HTMLDialogElement>(null);
   if (!data) return <p className="activities-empty" role="status">Loading activity details…</p>;
 
   const canEdit = role === 'coordinator';
+  const canReview = role === 'director' || role === 'admin';
   const workflow = selected.workflow;
   const summary = data.attendance_summary;
   const docs = data.documents || [];
@@ -1028,6 +1040,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl }: {
   const meta = data.details;
   const ready = !gaps.length && !attendanceGaps && !requirements.length;
   const naRow = (data.evidence_decisions || []).find(row => row.kind === naKind);
+  const correctionRow = (data.evidence_decisions || []).find(row => row.kind === correctionKind);
 
   const roster = (data.roster || []).filter(row =>
     !query || row.name.toLowerCase().includes(query.toLowerCase()));
@@ -1054,7 +1067,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl }: {
               const uploaded = Boolean(row.document);
               const formCode = ({proposal: 'F1', post_evaluation: 'F2', impact_analysis: 'F3', terminal_report: 'F4', client_survey: 'F5'} as Record<string, string>)[row.kind];
               return <div className="ev-mov-form" key={row.kind}>
-                <div className="ev-mov-copy"><span className="ev-form-code">{formCode}</span><strong>{title}</strong><small>{row.status === 'not_applicable' ? `Not applicable · ${row.reason || 'Reason not recorded'}` : uploaded ? `${row.document?.verified_at ? 'Verified' : 'Uploaded'} · ${row.document?.filename || 'Document saved'}` : 'Required after delivery'}</small></div>
+                <div className="ev-mov-copy"><span className="ev-form-code">{formCode}</span><strong>{title}</strong><small>{row.status === 'not_applicable' ? `Not applicable · ${row.reason || 'Reason not recorded'}` : uploaded ? `${evidenceReviewState(row)} · ${row.document?.filename || 'Document saved'}` : 'Required after delivery'}</small></div>
                 <div className="ev-mov-actions">
                   {uploaded && row.document?.download_url && row.document.milestone_id && row.verify_url ? <button className="ev-small-button" type="button"
                     onClick={() => {
@@ -1064,22 +1077,29 @@ function EvidenceScreen({ selected, csrf, role, detailUrl }: {
                         kind: row.kind, milestoneId: row.document!.milestone_id!, verifyUrl: row.verify_url!,
                         verifiedAt: row.document!.verified_at});
                       previewDialogRef.current?.showModal();
-                    }}>View Document</button> : canEdit && row.status !== 'not_applicable' && data.upload_url ? <form className="ev-mov-upload-form" method="post"
-                      action={data.upload_url} encType="multipart/form-data">
+                    }}>View Document</button> : null}
+                  {canEdit && row.status !== 'not_applicable' && data.upload_url && <form className="ev-mov-upload-form" method="post"
+                    action={data.upload_url} encType="multipart/form-data">
                     <input type="hidden" name="csrf_token" value={csrf} />
                     <input type="hidden" name="category" value={row.kind} />
                     <input type="hidden" name="evidence_kind" value={row.kind} />
-                    <label className="ev-small-button ev-file-picker">Upload
-                      <input name="file" type="file" required aria-label={`Choose file for ${title}`}
+                    <label className="ev-small-button ev-file-picker">{uploaded
+                      ? (row.document?.correction_requested_at ? 'Upload corrected file' : 'Replace file') : 'Upload'}
+                      <input name="file" type="file" required
+                        aria-label={`${uploaded ? 'Choose replacement' : 'Choose'} file for ${title}`}
                         accept=".jpg,.jpeg,.png,.webp,.pdf,.docx" onChange={event => {
                           if (event.currentTarget.files?.length) event.currentTarget.form?.requestSubmit();
                         }} />
                     </label>
-                  </form> : null}
+                  </form>}
                   {canEdit && !uploaded && row.status !== 'not_applicable' && <button className="ev-small-button" type="button" onClick={() => {
                     setNaKind(row.kind);
                     naDialogRef.current?.showModal();
                   }}>Mark N/A</button>}
+                  {canReview && uploaded && row.correction_request_url && row.document?.milestone_id && <button className="ev-small-button" type="button" onClick={() => {
+                    setCorrectionKind(row.kind);
+                    correctionDialogRef.current?.showModal();
+                  }}>Request Correction</button>}
                 </div>
               </div>;
             })}</div>
@@ -1247,6 +1267,21 @@ function EvidenceScreen({ selected, csrf, role, detailUrl }: {
         <div className="ev-na-dialog-actions">
           <button type="button" className="ev-small-button" onClick={() => naDialogRef.current?.close()}>Cancel</button>
           <button type="submit" className="ev-na-submit">Record not applicable</button>
+        </div>
+      </form>}
+    </dialog>
+    <dialog ref={correctionDialogRef} className="ev-na-dialog" aria-labelledby="ev-correction-title">
+      {correctionRow && <form method="post" action={correctionRow.correction_request_url}>
+        <input type="hidden" name="csrf_token" value={csrf} />
+        <input type="hidden" name="kind" value={correctionRow.kind} />
+        <input type="hidden" name="milestone_id" value={correctionRow.document?.milestone_id} />
+        <h2 id="ev-correction-title">Request correction for {evidenceLabel(correctionRow.kind)}</h2>
+        <p>The uploaded document is incomplete. Tell the Coordinator what needs correcting.</p>
+        <label>Reason <span aria-hidden="true">*</span><textarea name="reason" required maxLength={2000}
+          placeholder="What is missing or incomplete in this document?" /></label>
+        <div className="ev-na-dialog-actions">
+          <button type="button" className="ev-small-button" onClick={() => correctionDialogRef.current?.close()}>Cancel</button>
+          <button type="submit" className="ev-na-submit">Request correction</button>
         </div>
       </form>}
     </dialog>

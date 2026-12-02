@@ -449,6 +449,28 @@ def test_analytics_api_exposes_trends_attainment_and_funnel(app):
         assert data['funnel']['overall_rate'] == 100.0
 
 
+def test_attention_links_to_campus_drafts_without_exposing_them_to_director(app):
+    with app.app_context():
+        flow = make_flow(app, ref='attention')
+        report = flow['report']
+        report.status = 'draft'
+        db.session.commit()
+        path = '/api/v1/workspaces/analytics?view=needs_attention&year=2026'
+        coordinator = login(app.test_client(), app, 'coordinator_a')
+        response = coordinator.get(f'{path}&quarter=4')
+        assert response.status_code == 200
+        findings = response.json['attention']['findings']
+        draft = next(row for row in findings if row['reference'] == 'QR-attention v1')
+        assert draft['priority'] == 'medium'
+        assert coordinator.get(draft['url']).status_code in (200, 302)
+        assert all(row['reference'] != draft['reference'] for row in
+                   coordinator.get(f'{path}&quarter=3').json['attention']['findings'])
+        director = login(app.test_client(), app, 'director')
+        findings = director.get(f"{path}&quarter=4&campus_id={app.extra['campus_a']}").json['attention']['findings']
+        assert all(row['reference'] != draft['reference'] for row in findings)
+        assert any(row['reference'] == 'Q4 2026 report coverage' for row in findings)
+
+
 def test_strict_approval_coverage_and_reference_sequence(app):
     with app.app_context():
         data = make_flow(app, codes=('69-1',))

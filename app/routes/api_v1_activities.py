@@ -283,12 +283,16 @@ def workspace_activities():
                             event_id=selected.id, category=kind).order_by(
                                 Milestone.uploaded_at.desc(), Milestone.id.desc()).first()
                     if milestone:
+                        same_upload = document.get('milestone_id') == milestone.id
                         document = {**document, 'milestone_id': milestone.id,
                             'filename': milestone.filename,
                             'download_url': url_for('coordinator.download_milestone',
                                                     milestone_id=milestone.id),
-                            'verified_at': (document.get('verified_at')
-                                            if document.get('milestone_id') == milestone.id else None)}
+                            'verified_at': document.get('verified_at') if same_upload else None,
+                            'correction_requested_at': (document.get('correction_requested_at')
+                                                        if same_upload else None),
+                            'correction_reason': (document.get('correction_reason')
+                                                  if same_upload else None)}
                     else:
                         document = None
                 decisions.append(dict(kind=kind,
@@ -296,7 +300,9 @@ def workspace_activities():
                     reason=row.reason if row else None,
                     document=document,
                     decision_url=url_for('workspace.document_decision', event_id=selected.id),
-                    verify_url=url_for('workspace.verify_activity_document', event_id=selected.id)))
+                    verify_url=url_for('workspace.verify_activity_document', event_id=selected.id),
+                    correction_request_url=url_for('workspace.request_activity_correction',
+                                                   event_id=selected.id)))
 
             reports_query = HubReport.query.filter_by(campus_id=selected.campus_id)
             if role in ('director', 'admin'):

@@ -4,12 +4,25 @@ import { ReviewForms, type ReviewActions, type ReviewFindings } from './ReviewFo
 import { ActionForm } from '../shared/ActionForm';
 import './proposals.css';
 
+type CampusCoverage = {
+  campus: string; reference: string; version: number; status: string;
+  commitment: number | null; units_verified: number; revisions: number;
+  covered: number; total: number; url: string;
+};
+
 type ProposalRow = {
   id: number;
   reference: string;
   version: number;
   title?: string;
   year?: number;
+  status_label?: string;
+  planning_reference_identifier?: string | null;
+  planning_verified?: boolean;
+  has_planning_document?: boolean;
+  university_target?: number | null;
+  periods?: Array<{ commitment: number | null }>;
+  coverage?: CampusCoverage[];
   target_campuses?: number[];
   call_count?: number;
   open_count?: number;
@@ -35,6 +48,9 @@ type ProposalWorkspace = {
   role: string;
   scope: { campus_id: number | null; campus_name: string | null };
   year: number;
+  cycle_years?: number[];
+  reporting_deadline?: string | null;
+  next_annual_call?: { year: number; url: string } | null;
   tab: 'call' | 'submissions' | 'masterlist';
   call_id: number | null;
   record: number | null;
@@ -404,37 +420,45 @@ function CallActions({ selected, csrf, year, campuses }: { selected: NonNullable
 
 function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; csrf: string; tabUrl: (tab: ProposalWorkspace['tab']) => string }) {
   const [saveError, setSaveError] = useState('');
-  const call: any = data.selected?.kind === 'call' ? data.selected : data.rows[0];
-  const periods = call?.periods || [];
-  const commitments = periods.reduce((sum, period) => sum + (period.commitment || 0), 0);
+  const call = data.rows.find(row => row.id === data.selected?.id) ?? data.rows[0];
+  const commitments = (call?.periods ?? []).flatMap(period => period.commitment == null ? [] : [period.commitment]);
+  const coverage = call?.coverage ?? [];
   const counts = data.masterlist_counts || {};
+  const published = call?.status_label === 'Published';
+  const callStatus = published ? 'Released' : call?.status_label ?? 'Not recorded';
+  const statusTone = published ? 'success' : 'warning';
+  const editable = data.role === 'director' && csrf && call?.id;
   return <div className="proposals-call-board pc-board">
     <header className="pc-head">
-      <div><p className="pc-eyebrow">
-        <span>{data.scope.campus_name || 'University-Wide'} · {data.year} annual cycle</span></p>
-        <h1>Proposals</h1>
-        <p className="pc-lede">Manage the university annual call and review endorsed campus masterlists.<br />Unendorsed campus proposals stay private.</p>
+      <div><h1>Proposals</h1>
+        <p className="pc-lede">Manage the university annual call and review endorsed campus masterlists. Unendorsed campus proposals stay private.</p>
       </div>
       <div className="pc-controls">
-        <label>Annual cycle<select className="pc-select" aria-label="Annual cycle"><option>{data.year} annual cycle</option></select></label>
-        {call?.url && <a className="pc-button" href={call.url}>Open annual call</a>}
-        <a className="pc-button" href={`/workspaces/reports?tab=consolidation&year=${data.year}`}>Open consolidation</a>
+        <label>Annual cycle<select className="pc-select" value={data.year} onChange={event => {
+          const next = new URL(tabUrl('call'), location.href);
+          next.searchParams.set('year', event.currentTarget.value);
+          next.searchParams.delete('call_id');
+          location.assign(next.toString());
+        }}>{(data.cycle_years ?? [data.year]).map(year => <option key={year} value={year}>{year} annual cycle</option>)}</select></label>
+        <a className="pc-button pc-button--secondary" href={`/workspaces/reports?tab=consolidation&year=${data.year}`}>Open consolidation</a>
+        {published && data.next_annual_call &&
+          <a className="pc-button" href={data.next_annual_call.url}>Prepare {data.next_annual_call.year} annual call</a>}
       </div>
     </header>
     <nav className="pc-tabs" aria-label="Proposal sections">
       <a href={tabUrl('call')} aria-current="page">Calls</a>
-      <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{data.masterlist_total ?? 0}</span></a>
+      <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{(counts.confirmed ?? 0) + (counts.endorsed ?? 0)}</span></a>
     </nav>
     <div className="pc-metrics">
-      <div className="pc-metric"><span className="pc-metric-top"><span>University annual call</span><span className="pc-badge pc-badge--success">{call?.status_label || 'Not recorded'}</span></span>
-        <strong>{data.year}</strong><span className="pc-metric-src">University annual call · {data.year} annual cycle</span></div>
-      <div className="pc-metric"><span className="pc-metric-top"><span>Agenda reference</span><span className="pc-badge pc-badge--warning">{call?.planning_reference_identifier ? 'Configured' : 'Unconfigured'}</span></span>
-        <strong>{call?.planning_reference_identifier || 'Not configured'}</strong><span className="pc-metric-src">Document not supplied; reference shown as configured placeholder.</span></div>
-      <div className="pc-metric"><span className="pc-metric-top"><span>Target vs. commitments</span><span className="pc-badge pc-badge--gold">2026 annual</span></span>
-        <strong>{call?.university_target ?? 'Not recorded'} / {commitments || 'Not recorded'}</strong><span className="pc-metric-src">University target vs. summed campus commitments</span></div>
-      <div className="pc-metric"><span className="pc-metric-top"><span>Masterlists this cycle</span><span className="pc-badge pc-badge--info">Live records</span></span>
+      <div className="pc-metric"><span className="pc-metric-top"><span>University annual call</span><span className={`pc-badge pc-badge--${statusTone}`}>{callStatus}</span></span>
+        <strong>{data.year}</strong><span className="pc-metric-src">University memorandum · {data.year} annual cycle</span></div>
+      <div className="pc-metric"><span className="pc-metric-top"><span>Agenda reference</span><span className={`pc-badge pc-badge--${call?.planning_verified ? 'success' : 'warning'}`}>{call?.planning_verified ? 'Verified' : call?.planning_reference_identifier ? 'Unverified' : 'Unconfigured'}</span></span>
+        <strong className="pc-agenda-value">{call?.planning_reference_identifier || 'Not configured'}</strong><span className="pc-metric-src">{call?.has_planning_document ? 'Agenda document on file.' : 'Agenda document has not been supplied.'}</span></div>
+      <div className="pc-metric"><span className="pc-metric-top"><span>Target vs. commitments</span><span className="pc-badge pc-badge--gold">{data.year} annual</span></span>
+        <strong className="pc-target-value">{call?.university_target ?? 'Not recorded'} / {commitments.length ? commitments.reduce((sum, value) => sum + value, 0) : 'Not recorded'}</strong><span className="pc-metric-src">University target vs. summed campus commitments</span></div>
+      <div className="pc-metric"><span className="pc-metric-top"><span>Masterlist coverage</span><span className="pc-badge pc-badge--info">Live records</span></span>
         <strong>{counts.confirmed ?? 0} / {counts.endorsed ?? 0} / {counts.returned ?? 0}</strong>
-        <span className="pc-metric-src">Confirmed · endorsed · returned · {counts.draft ?? 0} draft</span></div>
+        <span className="pc-metric-src">{counts.confirmed ?? 0} confirmed · {counts.endorsed ?? 0} endorsed · {counts.returned ?? 0} returned</span></div>
     </div>
     <section className="pc-card" aria-labelledby="pc-call-title">
       <div className="pc-card-head"><div><h2 id="pc-call-title">University annual call</h2>
@@ -443,9 +467,9 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           : call?.id
             ? 'Published to all campuses. Saving changes updates this call without sending duplicate notifications.'
             : 'Saving a new annual call publishes it and notifies coordinators at all campuses.'}</p></div>
-        <span className="pc-badge pc-badge--success">{call?.status_label || 'Not recorded'} · {data.year}</span></div>
-      {csrf && call?.id ? <form className="proposal-action-form" method="post"
-        action={`/hub/calls/${call.id}/edit`}
+        <span className={`pc-badge pc-badge--${statusTone}`}>{callStatus} · {data.year}</span></div>
+      {editable ? <form className="proposal-action-form" method="post"
+        action={data.selected?.call_actions?.edit ?? `/hub/calls/${call.id}/edit`}
         onSubmit={(event) => {
           setSaveError('');
           const form = event.currentTarget;
@@ -456,8 +480,11 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
             headers: { Accept: 'application/json' }, body: new FormData(form),
           }).then(async (response) => {
             const payload = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(Object.values(payload.errors || {})[0] || 'The annual call could not be saved.');
-            window.location.reload();
+            if (!response.ok) {
+              const message = Object.values(payload.errors || {})[0];
+              throw new Error(typeof message === 'string' ? message : 'The annual call could not be saved.');
+            }
+            window.location.assign(payload.redirect_url || window.location.href);
           }).catch((error) => {
             if (button) {
               (button as HTMLButtonElement).disabled = false;
@@ -469,51 +496,56 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           event.preventDefault();
         }}>
         <input type="hidden" name="csrf_token" value={csrf} />
-        {(call?.target_campus_ids?.length ? call.target_campus_ids : data.campuses.map(c => c.id)).map(id =>
+        {(call.target_campuses?.length ? call.target_campuses : data.campuses.map(c => c.id)).map(id =>
           <input key={id} type="hidden" name="campuses" value={id} />)}
         <div className="pc-form-grid">
-          <label>Annual Call Year <span className="pc-req">*</span><input className="pc-input" name="year" type="number" min={2000} max={2100} required defaultValue={call?.year || data.year} /></label>
           <label>Extension agenda identifier<input className="pc-input" name="planning_reference_id" defaultValue={call?.planning_reference_identifier || ''} /></label>
+          <label>University memorandum title<input className="pc-input" name="title" defaultValue={call?.title || `${data.year} Annual Call`} required /></label>
           <label>University activity target <span className="pc-req">*</span><input className="pc-input" name="university_target" type="number" min={1} required defaultValue={call?.university_target ?? ''} /></label>
-          <label>Call title<input className="pc-input" name="title" defaultValue={call?.title || `${data.year} Annual Call`} required /></label>
+          <label>Call state<input className="pc-input" readOnly value={callStatus} /></label>
         </div>
-        <button className="pc-button" type="submit">{call?.status_label === 'Draft'
+        <div className="pc-actions"><button className="pc-button" type="submit">{call?.status_label === 'Draft'
           ? 'Save & publish annual call' : 'Save annual call changes'}</button>
+          {call.url && data.selected?.id !== call.id && <a className="pc-button pc-button--secondary" href={call.url}>Open annual call</a>}
+        </div>
+        <details className="pc-year-editor"><summary>Edit call year</summary><label>Annual call year
+          <input className="pc-input" name="year" type="number" min={2000} max={2100} required defaultValue={call.year || data.year} />
+        </label></details>
         {saveError && <p role="alert" className="proposal-review-error">{saveError}</p>}
-      </form> :
+      </form> : call?.id ?
         <div className="pc-form-grid">
           <label>Annual Call Year <span className="pc-req">*</span><input className="pc-input" readOnly value={call?.year || data.year} /></label>
           <label>Extension agenda identifier<input className="pc-input" readOnly value={call?.planning_reference_identifier || 'Not configured'} /></label>
           <label>University activity target <span className="pc-req">*</span><input className="pc-input" readOnly value={call?.university_target ?? 'Not recorded'} /></label>
           <label>Call title<input className="pc-input" readOnly value={call?.title || `${data.year} Annual Call`} /></label>
-        </div>}
+        </div> : null}
       {!call?.id && data.actions.new_call && <div className="pc-notice">
         <strong>No annual call has been created for {data.year}.</strong>
         <p>Enter the call details below. Saving publishes it and notifies coordinators at all campuses.</p>
         <CallForm action={`${data.actions.new_call}?year=${data.year}`} csrf={csrf} year={data.year}
           campuses={data.campuses} submitLabel="Save & publish annual call" />
       </div>}
-      <div className="pc-notice"><strong>Director intake rule</strong>
+      <div className="pc-notice pc-intake"><strong>Director intake rule</strong>
         <p>The Director reviews endorsed masterlists only. Unendorsed campus submissions are not searchable, previewable, downloadable or exportable from this role.</p></div>
     </section>
     <section className="pc-section" aria-labelledby="pc-campus-title">
       <div className="pc-card-head"><div><h2 id="pc-campus-title">Campus &amp; masterlist</h2>
         <p>Endorsed batches, unit coverage and authorization coverage. Unendorsed campus work stays private.</p></div></div>
-      <div className="pc-table-wrap" tabIndex={0} role="region" aria-label="Campus and masterlist coverage">
-        <table><thead><tr><th scope="col">Campus</th><th scope="col">Endorsed masterlist</th><th scope="col">Commitment</th>
-          <th scope="col">Revisions</th><th scope="col">Endorsed on</th><th scope="col">Endorsed by</th></tr></thead>
-          <tbody>{periods.length ? periods.map(period => {
-            const covered = (call?.coverage || []).find((row: { campus: string }) => row.campus === period.campus);
-            return <tr key={period.campus}><th scope="row">{period.campus}</th>
-              <td className="pc-mono">{covered?.reference || 'Not endorsed'}</td>
-              <td>{period.commitment ?? 'Not recorded'}</td>
-              <td>{covered ? covered.revisions : '—'}</td>
-              <td>{covered?.endorsed_on ? formatDate(covered.endorsed_on) : '—'}</td>
-              <td>{covered?.endorsed_by || '—'}</td></tr>;
-          }) : <tr><td colSpan={6}>No campus submission periods are recorded for this call.</td></tr>}</tbody>
+      <div className="pc-table-panel"><div className="pc-table-wrap" tabIndex={0} role="region" aria-labelledby="pc-campus-title">
+        <table><thead><tr><th scope="col">Campus</th><th scope="col">Masterlist</th><th scope="col">Commitment</th>
+          <th scope="col">Unit coverage</th><th scope="col">Masterlist state</th><th scope="col">Approval coverage</th><th scope="col">Next action</th></tr></thead>
+          <tbody>{coverage.length ? coverage.map(row => <tr key={row.url}><th scope="row">{row.campus}</th>
+            <td className="pc-mono">{row.reference} v{row.version}</td>
+            <td>{row.commitment ?? 'Not recorded'}</td>
+            <td>{row.units_verified} / {row.revisions} units</td>
+            <td><span className={`pc-badge pc-badge--${row.status === 'confirmed' ? 'success' : 'info'}`}>{row.status === 'confirmed' ? 'Institutional approval confirmed' : 'Endorsed'}</span></td>
+            <td>{row.covered} / {row.total} covered</td>
+            <td><a className="pc-button pc-button--secondary" href={row.url} aria-label={`Review masterlist for ${row.campus}`}>Review masterlist</a></td>
+          </tr>) : <tr><td colSpan={7}>No endorsed campus masterlists for this annual call.</td></tr>}</tbody>
         </table>
       </div>
-      <div className="pc-table-foot"><span>Only endorsed campus masterlists appear here. One authorization document may cover several revisions.</span></div>
+      <div className="pc-table-foot"><span>One authorization document may cover several proposal revisions.</span>
+        {data.reporting_deadline && <span className={`pc-badge pc-badge--${data.reporting_deadline.includes('not configured') ? 'warning' : 'info'}`}>{data.reporting_deadline}</span>}</div></div>
     </section>
   </div>;
 }

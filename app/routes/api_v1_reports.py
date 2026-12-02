@@ -375,8 +375,13 @@ def workspace_analytics():
                 url_for('workspace.report_results', **selected_filters) if selected_filters else None)))
         dimensions.append(dict(label=label, rows=rows, url=url))
 
+    from app.catalogue import category_choices
+    findings = []
+    if request.args.get('view') == 'needs_attention':
+        findings = _analytics_findings(needs, year, quarter, campus, campus_ids, category, call_ids)
     response = jsonify(
         year=year, quarter=quarter, campus_id=campus,
+        activity_categories=category_choices(),
         campus_name=(current_user.campus.name if coordinator and current_user.campus else None),
         campuses=[dict(id=row.id, name=row.name) for row in campuses],
         live=live['activities'],
@@ -391,7 +396,7 @@ def workspace_analytics():
                     metrics=[comparison['target'], comparison['commitment_sum'],
                              dict(comparison['accomplishment'], url=annual_reports_url)],
                     campuses=comparison['campus_rows']),
-        attention=dict(reporting=[
+        attention=dict(findings=findings, reporting=[
                            dict(row, url=url_for('workspaces.reports', tab='reports', year=year,
                                 quarter=quarter, campus_id=campus_ids.get(row['campus'])))
                            for row in needs['reporting_completeness']],
@@ -405,3 +410,78 @@ def workspace_analytics():
     )
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+def _analytics_findings(needs, year, quarter, campus_id, campus_ids, category, call_ids):
+    from app.models.simple_hub import ProposalMasterlist
+
+    findings = []
+    campus_names = {identity: name for name, identity in campus_ids.items()}
+    coordinator = current_user.role == 'coordinator'
+    period = f'Q{quarter} {year}' if quarter else str(year)
+
+    def add(priority, reference, campus, message, recommendation, url):
+        findings.append(dict(priority=priority, reference=reference, campus=campus,
+                             message=message, recommendation=recommendation, url=url))
+
+    drafts = []
+    if coordinator:
+        query = HubReport.query.filter_by(year=year, campus_id=campus_id, status='draft')
+        if quarter:
+            query = query.filter_by(quarter=quarter)
+        drafts = query.order_by(HubReport.reference, HubReport.version.desc()).all()
+
+    for row in needs['reporting_completeness']:
+        if row['value'] != 'No endorsed report in scope' or drafts:
+            continue
+        add('high', f'{period} report coverage', row['campus'],
+            f'No endorsed accomplishment report is recorded for {period}.',
+            'Review the reporting period and follow up on the campus report.',
+            url_for('workspaces.reports', tab='reports', year=year, quarter=quarter,
+                    campus_id=campus_ids.get(row['campus'])))
+
+    for row in needs['incomplete']:
+        if category and (row['category'] or '').casefold() != category.casefold():
+            continue
+        reasons = row['reasons']
+        evidence = [reason for reason in reasons if not reason.startswith('Attendance not recorded')]
+        attendance = len(reasons) - len(evidence)
+        details = [f'{attendance} attendance outcome(s) missing'] if attendance else []
+        details.extend(evidence)
+        add('high', row['reference'], campus_names.get(row['campus_id']),
+            f"{row['title']}: {'; '.join(details)}.",
+            'Review the attendance and evidence requirements on the activity.',
+            url_for('workspaces.activities', year=year, tab='all', record=row['event_id'],
+                    view='react', detail='documents' if evidence else 'attendance'))
+
+    for draft in drafts:
+        add('medium', f'{draft.reference} v{draft.version}', campus_names.get(draft.campus_id),
+            'Draft report is awaiting endorsement.',
+            'Review the draft and resolve outstanding requirements before endorsement.',
+            url_for('hub_reports.detail', report_id=draft.id))
+
+    status = 'returned' if coordinator else 'endorsed'
+    query = ProposalMasterlist.query.filter(ProposalMasterlist.call_id.in_(call_ids),
+                                             ProposalMasterlist.status == status)
+    if campus_id:
+        query = query.filter_by(campus_id=campus_id)
+    for masterlist in query.order_by(ProposalMasterlist.reference, ProposalMasterlist.version).all():
+        reference = f'{masterlist.reference} v{masterlist.version}'
+        name = campus_names.get(masterlist.campus_id)
+        url = url_for('hub.masterlist_detail', masterlist_id=masterlist.id)
+        if coordinator:
+            if any(item.proposal and item.proposal.uncatalogued for item in masterlist.items):
+                add('low', reference, name, 'Returned masterlist contains an uncatalogued implementing unit.',
+                    'Review the implementing unit before resubmitting the masterlist.', url)
+        else:
+            missing = len(hub_tracking.coverage(masterlist, strict=True)['missing'])
+            if missing:
+                add('medium', reference, name, f'{missing} proposal revision(s) lack complete authorization evidence.',
+                    'Review the authorization evidence for each outstanding revision.', url)
+
+    deadline = next(row for row in needs['unconfigured'] if row['label'] == 'Reporting deadline')
+    if 'not configured' in deadline['value'].lower():
+        add('low', 'Reporting deadline', campus_names.get(campus_id) or 'University-wide',
+            deadline['value'], 'Record the official reporting dates and reference when available.',
+            url_for('workspaces.reports', tab='reports', year=year, quarter=quarter, campus_id=campus_id))
+    return findings

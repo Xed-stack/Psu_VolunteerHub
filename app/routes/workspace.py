@@ -1698,6 +1698,50 @@ def verify_activity_document(event_id):
                             record=event.id, detail='documents', view='react'))
 
 
+@workspace_bp.route('/activities/<int:event_id>/documents/request-correction', methods=['POST'])
+@login_required
+@roles_required('director', 'admin')
+def request_activity_correction(event_id):
+    """Director asks the Coordinator to correct an incomplete uploaded document."""
+    from app.models.event import Milestone
+    from app.models.simple_hub import ActivityEvidenceDecision
+    from app.services.hub_reports import FORM_KINDS
+    event = owned_event(event_id)
+    kind = request.form.get('kind', '').strip()
+    milestone_id = request.form.get('milestone_id', type=int)
+    reason = request.form.get('reason', '').strip()[:2000]
+    if kind not in FORM_KINDS or not milestone_id:
+        abort(400)
+    if not reason:
+        abort(400, description='Give a reason when requesting a correction.')
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).first_or_404()
+    document = decision.document
+    milestone = db.session.get(Milestone, milestone_id)
+    if (decision.status != 'required' or not document or not milestone
+            or milestone.event_id != event.id or milestone.category != kind):
+        abort(409, description='The selected document is no longer the current form upload.')
+    current_id = document.get('milestone_id')
+    if current_id is None:
+        latest = Milestone.query.filter_by(event_id=event.id, category=kind).order_by(
+            Milestone.uploaded_at.desc(), Milestone.id.desc()).first()
+        current_id = latest.id if latest else None
+    if current_id != milestone_id:
+        abort(409, description='The selected document is no longer the current form upload.')
+    if not (Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / milestone.upload_path).is_file():
+        abort(409, description='The uploaded document cannot be opened for review.')
+    decision.document = {**document, 'milestone_id': milestone.id,
+                         'correction_requested_at': datetime.utcnow().isoformat(),
+                         'correction_reason': reason,
+                         'correction_requested_by_id': current_user.id,
+                         'verified_at': None,
+                         'verified_by_id': None}
+    decision.decided_by_id = current_user.id
+    db.session.commit()
+    flash('Correction requested for the uploaded document.', 'success')
+    return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
+                            record=event.id, detail='documents', view='react'))
+
+
 @workspace_bp.route('/imports/<kind>', methods=['GET', 'POST'])
 @login_required
 @roles_required('director', 'admin')

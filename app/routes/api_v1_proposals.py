@@ -9,6 +9,7 @@ from app.models.simple_hub import (ApprovalDocument, ApprovalRecord, CallMemoran
     HubActivityLink, ProposalCall, ProposalMasterlist)
 from app.services import hub_documents as docs
 from app.services import hub_tracking as tracking
+from app.services.hub_reports import deadline_for
 from app.services.activity_workflow import local_now
 
 api_v1_proposals_bp = Blueprint('api_v1_proposals', __name__, url_prefix='/api/v1')
@@ -128,17 +129,22 @@ def workspace_proposals():
             if current_user.role in ('director', 'admin') and calls:
                 endorsed = ProposalMasterlist.query.filter(
                     ProposalMasterlist.call_id.in_([row.id for row in calls]),
-                    ProposalMasterlist.status == 'endorsed').order_by(
-                    ProposalMasterlist.id.desc()).all()
+                    ProposalMasterlist.status.in_(('endorsed', 'confirmed'))).order_by(
+                    ProposalMasterlist.version.desc(), ProposalMasterlist.id.desc()).all()
                 latest = {}
                 for row in endorsed:
                     latest.setdefault(row.campus_id, row)
-                coverage = [dict(campus=campus_names.get(campus_identity, 'Campus unavailable'),
-                    reference=row.reference, revisions=len(row.items),
-                    endorsed_on=row.endorsed_at.isoformat() if row.endorsed_at else None,
-                    endorsed_by=(db.session.get(User, row.endorsed_by_id).name
-                                 if row.endorsed_by_id else None))
-                    for campus_identity, row in sorted(latest.items())]
+                commitments = {row.id: row.campus_commitment for row in calls}
+                for campus_identity, row in sorted(latest.items()):
+                    approvals = tracking.coverage(row, strict=True)
+                    coverage.append(dict(
+                        campus=campus_names.get(campus_identity, 'Campus unavailable'),
+                        reference=row.reference, version=row.version, status=row.status,
+                        revisions=len(row.items), commitment=commitments.get(row.call_id),
+                        units_verified=sum(bool(item.proposal and item.proposal.unit_verified) for item in row.items),
+                        covered=approvals['covered'], total=approvals['total'],
+                        url=url_for('workspaces.annual', tab='masterlist', year=year,
+                                    call_id=row.call_id, record=row.id, view='react')))
             call_actions = {}
             if current_user.role == 'coordinator' and memo.status == 'released':
                 call_actions['open'] = url_for('hub.call_open', call_id=memo.id)
@@ -167,6 +173,8 @@ def workspace_proposals():
                 status_label='Published' if memo.status == 'released' else memo.status.replace('_', ' ').title(),
                 planning_reference_title=memo.planning_reference_title,
                 planning_reference_identifier=memo.planning_reference_identifier,
+                planning_verified=bool(memo.planning_verified and memo.planning_reference_document),
+                has_planning_document=bool(memo.planning_reference_document),
                 university_target=memo.university_target,
                 call_actions=call_actions,
                 periods=[dict(campus=campus_names.get(row.campus_id, 'Campus unavailable'),
@@ -459,8 +467,28 @@ def workspace_proposals():
     masterlist_rows = masterlist_scope.all()
     masterlist_counts = {status: sum(row.status == status for row in masterlist_rows)
                          for status in ('draft', 'endorsed', 'returned', 'confirmed')}
+    cycle_years = []
+    reporting_deadline = None
+    next_annual_call = None
+    if current_user.role in ('director', 'admin') and tab == 'call':
+        existing_years = {
+            int(value) for value, in db.session.query(memo_year).distinct() if value is not None
+        }
+        current_year = local_now().year
+        available_years = existing_years | {year, current_year, current_year + 1}
+        next_year = year + 1
+        if (current_user.role == 'director' and next_year <= 2100
+                and next_year not in existing_years
+                and any(row['status_label'] == 'Published' for row in rows)):
+            next_annual_call = dict(year=next_year, url=url_for(
+                'workspaces.annual', tab='call', year=next_year, view='react'))
+            available_years.add(next_year)
+        cycle_years = sorted(available_years, reverse=True)
+        reporting_deadline = deadline_for(campus_id, year)['label']
 
     response = jsonify(role=current_user.role,
+        cycle_years=cycle_years, reporting_deadline=reporting_deadline,
+        next_annual_call=next_annual_call,
         masterlist_counts=masterlist_counts, masterlist_total=len(masterlist_rows),
         scope=dict(campus_id=campus_id,
             campus_name=(Campus.query.filter_by(id=campus_id).with_entities(Campus.name).scalar()

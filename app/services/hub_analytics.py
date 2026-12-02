@@ -556,6 +556,9 @@ def needs_attention_metrics(filters, campus_id=None, live=None, endorsed=None):
                                              filters['quarter'] or None):
         event = row['event']
         incomplete.append(dict(
+            event_id=event.id,
+            campus_id=event.campus_id,
+            category=event.category,
             title=event.title,
             reference=hub_tracking.reference_for_activity(event.id),
             reasons=row['reasons'],

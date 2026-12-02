@@ -1,5 +1,19 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Analytics metric guidance, 3 December 2026
+
+- Added a native “How to read these metrics” disclosure to Overview,
+  Comparisons, Needs Attention and Executive Brief, with visible active scope.
+- Copy follows existing calculations: proposal stages/processing use annual
+  scope; category applies to live activities; endorsed results and annual
+  commitments retain their own bases. Presence, reported volunteers and
+  beneficiary encounters remain distinct. Missing values are not called zero.
+- Existing API, formulas, filters and source links are retained. Modern Web
+  Guidance informed the native details/summary interaction; the UI code was
+  reviewed against current Web Interface Guidelines and the existing PSU style.
+- React build and diff whitespace checks passed. No browser or screen-reader
+  verification was performed for this change. Changes remain local.
+
 ## Current Handoff: Activity Document Verification, 3 December 2026
 
 - The activity Documents preview drawer now has **Open in Full** and

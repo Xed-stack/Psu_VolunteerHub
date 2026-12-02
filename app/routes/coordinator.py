@@ -709,11 +709,11 @@ def upload_milestone(event_id):
             if decision is None:
                 decision = ActivityEvidenceDecision(activity_id=event.id, kind=evidence_kind)
                 db.session.add(decision)
-            db.session.flush()
             decision.status = 'required'
             decision.reason = None
-            decision.document = {'name': secure_filename(file.filename), 'milestone_id': milestone.id}
             decision.decided_by_id = current_user.id
+            db.session.flush()
+            decision.document = {'name': secure_filename(file.filename), 'milestone_id': milestone.id}
         consumed=consume_draft(event,'upload')
         db.session.commit()
     except (OSError,SQLAlchemyError):
@@ -722,7 +722,7 @@ def upload_milestone(event_id):
             if os.path.isfile(filepath):os.remove(filepath)
         except OSError:
             current_app.logger.warning('An unsuccessful activity upload could not be removed.')
-        current_app.logger.error('Activity evidence transaction failed for event %s.',event.id)
+        current_app.logger.exception('Activity evidence transaction failed for event %s.',event.id)
         return form_failure(event,'upload',{'file':'The evidence could not be uploaded. Retry with the saved attachment shown below, or select the file again.'},500)
     from app.routes.workspace import remove_staged_files
     remove_staged_files(consumed)

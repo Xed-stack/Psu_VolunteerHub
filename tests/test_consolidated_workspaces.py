@@ -379,6 +379,24 @@ def test_proposal_api_scopes_campus_and_hides_director_drafts(app):
     assert campus_b.json['rows'] == []
 
 
+def test_released_call_offers_next_cycle_only_if_it_does_not_exist(app):
+    path = '/api/v1/workspaces/proposals?tab=call&year=2026'
+    director = login(app.test_client(), app, 'director')
+    shortcut = director.get(path).json['next_annual_call']
+    assert shortcut['year'] == 2027
+    assert director.get(shortcut['url']).status_code == 200
+    next_cycle = director.get('/api/v1/workspaces/proposals?tab=call&year=2027').json
+    assert not next_cycle['rows'] and next_cycle['actions']['new_call']
+
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    assert coordinator.get(path).json['next_annual_call'] is None
+    with app.app_context():
+        db.session.add(CallMemorandum(reference='MEM-NEXT-1', title='2027 annual call',
+                                     year=2027, status='draft', document={}))
+        db.session.commit()
+    assert director.get(path).json['next_annual_call'] is None
+
+
 def test_confirmed_proposal_exposes_prepare_activity_to_coordinator_only(app):
     path = ('/api/v1/workspaces/proposals?tab=submissions&year=2025&record='
             f'{app.extra["confirmed_proposal_id"]}')

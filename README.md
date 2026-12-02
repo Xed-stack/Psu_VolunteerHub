@@ -35,6 +35,11 @@ Sign in with `director@psu.edu`, a campus coordinator such as
 `password`. For MySQL, point `DATABASE_URL` at an empty schema and pass the
 schema name to `--database` instead of a file path.
 
+For the panel rehearsal, select **2026** in Reports or Analytics. The seed
+creates submitted reports for all four quarters, endorsed campus annual
+reports, and quarterly university consolidations. The displayed figures are
+synthetic rehearsal data.
+
 Start with [HANDOFF.md](HANDOFF.md#current-handoff-activity-document-verification-3-december-2026) for current
 workspace state, decisions, verification, and handoff rules. The complete
 developer/operator/user reference is [System Documentation](docs/SYSTEM_DOCUMENTATION.md).
