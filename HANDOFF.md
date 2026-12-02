@@ -1,5 +1,24 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Current Handoff: Activity Document Verification, 3 December 2026
+
+- The activity Documents preview drawer now has **Open in Full** and
+  **Verify Document** actions. Verification checks that the selected file still
+  exists and remains the current upload for that activity/form, then records
+  reviewer ID and timestamp in the existing `ActivityEvidenceDecision.document`
+  JSON. The activity API exposes that state; the MOV row changes from Uploaded
+  to Verified. This is an internal review record, not cryptographic or external
+  proof of authenticity.
+- The drawer keeps the existing native modal behavior and PDF preview. Verified
+  files retain the review date and no longer show a repeat Verify action.
+- Focused verification test passes; React production build and
+  `git diff --check` pass. Browser check confirmed the drawer actions and
+  uploaded PDF preview.
+- Commit `70f844f` (`Add document verification to preview drawer`) was pushed to
+  `New-Flow` on both `origin` and `thesis`.
+- Other pre-existing working-tree changes remain uncommitted. Do not overwrite
+  or include them without an explicit request.
+
 ## Current Handoff: Compact legacy screens, 30 November 2026
 
 ### UI architecture
