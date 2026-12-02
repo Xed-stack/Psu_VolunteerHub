@@ -493,6 +493,18 @@ function AdminWorkspace({ data }: { data: StaffData }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [createFormHtml, setCreateFormHtml] = useState('');
   const [createError, setCreateError] = useState('');
+  const recordDialog = useRef<HTMLDialogElement>(null);
+  const createDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = recordDialog.current;
+    if (selected && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [selected]);
+  useEffect(() => {
+    const dialog = createDialog.current;
+    if (createOpen && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [createOpen]);
   const csrf = root?.dataset.csrfToken || '';
   const urls = data.urls || {};
   const users = data.users || [];
@@ -677,7 +689,7 @@ function AdminWorkspace({ data }: { data: StaffData }) {
       </section>
     </div>}
 
-    {selected && <aside className="ad-drawer" role="dialog" aria-modal="true"
+    {selected && <dialog ref={recordDialog} className="ad-drawer" onClose={() => { setSelected(null); setConfirmDelete(false); }}
       aria-label={`User record ${selected.name}`}>
       <header className="ad-drawer-head"><div><p>USER RECORD</p><h3>{selected.name}</h3></div>
         <button className="ad-drawer-back" type="button"
@@ -722,9 +734,9 @@ function AdminWorkspace({ data }: { data: StaffData }) {
             Permanent Delete (30-Day Rule)</button>
         </div>
       </div>
-    </aside>}
+    </dialog>}
 
-    {createOpen && <aside className="ad-drawer" role="dialog" aria-modal="true" aria-label="Create account">
+    {createOpen && <dialog ref={createDialog} className="ad-drawer" onClose={() => setCreateOpen(false)} aria-label="Create account">
       <header className="ad-drawer-head"><div><p>CREATE ACCOUNT</p><h3>New user account</h3></div>
         <button className="ad-drawer-back" type="button" onClick={() => setCreateOpen(false)}>← Back</button></header>
       <div className="ad-drawer-body">
@@ -733,7 +745,7 @@ function AdminWorkspace({ data }: { data: StaffData }) {
         {createFormHtml && <div className="ad-create-form"
           dangerouslySetInnerHTML={{ __html: createFormHtml }} />}
       </div>
-    </aside>}
+    </dialog>}
   </div>;
 }
 
