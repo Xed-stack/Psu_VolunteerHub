@@ -701,6 +701,19 @@ def upload_milestone(event_id):
         os.makedirs(upload_dir, exist_ok=True)
         file.save(filepath)
         db.session.add(milestone)
+        evidence_kind = request.form.get('evidence_kind', '').strip()
+        if evidence_kind in ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey'):
+            from app.models.simple_hub import ActivityEvidenceDecision
+            decision = ActivityEvidenceDecision.query.filter_by(
+                activity_id=event.id, kind=evidence_kind).first()
+            if decision is None:
+                decision = ActivityEvidenceDecision(activity_id=event.id, kind=evidence_kind)
+                db.session.add(decision)
+            db.session.flush()
+            decision.status = 'required'
+            decision.reason = None
+            decision.document = {'name': secure_filename(file.filename), 'milestone_id': milestone.id}
+            decision.decided_by_id = current_user.id
         consumed=consume_draft(event,'upload')
         db.session.commit()
     except (OSError,SQLAlchemyError):
