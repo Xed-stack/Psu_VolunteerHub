@@ -21,6 +21,25 @@ def ongoing(app,actors):
     return reg.id
 
 
+def test_mark_everyone_attended_saves_all_pages_and_both_rosters(client,app,actors,ongoing):
+    sign_in(client,actors)
+    for number in range(5):
+        user_id=_create_user(app,email=f'bulk-{number}@rosters.test',campus_id=1,name=f'Bulk Volunteer {number}')
+        db.session.add(Registration(event_id=1,user_id=user_id,status='confirmed'))
+    cancelled_id=_create_user(app,email='cancelled@rosters.test',campus_id=1,name='Cancelled Volunteer')
+    db.session.add(Registration(event_id=1,user_id=cancelled_id,status='cancelled'))
+    db.session.commit()
+    client.post('/workspace/activities/1/external/new',data={'roster':'External Person'})
+    response=client.post('/attendance',data={'event_id':'1','mark_all_attended':'1','roster':'external'})
+    assert response.status_code==302
+    assert parse_qs(urlsplit(response.location).query)['roster']==['external']
+    active=Registration.query.filter(Registration.event_id==1,Registration.status!='cancelled').all()
+    assert len(active)==7
+    assert all(row.attendance_record and row.attendance_record.status=='present' for row in active)
+    cancelled=Registration.query.filter_by(event_id=1,user_id=cancelled_id).one()
+    assert cancelled.attendance_record is None
+
+
 def test_connected_entry_and_preserved_filter_context(client,actors,ongoing):
     sign_in(client,actors)
     response=client.get('/workspace/activities/1/external?q=Person&attendance_status=unmarked&page=2&return_to=/workspace/activities?state=ongoing')

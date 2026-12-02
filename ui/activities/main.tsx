@@ -33,12 +33,12 @@ type Selected = Item & { description: string; location: string | null; slots: nu
   preview_url: string | null;
   reference: string | null; preparation?: Preparation; edit?: EditableActivity; cancel_url?: string };
   detail: string; detail_data?: {
-    total?: number; can_edit?: boolean; submit_url?: string;
+    total?: number; can_edit?: boolean; attendance_open?: boolean; submit_url?: string; bulk_url?: string;
     aggregate_only?: boolean; external_attendance?: boolean;
     summary?: { registered: number; external: number; present: number };
     external_form?: { action: string; mark_present: boolean; agencies: Option[] };
     registrations?: Array<{ id: number; name: string; email: string | null; kind: string;
-      registration_status: string; attendance_status: string; attendance_default: boolean }>;
+      registration_status: string; registered_at: string | null; attendance_status: string; attendance_default: boolean }>;
     page?: number; pages?: number;
     documents?: Array<{ id: number; filename: string; category: string; uploaded_at: string | null;
       unavailable: boolean; download_url: string | null }>;
@@ -858,6 +858,26 @@ function ActivityPreparation({ data, csrf }: { data: Preparation; csrf: string }
   </>;
 }
 
+function useMarkAllAttended(eventId: number) {
+  const key = `attendance-mark-all-${eventId}`;
+  const read = () => {
+    try { return sessionStorage.getItem(key) === '1'; } catch { return false; }
+  };
+  const [marked, setMarked] = useState(read);
+  useEffect(() => setMarked(read()), [key]);
+  function update(value: boolean) {
+    setMarked(value);
+    try {
+      if (value) sessionStorage.setItem(key, '1');
+      else sessionStorage.removeItem(key);
+    } catch { /* Attendance still works on the current page when storage is unavailable. */ }
+  }
+  function clearAfterSubmit() {
+    try { sessionStorage.removeItem(key); } catch { /* Storage may be unavailable. */ }
+  }
+  return [marked, update, clearAfterSubmit] as const;
+}
+
 function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl, page }: {
   selected: Selected; detail: string; csrf: string; role: string;
   detailUrl: (detail: string, page?: number) => string; backUrl: string; page: number;
@@ -882,6 +902,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   const tabs: Array<[string, string]> = [['summary', 'Details'], ['participants', 'Participants'],
     ['attendance', 'Attendance'], ['documents', 'Documents'], ['results', 'Results']];
   const externalRoster = new URL(location.href).searchParams.get('roster') === 'external';
+  const [markAllAttended, setMarkAllAttended, clearMarkAllAttended] = useMarkAllAttended(selected.id);
   function rosterUrl(kind: string) {
     const next = new URL(location.href);
     if (kind === 'external') next.searchParams.set('roster', 'external');
@@ -890,7 +911,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   }
   const metrics = [
     { label: 'Advance registrations', value: stats.registered, note: 'Separate from recorded presence' },
-    { label: 'Recorded present', value: stats.present, note: 'Physical presence only' },
+    { label: 'Attended', value: stats.present, note: 'Physical presence only' },
     { label: 'Evidence files', value: stats.uploaded, note: 'Uploaded to this activity' },
     { label: 'Open requirements', value: stats.gaps, note: 'Attendance and evidence gaps' },
   ];
@@ -950,35 +971,63 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
 
     {(detail === 'participants' || detail === 'attendance') && <div className="av-tab">
       <div className="av-metrics">{metrics.slice(0, 2).map(item => <div key={item.label} className="av-metric">
-        <span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</div>
+        <span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}
+        {detail === 'participants' && <div className="av-metric"><span>External participants</span>
+          <strong>{data?.summary?.external || 0}</strong><small>Included in advance registrations</small></div>}</div>
+      {detail === 'participants' && role === 'coordinator' && <div className="av-note">{data?.attendance_open
+        ? 'Attendance window open. Record attendance separately during the activity.'
+        : 'Advance registration does not create attendance. Attendance is recorded during the activity window.'}</div>}
       {data?.aggregate_only && <div className="av-note">Named participant rosters are not returned to the Director role. Totals are aggregate only.</div>}
       {detail === 'attendance' && !data?.aggregate_only && <nav className="av-subtabs" aria-label="Attendance rosters">
         <a href={rosterUrl('psu')} aria-current={!externalRoster ? 'page' : undefined}>PSU volunteers</a>
         <a href={rosterUrl('external')} aria-current={externalRoster ? 'page' : undefined}>External participants</a>
       </nav>}
-      {data?.external_form && <ExternalRegistration data={data.external_form} csrf={csrf} />}
-      <section className="av-card"><h3>{detail === 'attendance' ? 'Attendance roster' : 'Participant roster'}</h3>
-        {detail === 'attendance' && data?.submit_url ? <form method="post" action={data.submit_url}>
+      <section className="av-card"><div className="av-card-head"><div><h3>{detail === 'attendance' ? 'Attendance roster' : 'Participant roster'}</h3>
+        {detail === 'participants' && <p>{(data?.registrations || []).length} shown of {data?.total || 0} registration records · {data?.summary?.external || 0} external participants.</p>}</div>
+        {detail === 'participants' && data?.external_form && <ExternalRegistration data={data.external_form} csrf={csrf} />}</div>
+        {detail === 'attendance' && data?.submit_url ? <form method="post" action={markAllAttended ? data.bulk_url : data.submit_url}
+          onChange={() => setMarkAllAttended(false)} onSubmit={clearMarkAllAttended}>
           <input type="hidden" name="csrf_token" value={csrf} />
           <input type="hidden" name="event_id" value={selected.id} />
+          <input type="hidden" name="mark_all_attended" value={markAllAttended ? '1' : ''} />
+          <input type="hidden" name="roster" value={externalRoster ? 'external' : 'psu'} />
+          {data.external_attendance && <><input type="hidden" name="action" value="attendance" />
+            <input type="hidden" name="workspace_view" value="1" /></>}
           <div className="av-table-wrap" tabIndex={0} role="region" aria-label="Attendance roster"><table>
-            <thead><tr><th scope="col">Participant</th><th scope="col">Registration</th><th scope="col">Presence</th></tr></thead>
+            <thead><tr><th scope="col">Participant</th><th scope="col">Registration</th><th scope="col">Attendance</th></tr></thead>
             <tbody>{(data.registrations || []).map(row => <tr key={row.id}>
               <th scope="row"><input type="hidden" name="registration_id" value={row.id} />{row.name}</th>
               <td>{row.registration_status}</td>
-              <td><select name="status" defaultValue={row.attendance_status} disabled={!data.can_edit}>
-                <option value="">Not marked</option><option value="present">Present</option>
-                <option value="absent">Absent</option>
+              <td><label className="activities-sr-only" htmlFor={`active-attendance-${row.id}`}>Attendance for {row.name}</label>
+              <select id={`active-attendance-${row.id}`} name="status" defaultValue={markAllAttended ? 'present' : row.attendance_status} disabled={!data.can_edit}>
+                <option value="">Not marked</option><option value="present">Attended</option>
+                <option value="absent">Not Attended</option>
                 {row.attendance_status === 'excused' && <option value="excused">Excused</option>}
               </select></td></tr>)}</tbody></table></div>
+          {data.can_edit && Boolean(data.registrations?.length) && <button className="av-primary av-secondary" type="button" onClick={event => {
+            event.currentTarget.form?.querySelectorAll<HTMLSelectElement>('select[name="status"]')
+              .forEach(select => { if (!select.disabled) select.value = 'present'; });
+            setMarkAllAttended(true);
+          }}>Mark everyone as attended</button>}
           {data.can_edit && <button className="av-primary" type="submit">Save attendance</button>}
+          {markAllAttended && <p role="status">Everyone on the attendance roster is selected as Attended. Save attendance to record it.</p>}
         </form> : <div className="av-table-wrap" tabIndex={0} role="region" aria-label="Participants"><table>
-          <thead><tr><th scope="col">Participant</th><th scope="col">Type</th><th scope="col">Registration</th><th scope="col">Presence</th></tr></thead>
-          <tbody>{(data?.registrations || []).map(row => <tr key={row.id}><th scope="row">{row.name}</th>
-            <td>{row.kind}</td><td>{row.registration_status}</td><td>{row.attendance_status || 'Not marked'}</td></tr>)}</tbody>
+          <thead><tr><th scope="col">Participant</th><th scope="col">Account type</th><th scope="col">Registration</th><th scope="col">Attendance</th></tr></thead>
+          <tbody>{(data?.registrations || []).map(row => <tr key={row.id}><th scope="row">{row.name}<span className="activities-subtext">{row.email || ''}</span></th>
+            <td><span className="av-roster-badge">{row.kind}</span></td><td>{row.registered_at ? formatDate(row.registered_at) : row.registration_status}</td>
+            <td><span className="av-roster-badge">{row.attendance_status === 'present' ? 'Attended' : row.attendance_status === 'absent' ? 'Not Attended' : row.attendance_status || 'Not marked'}</span></td></tr>)}</tbody>
         </table></div>}
+        {detail === 'participants' && <p>Advance registration does not create attendance.</p>}
       </section>
       <DetailPager detail={detail} page={data?.page || page} pages={data?.pages || 1} />
+      {detail === 'participants' && <div className="av-participant-summary">
+        <section className="av-card"><h3>Registration summary</h3><dl className="av-kv">
+          <div><dt>Advance registrations</dt><dd>{data?.summary?.registered || 0} total · {data?.summary?.external || 0} external</dd></div>
+          <div><dt>Attended</dt><dd>{data?.summary?.present || 0} recorded</dd></div>
+          <div><dt>Venue</dt><dd>{selected.location || 'Not recorded'}</dd></div>
+        </dl></section>
+        <section className="av-card"><h3>Attendance rules</h3><p>Attendance is recorded during the activity window. Registration alone does not mark someone Attended.</p></section>
+      </div>}
     </div>}
 
     {detail === 'documents' && <EvidenceScreen selected={selected} csrf={csrf} role={role}
@@ -1293,6 +1342,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl }: {
 
 function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; detail: string; page: number; csrf: string }) {
   const data = selected.detail_data;
+  const [markAllAttended, setMarkAllAttended, clearMarkAllAttended] = useMarkAllAttended(selected.id);
   if (!data) return <p className="activities-empty" role="status">Loading activity details…</p>;
   const attendance = detail === 'attendance';
   function rosterUrl(kind: string) {
@@ -1306,7 +1356,7 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
     {data.summary && <dl>
       <div><dt>Advance registrations</dt><dd>{data.summary.registered}</dd></div>
       <div><dt>External participants</dt><dd>{data.summary.external}</dd></div>
-      <div><dt>Recorded present</dt><dd>{data.summary.present}</dd></div>
+      <div><dt>Attended</dt><dd>{data.summary.present}</dd></div>
     </dl>}
     {data.aggregate_only ? <p>Participant totals for this activity.</p> : <>
     {data.external_form && <ExternalRegistration data={data.external_form} csrf={csrf} />}
@@ -1316,8 +1366,11 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
     </nav>}
     <p>{data.total || 0} roster entries · page {data.page || page} of {data.pages || 1}.</p>
     {attendance && !data.can_edit && <p className="activities-empty">Attendance is read-only outside the activity window.</p>}
-    {data.registrations?.length ? attendance ? <form method="post" action={data.submit_url}>
+    {data.registrations?.length ? attendance ? <form method="post" action={markAllAttended ? data.bulk_url : data.submit_url}
+      onChange={() => setMarkAllAttended(false)} onSubmit={clearMarkAllAttended}>
       <input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="event_id" value={selected.id} />
+      <input type="hidden" name="mark_all_attended" value={markAllAttended ? '1' : ''} />
+      <input type="hidden" name="roster" value={data.external_attendance ? 'external' : 'psu'} />
       {data.external_attendance && <><input type="hidden" name="action" value="attendance" />
         <input type="hidden" name="workspace_view" value="1" /></>}
       <div className="activities-table-wrap" role="region" aria-label="Attendance roster" tabIndex={0}><table>
@@ -1325,12 +1378,18 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
         <tbody>{data.registrations.map(row => <tr key={row.id}>
           <th scope="row"><input type="hidden" name="registration_id" value={row.id} />{row.name}<span className="activities-subtext">{row.email || row.kind}</span></th>
           <td>{row.registration_status}</td><td><label className="activities-sr-only" htmlFor={`attendance-${row.id}`}>Attendance for {row.name}</label>
-            <select id={`attendance-${row.id}`} name="status" defaultValue={row.attendance_status} disabled={!data.can_edit}>
-              <option value="">Not marked</option><option value="present">Present</option><option value="absent">Absent</option>
+            <select id={`attendance-${row.id}`} name="status" defaultValue={markAllAttended ? 'present' : row.attendance_status} disabled={!data.can_edit}>
+              <option value="">Not marked</option><option value="present">Attended</option><option value="absent">Not Attended</option>
               {row.attendance_status === 'excused' && <option value="excused">Excused</option>}
             </select>{row.attendance_default && <span className="activities-subtext">System default</span>}</td></tr>)}</tbody>
       </table></div>
+      {data.can_edit && <button className="activities-button" type="button" onClick={event => {
+        event.currentTarget.form?.querySelectorAll<HTMLSelectElement>('select[name="status"]')
+          .forEach(select => { if (!select.disabled) select.value = 'present'; });
+        setMarkAllAttended(true);
+      }}>Mark everyone as attended</button>}
       {data.can_edit && <button className="activities-button" type="submit">Save attendance</button>}
+      {markAllAttended && <p role="status">Everyone on the attendance roster is selected as Attended. Save attendance to record it.</p>}
     </form> : <div className="activities-table-wrap" role="region" aria-label="Activity participants" tabIndex={0}><table>
       <thead><tr><th scope="col">Participant</th><th scope="col">Type</th><th scope="col">Registration</th><th scope="col">Attendance</th></tr></thead>
       <tbody>{data.registrations.map(row => <tr key={row.id}><th scope="row">{row.name}<span className="activities-subtext">{row.email || ''}</span></th>
@@ -1354,8 +1413,13 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
 function ExternalRegistration({ data, csrf }: {
   data: NonNullable<NonNullable<Selected['detail_data']>['external_form']>; csrf: string;
 }) {
-  return <details><summary>Add external participants</summary>
-    <ActionForm action={data.action} csrf={csrf} label="Save external participants" className="activities-reference-form">
+  const dialog = useRef<HTMLDialogElement>(null);
+  return <>
+    <button className="av-primary av-secondary" type="button" onClick={() => dialog.current?.showModal()}>Add external participant</button>
+    <dialog ref={dialog} className="av-external-dialog" aria-labelledby="av-external-title">
+      <h3 id="av-external-title">Add external participant</h3>
+      <p>External participants do not need a PSU account.</p>
+      <ActionForm action={data.action} csrf={csrf} label="Save external participants" className="activities-reference-form">
       <label>Agency or organization<select name="agency_id" defaultValue="">
         <option value="">Unaffiliated / Other</option>
         {data.agencies.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
@@ -1365,9 +1429,11 @@ function ExternalRegistration({ data, csrf }: {
       <p id="external-roster-format">Enter up to 100 people, one per line. Add an optional email after a comma.</p>
       <label>Or upload a UTF-8 CSV<input name="roster_file" type="file" accept=".csv,text/csv" aria-describedby="external-csv-format" /></label>
       <p id="external-csv-format">Use name,email without a header. The file takes precedence over typed names.</p>
-      {data.mark_present && <label><input type="checkbox" name="mark_present" value="yes" /> Mark these participants present</label>}
-    </ActionForm>
-  </details>;
+      {data.mark_present && <label><input type="checkbox" name="mark_present" value="yes" /> Mark these participants Attended</label>}
+      <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+      </ActionForm>
+    </dialog>
+  </>;
 }
 
 function ActivityListPager({ page, pages, total, url, onPage }: {

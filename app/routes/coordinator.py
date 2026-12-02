@@ -577,28 +577,38 @@ def attendance():
         event_id = request.form.get('event_id', type=int)
         reg_ids = request.form.getlist('registration_id')
         statuses = request.form.getlist('status')
-        if len(reg_ids) > 50:
+        bulk_choice = request.form.get('mark_all_attended', '')
+        if bulk_choice not in ('', '1') or (len(reg_ids) > 50 and bulk_choice != '1'):
             abort(400)
         selected_event = Event.query.filter_by(
             id=event_id, campus_id=current_user.campus_id).populate_existing().with_for_update().first()
         if selected_event is None:
             abort(403)
-        try:
-            registration_ids = [int(value) for value in reg_ids]
-        except (TypeError, ValueError):
-            abort(400)
-        if len(registration_ids) != len(set(registration_ids)):
-            abort(400)
-        registrations_by_id = {
-            registration.id: registration
-            for registration in Registration.query.filter(
-                Registration.id.in_(registration_ids or [-1]),
+        if bulk_choice == '1':
+            roster_rows = Registration.query.filter(
                 Registration.event_id == selected_event.id,
                 Registration.status != 'cancelled',
             ).options(joinedload(Registration.attendance_record)).populate_existing().with_for_update().all()
-        }
-        if len(registrations_by_id) != len(registration_ids):
-            abort(403)
+            reg_ids = [str(row.id) for row in roster_rows]
+            statuses = ['present'] * len(roster_rows)
+            registrations_by_id = {row.id: row for row in roster_rows}
+        else:
+            try:
+                registration_ids = [int(value) for value in reg_ids]
+            except (TypeError, ValueError):
+                abort(400)
+            if len(registration_ids) != len(set(registration_ids)):
+                abort(400)
+            registrations_by_id = {
+                registration.id: registration
+                for registration in Registration.query.filter(
+                    Registration.id.in_(registration_ids or [-1]),
+                    Registration.event_id == selected_event.id,
+                    Registration.status != 'cancelled',
+                ).options(joinedload(Registration.attendance_record)).populate_existing().with_for_update().all()
+            }
+            if len(registrations_by_id) != len(registration_ids):
+                abort(403)
         now = local_now()
         if not attendance_open(selected_event, now):
             flash('Attendance is editable only while the activity is ongoing. Ended or unscheduled activities are read-only.', 'error')
@@ -637,7 +647,8 @@ def attendance():
         from app.ui import vite_entry
         if vite_entry('ui/activities/main.tsx'):
             return redirect(url_for('workspaces.activities', tab='all', year=selected_event.date.year,
-                record=event_id, detail='attendance', view='react'))
+                record=event_id, detail='attendance', view='react',
+                **({'roster': 'external'} if request.form.get('roster') == 'external' else {})))
         from app.ui import roster_link
         return redirect(roster_link('coordinator.attendance', event_id, activity_search=search))
     attendance_opens_at = selected_event.date if selected_event else None

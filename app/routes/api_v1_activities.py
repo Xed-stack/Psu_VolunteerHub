@@ -199,7 +199,7 @@ def workspace_activities():
                 roster_query = noncancelled.filter(Registration.external_participant_id.isnot(None)
                     if external_attendance else Registration.user_id.isnot(None))
             total = roster_query.count()
-            page_size = 50 if detail == 'attendance' else 25
+            page_size = 5
             pages = max(1, (total + page_size - 1) // page_size)
             if detail_page > pages:
                 abort(404)
@@ -215,13 +215,16 @@ def workspace_activities():
                     email=(row.participant.email if row.participant else None),
                     kind='External participant' if row.external_participant_id else 'PSU volunteer',
                     registration_status=row.status.replace('_', ' ').title(),
+                    registered_at=row.registered_at.isoformat() if row.registered_at else None,
                     attendance_status=mark['status'] or '', attendance_default=mark['basis'] == 'system_default')
             detail_data = dict(total=total, page=detail_page, pages=pages,
                 summary=summary, aggregate_only=role != 'coordinator',
+                attendance_open=attendance_open(selected, now),
                 can_edit=(detail == 'attendance' and role == 'coordinator' and
                           attendance_open(selected, now)),
                 submit_url=(url_for('workspace.external', event_id=selected.id)
                     if external_attendance else url_for('coordinator.attendance')),
+                bulk_url=url_for('coordinator.attendance'),
                 external_attendance=external_attendance,
                 registrations=[registration_data(row) for row in registrations])
             if detail == 'participants' and role == 'coordinator' and external_registration_open(selected, now):
