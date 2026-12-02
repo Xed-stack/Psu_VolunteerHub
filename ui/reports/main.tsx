@@ -87,6 +87,7 @@ function DirectorReportsBoard({ data, filters, apply }: {
         <option value="">All campuses</option>{data.campuses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select></label>
       <span className="rp-badge rp-badge--warning">{deadlineLabel}</span>
+      <button type="submit" className="rp-primary">Apply filters</button>
     </form>
     <div className="rp-metrics">
       <div className="rp-metric"><span className="rp-metric-top"><span>Endorsed {period} reports</span><span className="rp-badge rp-badge--success">Endorsed</span></span>
@@ -200,14 +201,18 @@ function CoordinatorReportsBoard({ data, filters, apply, csrf }: {
       <a href={data.analytics_url}>Analytics</a>
     </nav>
     <form className="rp-filters" onSubmit={apply} aria-label="Report filters">
-      <label>Year<select name="year" defaultValue={filters.year}>
-        {[year, year - 1].map(value => <option key={value} value={value}>{value}</option>)}
+      <label>Year<select name="year" defaultValue={filters.year} onChange={event => {
+        const quarter = event.currentTarget.form?.elements.namedItem('quarter') as HTMLSelectElement | null;
+        if (quarter) quarter.value = '0';
+      }}>
+        {Array.from(new Set([2027, year, year - 1])).sort((a, b) => b - a).map(value => <option key={value} value={value}>{value}</option>)}
       </select></label>
       <label>Period<select name="quarter" defaultValue={filters.quarter}>
         {[[4, 'Q4 (Oct–Dec)'], [3, 'Q3 (Jul–Sep)'], [2, 'Q2 (Apr–Jun)'], [1, 'Q1 (Jan–Mar)'], [0, 'Annual']]
           .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       <span className="rp-badge rp-badge--warning">{data.deadline.configured ? data.deadline.label : 'Reporting deadline not configured'}</span>
+      <button type="submit" className="rp-primary">Apply filters</button>
     </form>
     <div className="rp-metrics">
       <div className="rp-metric"><span className="rp-metric-top"><span>Selected quarter drafts</span><span className="rp-badge rp-badge--warning">Draft</span></span>

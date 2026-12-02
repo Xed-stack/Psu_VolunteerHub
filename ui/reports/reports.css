@@ -91,6 +91,9 @@
 .rp-badge--gold{background:#ffefd2;color:#3f2e00}
 .rp-badge--danger{background:#ffdad5;color:#410002}
 .rp-filters .rp-badge{margin-left:auto}
+.rp-filters .rp-primary{border:0;cursor:pointer}
+.rp-filters .rp-primary:hover{background:#003573}
+.rp-filters .rp-primary:focus-visible{outline:2px solid #003573;outline-offset:2px}
 .rp-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:24px}
 .rp-metric{display:grid;align-content:start;gap:8px;min-height:130px;padding:16px;background:#fff;border:1px solid var(--reports-line);border-radius:12px;box-shadow:0 8px 24px rgba(0,26,65,.06)}
 .rp-metric-top{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--reports-muted);font:600 13px/20px Inter,sans-serif}

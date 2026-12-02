@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './analytics.css';
 
@@ -286,9 +286,6 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
   const deadlineConfigured = !!deadline
     && !String(deadline.value ?? '').toLowerCase().includes('not configured');
   const attainmentByCampus = new Map(data.attainment.rows.map(row => [row.campus, row]));
-  function submit(event: ChangeEvent<HTMLSelectElement>) {
-    event.currentTarget.form?.requestSubmit();
-  }
   return <div className="an-board">
     <header className="an-head">
       <div><p className="an-eyebrow">
@@ -303,17 +300,21 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
     <form className="an-filters" action={location.pathname} autoComplete="off" aria-label="Analytics filters">
       <input type="hidden" name="tab" value="analytics" />
       <input type="hidden" name="view" value="overview" />
-      <label>Year<select name="year" defaultValue={year} onChange={submit}>
-        {[Number(year), Number(year) - 1].map(value => <option key={value} value={value}>{value}</option>)}
+      <label>Year<select name="year" defaultValue={year} onChange={event => {
+        const quarterSelect = event.currentTarget.form?.elements.namedItem('quarter') as HTMLSelectElement | null;
+        if (quarterSelect) quarterSelect.value = '0';
+      }}>
+        {Array.from(new Set([2027, Number(year), Number(year) - 1])).sort((a, b) => b - a).map(value => <option key={value} value={value}>{value}</option>)}
       </select></label>
-      <label>Quarter<select name="quarter" defaultValue={quarter || '0'} onChange={submit}>
+      <label>Quarter<select name="quarter" defaultValue={quarter || '0'}>
         {[4, 3, 2, 1].map(number => <option key={number} value={number}>Q{number} {year}</option>)}
         <option value="0">Full year</option>
       </select></label>
-      <label>Category<select name="category" defaultValue={category} onChange={submit}>
+      <label>Category<select name="category" defaultValue={category}>
         <option value="">All categories</option>
         {categoryRows.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}
       </select></label>
+      <button type="submit">Apply filters</button>
       <nav className="an-segmented" aria-label="Analytics views">
         {[['overview', 'Overview'], ['comparisons', 'Comparisons'], ['needs_attention', 'Needs attention']]
           .map(([key, label]) => <a key={key} href={tabUrl(key)}
