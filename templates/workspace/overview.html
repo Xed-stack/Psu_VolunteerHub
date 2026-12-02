@@ -10,6 +10,7 @@
 {% block title %}{{ 'Campus' if coordinator else 'University' }} Overview · PSU Volunteer Hub{% endblock %}
 {% block content %}
 <div class="staff-overview{{ ' director-overview' if director_overview else ' coordinator-overview' if coordinator }}">
+  {% if not annual_call_2027_published %}<p class="staff-note">Annual Call for 2027 has not been published yet.</p>{% endif %}
   <header class="staff-heading">
     <div><h1>{{ current_user.campus.name ~ ' Campus Overview' if coordinator else 'University Overview' }}</h1><p>{{ 'Your schedule, campus results, and next actions.' if coordinator else 'Activity delivery and annual achievement across PSU campuses.' }}</p></div>
     <div class="staff-actions">{% if coordinator %}<a class="btn btn--primary" data-tour-id="create-activity" href="{{ url_for('workspace.create_activity',step=1) }}">Create Activity</a>{% else %}<a class="btn btn--primary" data-tour-id="reports" href="{{ url_for('workspace.report_results',**request.args.to_dict(flat=False)) }}">Open Report</a>{% endif %}<a class="btn btn--outline" data-guide-replay href="{{ query_url(tour='1') }}">Show Dashboard Guide</a></div>

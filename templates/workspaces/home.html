@@ -14,6 +14,7 @@
   {% endfor %}
 
   <div class="compact-home">
+    {% if is_director and year == 2027 and not annual_call_2027_published %}<p class="ch-notice" role="status">Annual Call for 2027 has not been published yet. <a href="{{ url_for('workspaces.annual', year=2027, tab='call') }}">Prepare annual call</a></p>{% endif %}
     <header class="ch-pagehead">
       <div>
         <div class="ch-eyebrow"><span class="ch-mono">{{ campus_name }} · {{ year }}</span></div>

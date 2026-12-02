@@ -102,8 +102,13 @@ def home():
         if requested and db.session.get(Campus, requested):
             campus_id = requested
     context = _home_context(year, campus_id, quarter)
+    from app.models.simple_hub import CallMemorandum
+    annual_call_2027_published = CallMemorandum.query.filter(
+        CallMemorandum.year == 2027,
+        CallMemorandum.status.in_(['released', 'published'])).first() is not None
     return render_template('workspaces/home.html', ui_page_title='Home',
         campus_id=campus_id, year=year, quarter=quarter, is_director=is_director,
+        annual_call_2027_published=annual_call_2027_published,
         **context)
 
 
