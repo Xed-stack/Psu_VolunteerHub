@@ -333,6 +333,31 @@
 .proposals-call-board .pc-table-wrap .pc-button { white-space: nowrap; font-size: .8rem; }
 .proposals-call-board .pc-table-foot { flex-wrap: wrap; gap: .5rem; margin: 0; padding: .65rem .75rem; }
 
+.dm-detail { margin-block-start: 2rem; scroll-margin-block-start: 6rem; }
+.dm-record-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .75rem; padding: 1rem; background: #fff; border: 1px solid var(--pr-line-strong); border-radius: var(--pr-radius); }
+.dm-record-head h2 { margin: .5rem 0; }
+.dm-record-head p { margin: .25rem 0; font-size: .8rem; }
+.dm-progress { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; margin-block: 1rem; gap: .5rem; font-size: .75rem; }
+.dm-progress li { border-block-start: 2px solid var(--pr-line-strong); padding-block-start: .5rem; }
+.dm-progress li[aria-current] { border-color: var(--pr-blue); font-weight: 700; }
+.dm-progress small, .dm-row-meta { display: block; margin-block: .25rem; font-size: .75rem; color: var(--pr-muted); }
+.dm-review { display: grid; gap: 1rem; }
+.dm-document-select { display: grid; gap: .4rem; font-size: .8rem; margin-bottom: .75rem; }
+.dm-document-select select { width: 100%; min-height: 44px; padding: .5rem; background: #fff; color: var(--pr-ink); border: 1px solid var(--pr-line-strong); border-radius: var(--pr-radius); }
+.dm-document-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; padding: .5rem; background: var(--pr-soft); border: 1px solid var(--pr-line); }
+.dm-document-preview { display: block; width: 100%; height: 38rem; border: 1px solid var(--pr-line); background: var(--pr-soft); }
+.dm-document-footer { text-align: end; }
+.dm-placeholder { display: grid; justify-items: center; gap: .5rem; padding: 2rem 1rem; margin-top: 2rem; border: 1px dashed var(--pr-line-strong); border-radius: var(--pr-radius); background: #fff; text-align: center; }
+.dm-placeholder p { margin: 0; }
+.dm-map summary { cursor: pointer; color: var(--pr-blue); min-height: 44px; padding: .75rem .5rem; border: 1px solid var(--pr-line-strong); border-radius: var(--pr-radius); }
+.dm-map form { margin-top: .5rem; min-width: 15rem; }
+.dm-map summary:hover { background: var(--pr-soft); }
+.dm-required { padding: 1rem; border: 1px solid #edc39c; background: #fff0df; border-radius: var(--pr-radius); }
+.dm-required p { margin: .25rem 0 0; }
+.dm-matrix-foot { font-size: .8rem; color: var(--pr-muted); }
+.director-masterlists .is-selected { background: var(--pr-soft); }
+@media(max-width:600px) { .dm-progress { grid-template-columns: 1fr; } .dm-document-preview { height: 28rem; } }
+
 /* ===== Coordinator Call Board — mirrors the Director board ===== */
 .proposals-coordinator-board { max-width: 1440px; margin: 0 auto; }
 .proposals-coordinator-board .pc-head {

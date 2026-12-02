@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useInlineNavigation } from '../shared/useInlineNavigation';
 import { createRoot } from 'react-dom/client';
 import './calendar.css';
 
@@ -127,6 +128,7 @@ function CalendarBoard({ data, filters, selectedDayUrl }: {
 function CalendarApp() {
   const filters = urlState();
   const [data, setData] = useState<CalendarData | null>(null);
+  const inlineNavigation = useInlineNavigation(root, ['day'], data);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(true);
   useEffect(() => {
@@ -160,10 +162,10 @@ function CalendarApp() {
   }, [filters.year, filters.month, filters.day, filters.category, filters.campus]);
 
   useEffect(() => {
-    if (data?.selected_day && window.location.hash === '#calendar-selected-title') {
+    if (!inlineNavigation && data?.selected_day && window.location.hash === '#calendar-selected-title') {
       document.getElementById('calendar-selected-title')?.focus();
     }
-  }, [data]);
+  }, [data, inlineNavigation]);
 
   function calendarUrl(changes: Record<string, string>) {
     const next = new URL(window.location.href);

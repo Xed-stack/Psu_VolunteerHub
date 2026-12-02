@@ -271,6 +271,7 @@ def build_frozen(report):
                 receipt_reference=receipt.reference if receipt else None,
                 receipt_at=receipt.received_at.isoformat() if receipt else None,
                 activities=activities, evidence_index=evidence_index,
+                evidence_complete=(all(not evidence_gaps(item.activity_id) for item in items) if items else None),
                 expected=report.expected or {}, actual=report.actual or {},
                 reported_volunteers=(report.actual or {}).get('reported_volunteers'),
                 attendance_verified=verified,

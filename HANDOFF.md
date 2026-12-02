@@ -1,5 +1,177 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Flowchart audit and publication scope, 3 December 2026
+
+- Checked every role/branch in all four pages of Flowchart New.pdf. Full matrix,
+  prioritized findings, policy differences and evidence are in
+  docs/qa/FLOWCHART_AUDIT_2026-12-03.md. Audit itself changed no application code
+  or rehearsal records. Earlier feature changes listed below remain the completed
+  implementation being committed; the newly discovered audit findings are open.
+- Core regression: 87 passed/24 failed. Volunteer regression: 57 passed/7 failed/
+  3 expected failures. Combined 144 passed/31 failed/3 expected failures. Many
+  failures are old redirect/copy/destination assertions, but triage uncovered
+  real external-attendance form, clearing-state and roster-search regressions.
+- Three isolated audit probes confirm missing-required-document endorsement,
+  stale frozen endorsement metadata, missing beneficiary-to-zero conversion,
+  photo-only quarterly eligibility, and external attendance's missing operation
+  fields. Independent proposal probes confirm stale-revision endorsement and
+  acceptance with negative findings. See report for exact scope and limitations.
+- User authorized committing/pushing completed fixes and audit documentation.
+  Both origin/New-Flow and thesis/New-Flow were verified at a6b7de0 before this
+  publication. Main branches are unrelated targets and are not being modified.
+- Other laptop: setup-windows.cmd remains portable and rebuilds ignored React
+  assets. It always backs up/reseeds the local database. For subsequent runs with
+  existing data use PowerShell -File scripts/setup_windows.ps1 without -Reset.
+  README now includes CMD pull/setup instructions. Setup was inspected, not run
+  against this laptop's database. Local private uploads/database are not in Git.
+
+
+## Campus reports below list and activity inclusion, 3 December 2026
+
+- Coordinator and Director reports keep their board above the selected report.
+  Summary matches prototype hierarchy: compact version header, progress line,
+  four metric cards, readiness, version identity and endorsement record. Activities
+  & evidence uses native activity disclosures with reference/category, separate
+  exclusions, MOV index, and a collapsed draft editor for existing forms/results.
+- Same-screen opening/tab navigation preserves scroll. Report selection is now
+  authorized separately from the board's period filter: a Q3 or historical report
+  can open below a Q4 list without changing that list's year/quarter scope. Campus
+  and Director privacy restrictions remain enforced server-side.
+- Included counts exclude explicitly excluded activities. Activity evidence
+  completeness is saved for new frozen versions; old snapshots without it show
+  Not recorded rather than inferring Complete from endorsement. Report-level form
+  readiness remains distinct from activity evidence and authenticity/impact.
+- Quarterly creation already automatically includes ended published campus
+  activities in the quarter with complete attendance/evidence. Added Coordinator
+  draft-only include-activities endpoint and an Include ready activities chooser
+  in Activities & evidence for later-completed records. It revalidates eligibility,
+  rejects other-campus/unready records, prevents duplicate items, preserves results
+  and exclusions, and copies current activity evidence decisions into report items.
+  Annual/project source-selection workflows remain intact; endorsed reports lock.
+- Verified React build, diff check, focused inclusion/campus-permission tests and
+  workspace regression (2 final tests passed). Inclusion tests cover repeated
+  additions, excluded-count accuracy, current document version, preserving results
+  and exclusions, and endorsed-version refusal. Existing TypeScript unused-id
+  error remains; no new report errors reported.
+- Browser checked list retention, scroll while opening and switching tabs, Q3
+  detail under Q4 list, keyboard disclosure and 390px contained overflow. Final
+  screenshots in .qa-overhaul-temp/report-inline. Modern Web Guidance accordion,
+  antislop after-draft preference and current Web Interface Guidelines applied.
+- Local preview wrapper PID 13216 uses the existing rehearsal DB/uploads on 5000.
+  No preview records were added by these UI checks. Changes uncommitted/unpushed.
+
+
+## Shared inline-detail navigation, 3 December 2026
+
+- Added ui/shared/useInlineNavigation.ts for record/detail changes in Annual
+  Proposals (including masterlists), Reports/consolidation, Calendar day details,
+  and Staff partner/AOP details. Activities retains its equivalent existing router.
+- Ordinary same-screen record/tab links update browser history and reload only
+  authorized API data; existing content stays mounted. Saved scroll is restored
+  when new data arrives, and restoration is cancelled when the user scrolls or
+  interacts during loading. Different screens, scopes, downloads and modified
+  clicks retain normal navigation. Default campus/year/view aliases are accepted
+  only when equivalent to the already loaded scope.
+- Call/masterlist API links now point directly to their annual workspace record,
+  avoiding an intermediate server redirect. Reports observes consolidation ID
+  changes and retains the workspace while loading. Staff API fetches observe
+  query changes. Calendar day selection preserves the viewport for in-place clicks;
+  its existing initial hash behavior remains available on direct entry.
+- Inline navigation warns before leaving a POST form changed during the session.
+  Cancelling preserves the current form. Existing permissions and ActionForm
+  mutation behavior remain in use; this is a read-navigation change.
+- Production React build passed. Two focused workspace permission/regression tests
+  passed. Browser verified no reload and stable scroll for Director masterlist,
+  consolidation (including annex tab), calendar day, Coordinator submission,
+  masterlist, partner and AOP selections; Back navigation remained functional.
+  Unsaved-selection cancellation passed. Existing repository TypeScript errors
+  remain; none reported in the new hook. Web Interface Guidelines audit applied.
+- Modern Web Guidance reviewed for scroll navigation; existing history/scroll APIs
+  suffice, with no new dependency or experimental CSS requirement. Headroom scope
+  checked; no application LLM context compression is relevant here.
+- Local preview wrapper PID 18520 on port 5000 uses the existing panel rehearsal
+  database and uploads. Changes remain uncommitted/unpushed.
+
+
+## Activity inline navigation scroll, 3 December 2026
+
+- Activity boards stay mounted during subsequent API requests instead of being
+  replaced by a short loading message, preventing page-height collapse and
+  browser scroll clamping. Initial load still shows its loading state; existing
+  aria-busy signals subsequent loading. Search and page state remain mounted.
+- Director/Coordinator action links now bubble to the existing workspace link
+  router. Row click handlers ignore nested controls, preventing duplicate
+  navigation while preserving ordinary links and modified/new-tab clicks.
+- React build and diff checks passed. Browser checks for both staff roles
+  verified unchanged scroll during a delayed request, after opening the record,
+  and when switching Participants tabs, with no full document reload.
+- Modern Web Guidance reviewed: initial scroll targeting is distinct from
+  preserving an existing viewport; no new CSS scroll API or polyfill is needed.
+  Changed interaction reviewed against current Web Interface Guidelines.
+- Scope: ui/activities/main.tsx only. Changes remain local and uncommitted.
+
+
+## Compact consolidation selection, 3 December 2026
+
+- Consolidation source selection and saved version lists now show at most five
+  records per page, with separate Previous/Next controls and range/page labels.
+  Page numbers use source_page/saved_page URL parameters, clamped to valid pages.
+- Source checkboxes persist across page changes. Hidden report_id fields submit
+  all selected reports, including off-page selections; the selected count makes
+  this explicit. Period changes reload the appropriate default source selection.
+- Reduced heading, row and section spacing while preserving 44px checkbox and
+  pagination targets, semantic headers, visible focus and responsive overflow.
+- React build and diff checks passed. Browser verified five-row pages, checked
+  and unchecked states across pages, off-page form IDs, keyboard activation,
+  no console errors and no document overflow at 390px. Modern Web Guidance
+  accessibility and current Web Interface Guidelines informed the UI review.
+- Changes remain local; no backend or metric changes for this follow-up.
+
+
+## Director consolidation and printable brief, 3 December 2026
+
+- Saved Director packages now use the prototype structure: progress timeline,
+  snapshot filters, Summary & Brief, Receipt Evidence, Detailed Annex and Source
+  Versions. Campus/category filters narrow the visible activities; exports and
+  printable brief retain the complete saved package. Period changes go through
+  source selection. Demographic, SDG and annual target figures are not invented
+  for older snapshots that do not store them.
+- Existing saved figures supply all KPIs. Source version names resolve to their
+  exact endorsed/submitted/superseded report. Campuses outside the selection are
+  labelled excluded from this package, not presumed unendorsed. Coverage uses
+  the current campus directory and explicitly says so.
+- Package submission and receipt are now separately persisted in the existing
+  ConsolidatedReport.frozen JSON, without a database migration. Director-only
+  workflow enforces endorsement before submission, then receipt. It validates
+  references/dates, prevents duplicate submission/receipt and records tracking.
+  Optional PDF/DOCX receipt evidence uses signed protected document links.
+- Receipt verification is a recorded human review (reviewer ID/date), after
+  confirming that its private file exists. It does not claim automatic document
+  authentication. Correction reason and evidence replacement are supported;
+  replacement clears the previous review. Existing campus-report workflows remain.
+- Information pills use native details/summary. Existing ActionForm supplies
+  saving, inline errors and unsaved-input protection. Printable brief uses native
+  window.print with A4 page breaks, repeated table headers and the PSU identity.
+  The existing server PDF/Excel exports remain separate export formats.
+- Verified production React build; no new TypeScript errors in the new component.
+  Existing repository TypeScript errors remain (including unused id in reports).
+  New workflow/receipt privacy test passed. Full focused report file: 12 passed,
+  2 older failures (public proposal copy expectation; consolidation GET expects
+  200 while the existing route redirects with 302). No unrelated fixes applied.
+- Browser: all four tabs, 390px overflow, console and native print path checked.
+  Rendered and visually inspected all 3 A4 pages for Q4 package CR-2026-0004 v1
+  (18 activities, 9 sources). Larger packages paginate naturally. Sample:
+  output/pdf/director-executive-brief.pdf. Physical printer not tested.
+- Skills: Headroom (scope checked; no LLM context integration added), Modern Web
+  Guidance responsive tables, frontend-design, antislop core/UI/human/mobile,
+  ponytail project workflow, PDF and current Web Interface Guidelines audit.
+  Antislop applied after draft per the user's prior choice. No new dependencies.
+- Local rehearsal server restarted on port 5000, wrapper PID 8484, using the
+  existing panel-rehearsal database/uploads. Changes are uncommitted/unpushed.
+  Main files: ui/reports/ConsolidationPackage.tsx, consolidation.css, main.tsx;
+  app/routes/api_v1_reports.py, hub_reports.py; hub_documents.py; tests.
+
+
 ## Analytics metric guidance, 3 December 2026
 
 - Added a native “How to read these metrics” disclosure to Overview,

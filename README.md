@@ -4,6 +4,11 @@ PSU Volunteer Hub is a centralized volunteer-management platform for Pangasinan 
 
 ## Current Documentation
 
+The [3 December flowchart audit](docs/qa/FLOWCHART_AUDIT_2026-12-03.md)
+maps all four pages of the supplied workflow to implementation and records open
+approval, attendance, reporting and test gaps. Recent UI changes do not resolve
+all findings in that audit.
+
 For a new Railway presentation database with the existing four logins, 25 AOP
 goals and a full 2026 activity year, use the
 [Railway year dataset runbook](docs/operations/RAILWAY_YEAR_DATASET.md).
@@ -122,6 +127,27 @@ Options: `-Port 5001`, `-Database path\to\file.db`, `-SkipFrontend`,
 `-SkipServer`. Without Node.js
 the server still starts, but staff React pages return 503 until the Vite build
 is run.
+
+To pull these changes onto another Windows laptop, use CMD from the repository:
+
+```bat
+git switch New-Flow
+git pull origin New-Flow
+setup-windows.cmd
+```
+
+Python and a supported Node.js installation must be on PATH. Git does not copy
+`.venv`, `node_modules`, local databases, or private uploads; setup installs/builds
+the dependencies and creates the local 2026 dataset. Manually uploaded files and
+existing database changes require their own transfer if they must be retained.
+
+After initial setup, start with the existing local database without resetting it:
+
+```bat
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
+```
+
+The CMD wrapper always passes `-Reset`; the PowerShell command above does not.
 
 ### PowerShell with MySQL
 

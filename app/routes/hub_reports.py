@@ -139,6 +139,37 @@ def _draft_created(report):
     return redirect(url_for('hub_reports.detail', report_id=report.id))
 
 
+@reports_bp.post('/<int:report_id>/include-activities')
+@login_required
+@role_required('coordinator')
+def include_activities(report_id):
+    report = _visible(report_id)
+    report = HubReport.query.filter_by(id=report.id).with_for_update().one()
+    if report.status != 'draft' or report.scope != 'quarterly' or not report.quarter:
+        abort(409, description='Activities can only be added to a quarterly draft. Endorsed versions are read-only.')
+    ids = set(request.form.getlist('activity_id', type=int))
+    existing = set(report.activity_ids or []) | {item.activity_id for item in report.items}
+    eligible = {event.id: event for event in reports.eligible_activities(
+        report.campus_id, report.year, report.quarter, local_now())}
+    if not ids or not ids.issubset(eligible):
+        abort(409, description='Select ended, published activities from this campus and quarter with complete attendance and evidence.')
+    additions = ids - existing
+    for identity in sorted(additions):
+        event = eligible[identity]
+        db.session.add(HubReportItem(report_id=report.id, activity_id=identity,
+            category=event.category or 'General', evidence_versions=_linked_evidence(identity)))
+    report.activity_ids = sorted(existing | additions)
+    if additions:
+        tracking.record_action(report.reference, report.version, 'report_draft',
+            f'Included {len(additions)} ready activities in quarterly draft', actor_id=current_user.id)
+    db.session.commit()
+    destination = url_for('workspaces.reports', tab='reports', year=report.year,
+        quarter=report.quarter, record=report.id, rtab='activities')
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=destination)
+    return redirect(destination)
+
+
 def _linked_evidence(event_id):
     """Map evidence kind to its stored descriptor from activity uploads."""
     from app.models.event import Milestone
@@ -146,6 +177,12 @@ def _linked_evidence(event_id):
     for row in Milestone.query.filter_by(event_id=event_id).all():
         result[row.category or 'evidence'] = dict(path=row.upload_path, name=row.filename,
                                                    version=1)
+    from app.models.simple_hub import ActivityEvidenceDecision
+    for decision in ActivityEvidenceDecision.query.filter_by(activity_id=event_id).all():
+        if decision.status == 'not_applicable':
+            result.pop(decision.kind, None)
+        elif decision.document:
+            result[decision.kind] = dict(decision.document, version=decision.document.get('version', 1))
     link = HubActivityLink.query.filter_by(event_id=event_id).first()
     if link and link.presidential_approval_reference:
         result['presidential_approval'] = dict(reference=link.presidential_approval_reference,
@@ -311,6 +348,8 @@ def consolidation_endorse(consolidation_id):
                            'Endorsed consolidation version', actor_id=current_user.id)
     db.session.commit()
     flash('Consolidation endorsed.', 'success')
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=url_for('hub_reports.consolidation_detail', consolidation_id=consolidation.id))
     return redirect(url_for('hub_reports.consolidation_detail', consolidation_id=consolidation.id))
 
 
@@ -330,6 +369,82 @@ def consolidation_export(consolidation_id, format):
     return send_file(stream, as_attachment=True,
                      download_name=f'{consolidation.reference}-v{consolidation.version}.{format}',
                      mimetype=mimetype)
+
+
+@reports_bp.post('/consolidation/<int:consolidation_id>/workflow')
+@login_required
+@role_required('director')
+def consolidation_workflow(consolidation_id):
+    package = ConsolidatedReport.query.filter_by(id=consolidation_id).with_for_update().first_or_404()
+    if package.status != 'endorsed':
+        abort(409, description='Endorse the saved package before recording onward submission.')
+    frozen = dict(package.frozen or {})
+    action = request.form.get('action')
+    if action == 'submission':
+        if frozen.get('onward_submission'):
+            abort(409, description='Submission is already recorded for this version.')
+        reference = request.form.get('submission_reference', '').strip()[:120]
+        submitted = _date(request.form.get('submitted_at'), 'the submission date')
+        if not reference:
+            abort(400, description='Enter the official submission reference.')
+        frozen['onward_submission'] = dict(reference=reference, date=submitted.isoformat(),
+                                          actor_id=current_user.id)
+    elif action == 'receipt':
+        if not frozen.get('onward_submission') or frozen.get('package_receipt'):
+            abort(409, description='Record submission first. A receipt can only be recorded once.')
+        reference = request.form.get('receipt_reference', '').strip()[:120]
+        received = _date(request.form.get('received_at'), 'the receipt date')
+        if not reference:
+            abort(400, description='Enter the official receipt reference.')
+        if received < datetime.fromisoformat(frozen['onward_submission']['date']):
+            abort(400, description='Receipt date cannot precede submission date.')
+        document = None
+        upload = request.files.get('receipt_document')
+        if upload and upload.filename:
+            try:
+                document, _ = save_document(upload)
+            except ValueError as exc:
+                abort(400, description=str(exc))
+        frozen['package_receipt'] = dict(reference=reference, date=received.isoformat(),
+                                        document=document, actor_id=current_user.id)
+    elif action in ('review', 'correction', 'receipt_evidence'):
+        receipt = dict(frozen.get('package_receipt') or {})
+        if not receipt:
+            abort(409, description='Record a receipt before reviewing its evidence.')
+        if action == 'receipt_evidence':
+            try:
+                receipt['document'], _ = save_document(request.files.get('receipt_document'))
+            except ValueError as exc:
+                abort(400, description=str(exc))
+            receipt.pop('reviewed_at', None)
+            receipt.pop('reviewed_by', None)
+            receipt.pop('correction_reason', None)
+        elif action == 'correction':
+            reason = request.form.get('reason', '').strip()[:1000]
+            if not reason:
+                abort(400, description='Explain what needs correction.')
+            receipt['correction_reason'] = reason
+            receipt.pop('reviewed_at', None)
+            receipt.pop('reviewed_by', None)
+        else:
+            try:
+                docs.resolve(docs.make_token('consolidation_receipt', package))
+            except docs.DocumentProblem as exc:
+                abort(exc.status, description=exc.message)
+            receipt['reviewed_at'] = datetime.utcnow().isoformat()
+            receipt['reviewed_by'] = current_user.id
+            receipt.pop('correction_reason', None)
+        frozen['package_receipt'] = receipt
+    else:
+        abort(400, description='Choose a valid package workflow action.')
+    package.frozen = frozen
+    tracking.record_action(package.reference, package.version, 'report_submitted',
+                           f'Recorded consolidation {action}', actor_id=current_user.id)
+    db.session.commit()
+    flash(f'Package {action} recorded.', 'success')
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=url_for('hub_reports.consolidation_detail', consolidation_id=package.id))
+    return redirect(url_for('hub_reports.consolidation_detail', consolidation_id=package.id))
 
 
 @reports_bp.route('/incomplete')

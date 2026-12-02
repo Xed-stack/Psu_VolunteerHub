@@ -65,14 +65,21 @@ def workspace_reports():
         report_id = request.args.get('record', type=int)
         if not report_id or report_id < 1:
             return _error('Choose a valid report version.', 400)
-        selected = query.filter_by(id=report_id).first()
+        selection_query = HubReport.query
+        if campus_id is not None:
+            selection_query = selection_query.filter_by(campus_id=campus_id)
+        if current_user.role != 'coordinator':
+            selection_query = selection_query.filter(HubReport.status.in_(('endorsed', 'submitted', 'superseded')))
+        selected = selection_query.filter_by(id=report_id).first()
         if selected is None:
             return _error('Report version not found in this workspace.', 404)
     reports = query.order_by(HubReport.id.desc()).limit(200).all()
 
     campus_names = {row.id: row.name for row in Campus.query.all()}
     def report_row(row):
-        item_count = HubReportItem.query.filter_by(report_id=row.id).count()
+        excluded = [int(entry['activity_id']) for entry in row.exclusions or []]
+        item_count = HubReportItem.query.filter_by(report_id=row.id).filter(
+            HubReportItem.activity_id.notin_(excluded)).count()
         return dict(
             id=row.id, reference=row.reference, version=row.version, title=row.title,
             campus=campus_names.get(row.campus_id, 'Unassigned'), scope=row.scope,
@@ -100,6 +107,12 @@ def workspace_reports():
         } if current_user.role == 'director' and saved else {}
         editable = current_user.role == 'coordinator' and selected.status == 'draft'
         items = HubReportItem.query.filter_by(report_id=selected.id).order_by(HubReportItem.id).all()
+        excluded_ids = {int(row['activity_id']) for row in selected.exclusions or []}
+        included_items = [item for item in items if item.activity_id not in excluded_ids]
+        candidates = (hub_reports.eligible_activities(selected.campus_id, selected.year, selected.quarter, now)
+                      if editable and selected.scope == 'quarterly' and selected.quarter else [])
+        existing_ids = {item.activity_id for item in items}
+        snapshot_items = {item.get('activity_id'): item for item in saved.get('activities', [])}
         from app.services import hub_categories
         from app.routes.hub_reports import _form_urls
         receipt = OvpreiReceipt.query.filter_by(submission_id=selected.id).first()
@@ -110,11 +123,20 @@ def workspace_reports():
             form_kinds=list(hub_reports.FORM_KINDS), form_labels=hub_reports.FORM_LABELS,
             form_urls=_form_urls(selected, url_for('workspaces.reports', year=selected.year,
                 quarter=selected.quarter or 0, record=selected.id)),
+            eligible_activities=[dict(id=event.id, title=event.title,
+                reference=hub_tracking.reference_for_activity(event.id)) for event in candidates if event.id not in existing_ids],
+            include_url=(url_for('hub_reports.include_activities', report_id=selected.id)
+                if editable and selected.scope == 'quarterly' and selected.quarter else None),
+            evidence_complete=(all(not hub_reports.evidence_gaps(item.activity_id) for item in included_items)
+                if editable and included_items else saved.get('evidence_complete')),
+            endorsed_by=(next((entry.actor_label for entry in hub_tracking.timeline(selected.reference)
+                if entry.version == selected.version and entry.action == 'report_endorsed'), None)),
             frozen={key: saved[key] for key in ('overall_count', 'attendance_verified', 'beneficiary_encounters')
                     if key in saved},
             exclusions=selected.exclusions or [],
             items=[dict(id=item.id, activity_id=item.activity_id,
-                title=item.event.title if item.event else 'Activity unavailable',
+                reference=snapshot_items.get(item.activity_id, {}).get('reference') or hub_tracking.reference_for_activity(item.activity_id),
+                title=snapshot_items.get(item.activity_id, {}).get('title') or (item.event.title if item.event else 'Activity unavailable'),
                 category=item.category, conducted=item.conducted,
                 participated=item.participated,
                 beneficiary_encounters=item.beneficiary_encounters,
@@ -173,10 +195,37 @@ def workspace_reports():
             consolidation = ConsolidatedReport.query.filter_by(id=consolidation_id).first()
             if consolidation is None:
                 return _error('Consolidation version not found.', 404)
+            saved_package = dict(consolidation.frozen or {})
+            receipt = dict(saved_package.get('package_receipt') or {})
+            document = receipt.pop('document', None)
+            if receipt:
+                saved_package['package_receipt'] = receipt
+            receipt_urls = None
+            if document:
+                from app.services import hub_documents as docs
+                token = docs.make_token('consolidation_receipt', consolidation)
+                receipt_urls = dict(name=document.get('name', 'Receipt evidence'),
+                    file=url_for('hub.document_file', token=token),
+                    view=docs.viewer_url(token),
+                    download=url_for('hub.document_download', token=token))
+            source_rows = []
+            for source in saved_package.get('sources') or []:
+                row = HubReport.query.filter_by(reference=source.get('reference'),
+                    version=source.get('version')).filter(
+                        HubReport.status.in_(('endorsed', 'submitted', 'superseded'))).first()
+                source_rows.append(dict(reference=source.get('reference'), version=source.get('version'),
+                    campus=campus_names.get(source.get('campus_id'), 'Unassigned'),
+                    campus_id=source.get('campus_id'), period=source.get('period'),
+                    activity_count=((row.frozen or {}).get('overall_count') if row else None),
+                    url=(url_for('workspaces.reports', tab='reports', year=row.year,
+                        quarter=row.quarter or 0, record=row.id) if row else None)))
             selected_consolidation = dict(id=consolidation.id,
                 reference=consolidation.reference, version=consolidation.version,
                 year=consolidation.year, quarter=consolidation.quarter,
-                status=consolidation.status, frozen=consolidation.frozen or {},
+                status=consolidation.status, frozen=saved_package, sources=source_rows,
+                receipt_urls=receipt_urls,
+                workflow_url=(url_for('hub_reports.consolidation_workflow',
+                    consolidation_id=consolidation.id) if current_user.role == 'director' else None),
                 endorse_url=(url_for('hub_reports.consolidation_endorse',
                     consolidation_id=consolidation.id) if current_user.role == 'director' and
                     consolidation.status == 'draft' and consolidation.frozen else None),

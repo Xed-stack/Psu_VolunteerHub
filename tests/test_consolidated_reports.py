@@ -74,6 +74,43 @@ def pdf(name='proposal.pdf'):
     return (io.BytesIO(b'%PDF-1.4 sample'), name)
 
 
+def test_consolidation_onward_workflow_and_receipt_privacy(app):
+    with app.app_context():
+        package = ConsolidatedReport(reference='CR-WORKFLOW', version=1, year=2026,
+            quarter=4, status='draft', selected_report_ids=[],
+            frozen={'overall_count': 3, 'sources': [], 'activities': []})
+        db.session.add(package)
+        db.session.commit()
+        client = login(app.test_client(), app, 'director')
+        url = f'/hub/reports/consolidation/{package.id}/workflow'
+        submission = dict(action='submission', submission_reference='TX-2026-01', submitted_at='2026-12-01')
+        assert client.post(url, data=submission).status_code == 409
+        package.status = 'endorsed'
+        db.session.commit()
+        assert client.post(url, data=dict(action='receipt', receipt_reference='R-1', received_at='2026-12-02')).status_code == 409
+        assert client.post(url, data=submission).status_code == 302
+        assert client.post(url, data=submission).status_code == 409
+        assert client.post(url, data=dict(action='receipt', receipt_reference='R-1', received_at='2026-11-30')).status_code == 400
+        assert client.post(url, data=dict(action='receipt', receipt_reference='R-1', received_at='2026-12-02', receipt_document=pdf('receipt.pdf'))).status_code == 302
+        assert client.post(url, data={'action': 'review'}).status_code == 302
+        db.session.refresh(package)
+        assert package.frozen['overall_count'] == 3
+        assert package.frozen['package_receipt']['reviewed_by'] == app.extra['users']['director']
+        assert client.post(url, data={'action': 'correction', 'reason': 'Receipt scan is unclear.'}).status_code == 302
+        db.session.refresh(package)
+        assert 'reviewed_at' not in package.frozen['package_receipt']
+        assert package.frozen['package_receipt']['correction_reason'] == 'Receipt scan is unclear.'
+        assert client.post(url, data={'action': 'receipt_evidence', 'receipt_document': pdf('clear-receipt.pdf')}).status_code == 302
+        db.session.refresh(package)
+        assert 'correction_reason' not in package.frozen['package_receipt']
+        payload = client.get(f'/api/v1/workspaces/reports?year=2026&quarter=4&consolidation_id={package.id}').get_json()['selected_consolidation']
+        assert 'document' not in payload['frozen']['package_receipt']
+        assert client.get(payload['receipt_urls']['file']).status_code == 200
+        client = login(app.test_client(), app, 'coordinator_a')
+        assert client.post(url, data=submission).status_code == 403
+        assert client.get(payload['receipt_urls']['file']).status_code == 403
+
+
 def make_call(app, campus_id=None):
     memo = CallMemorandum(reference='MEM-CON-0001', title='Extension Agenda call',
                           target_campuses=[], document={'name': 'memo.pdf', 'path': 'x'},
@@ -86,6 +123,41 @@ def make_call(app, campus_id=None):
     db.session.add_all([memo, call])
     db.session.flush()
     return call
+
+
+def test_quarterly_draft_can_include_only_ready_campus_activities(app):
+    from app.models.simple_hub import ActivityEvidenceDecision
+    with app.app_context():
+        report = make_report(app)
+        original_id = report.activity_ids[0]
+        report.exclusions = [{'activity_id': original_id, 'reason': 'Outside the reported scope'}]
+        ready = make_event(app, title='Later completed activity')
+        db.session.add(ActivityEvidenceDecision(activity_id=ready.id, kind='terminal_report',
+            status='required', document={'name': 'latest-terminal.pdf', 'path': 'latest.pdf', 'version': 2}))
+        other = make_event(app, campus_id=app.extra['campus_b'])
+        incomplete = make_event(app, title='Evidence pending', evidence=False)
+        db.session.commit()
+        client = login(app.test_client(), app, 'coordinator_a')
+        url = f'/hub/reports/{report.id}/include-activities'
+        assert client.post(url, data={'activity_id': [other.id]}).status_code == 409
+        assert client.post(url, data={'activity_id': [incomplete.id]}).status_code == 409
+        assert client.post(url, data={'activity_id': [ready.id]}).status_code == 302
+        assert client.post(url, data={'activity_id': [ready.id]}).status_code == 302
+        assert HubReportItem.query.filter_by(report_id=report.id, activity_id=ready.id).count() == 1
+        added = HubReportItem.query.filter_by(report_id=report.id, activity_id=ready.id).one()
+        assert added.evidence_versions['terminal_report']['name'] == 'latest-terminal.pdf'
+        assert added.evidence_versions['terminal_report']['version'] == 2
+        assert report.exclusions == [{'activity_id': original_id, 'reason': 'Outside the reported scope'}]
+        assert report.actual['reported_volunteers'] == '18'
+        payload = client.get(f'/api/v1/workspaces/reports?year=2026&quarter=1&record={report.id}').get_json()
+        assert payload['quarter'] == 1 and payload['selected']['quarter'] == 4
+        assert payload['selected']['item_count'] == 1
+        assert all(item['id'] != ready.id for item in payload['selected']['eligible_activities'])
+        report.status = 'endorsed'
+        db.session.commit()
+        assert client.post(url, data={'activity_id': [ready.id]}).status_code == 409
+        client = login(app.test_client(), app, 'coordinator_b')
+        assert client.post(url, data={'activity_id': [ready.id]}).status_code == 403
 
 
 def make_event(app, title='Activity', campus_id=None, attendance=True, evidence=True):

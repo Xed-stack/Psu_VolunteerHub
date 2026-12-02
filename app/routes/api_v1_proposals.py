@@ -186,7 +186,7 @@ def workspace_proposals():
                 coverage=coverage,
                 call_count=len(calls), open_count=sum(bool(row.is_open) for row in calls),
                 deadline=(calls[0].deadline_at.isoformat() if calls and calls[0].deadline_at else None),
-                url=_record_url('hub.call_detail', 'call_id', memo.id, tab, year, campus_id)))
+                url=_record_url('workspaces.annual', 'record', memo.id, tab, year, campus_id)))
         if record_id:
             memo = CallMemorandum.query.filter(CallMemorandum.id == record_id, memo_year == year).first()
             targets = {int(value) for value in (memo.target_campuses or [])
@@ -253,7 +253,7 @@ def workspace_proposals():
                         row.commitment_submitted_at.isoformat() if row.commitment_submitted_at else None))
                     for row in periods],
                 document=document,
-                url=_record_url('hub.call_detail', 'call_id', memo.id, tab, year, campus_id))
+                url=_record_url('workspaces.annual', 'record', memo.id, tab, year, campus_id))
 
     elif tab == 'submissions':
         proposals = DepartmentProposal.query.join(ProposalCall).filter(call_year == year)
@@ -393,7 +393,7 @@ def workspace_proposals():
             endorsed_by=(db.session.get(User, row.endorsed_by_id).name
                          if getattr(row, 'endorsed_by_id', None) and db.session.get(User, row.endorsed_by_id) else '—'),
             endorsed_on=(row.endorsed_at.isoformat() if getattr(row, 'endorsed_at', None) else None),
-            call_id=row.call_id, url=_record_url('hub.masterlist_detail', 'masterlist_id',
+            call_id=row.call_id, url=_record_url('workspaces.annual', 'record',
                 row.id, tab, year, campus_id, call_id)) for row in masterlists]
         if record_id:
             masterlist = next((row for row in masterlists if row.id == record_id), None)
@@ -409,8 +409,19 @@ def workspace_proposals():
             for item in masterlist.items:
                 proposal = item.proposal
                 approval = approvals.get(item.proposal_id)
-                document_url = (docs.viewer_url(docs.make_token('coverage', approval), back)
-                    if approval and (approval.document or approval.batch_document_id) else None)
+                evidence = None
+                document_url = None
+                if approval and (approval.document or approval.batch_document_id):
+                    token = docs.make_token('coverage', approval)
+                    descriptor = approval.document or (approval.batch_document.document
+                        if getattr(approval, 'batch_document', None) else None)
+                    if not descriptor and approval.batch_document_id:
+                        batch = db.session.get(ApprovalDocument, approval.batch_document_id)
+                        descriptor = batch.document if batch else None
+                    document_url = docs.viewer_url(token, back)
+                    evidence = dict(name=(descriptor or {}).get('name', 'Approval document'),
+                        file_url=url_for('hub.document_file', token=token),
+                        download_url=url_for('hub.document_download', token=token))
                 proposal_document = None
                 if proposal and proposal.document:
                     proposal_token = docs.make_token('proposal', proposal)
@@ -430,7 +441,7 @@ def workspace_proposals():
                     decision_date=approval.decision_date.isoformat() if approval and approval.decision_date else None,
                     covered_revision=approval.covered_revision if approval else None,
                     batch_document_id=approval.batch_document_id if approval else None,
-                    evidence_url=document_url, covered=item.proposal_id not in missing_ids))
+                    evidence_url=document_url, evidence=evidence, covered=item.proposal_id not in missing_ids))
             selected = dict(kind='masterlist', id=masterlist.id, call_id=masterlist.call_id,
                 reference=masterlist.reference, version=masterlist.version,
                 campus=campus_names.get(masterlist.campus_id, 'Unassigned'),
@@ -458,7 +469,7 @@ def workspace_proposals():
                         if reviewing else None),
                     record_approval=(url_for('hub.approval_record', masterlist_id=masterlist.id)
                         if reviewing else None)),
-                url=_record_url('hub.masterlist_detail', 'masterlist_id', masterlist.id,
+                url=_record_url('workspaces.annual', 'record', masterlist.id,
                     tab, year, campus_id, call_id))
 
     masterlist_scope = ProposalMasterlist.query.join(ProposalCall).filter(call_year == year)
@@ -470,14 +481,14 @@ def workspace_proposals():
     cycle_years = []
     reporting_deadline = None
     next_annual_call = None
-    if current_user.role in ('director', 'admin') and tab == 'call':
+    if current_user.role in ('director', 'admin') and tab in ('call', 'masterlist'):
         existing_years = {
             int(value) for value, in db.session.query(memo_year).distinct() if value is not None
         }
         current_year = local_now().year
         available_years = existing_years | {year, current_year, current_year + 1}
         next_year = year + 1
-        if (current_user.role == 'director' and next_year <= 2100
+        if (tab == 'call' and current_user.role == 'director' and next_year <= 2100
                 and next_year not in existing_years
                 and any(row['status_label'] == 'Published' for row in rows)):
             next_annual_call = dict(year=next_year, url=url_for(

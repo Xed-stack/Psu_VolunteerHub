@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionForm } from '../shared/ActionForm';
+import { useInlineNavigation } from '../shared/useInlineNavigation';
 import './staff.css';
 
 type Partner = { id: number; name: string; contact_name: string; status: string;
@@ -73,6 +74,7 @@ function formatNumber(value: number | string | undefined) {
 function StaffApp() {
   const screen = root?.dataset.screen || 'management';
   const [data, setData] = useState<StaffData | null>(null);
+  useInlineNavigation(root, ['record', 'goal', 'agency_id', 'detail', 'detail_page', 'link_campus', 'link_page'], data);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(true);
   const query = currentQuery();
@@ -107,7 +109,7 @@ function StaffApp() {
     }
     void load();
     return () => controller.abort();
-  }, [screen]);
+  }, [screen, query.toString()]);
 
   function filters(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -143,14 +143,16 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
     <div className="ac-table-wrap" tabIndex={0} role="region" aria-label="Activity records">
       <table><thead><tr><th scope="col">Activity title</th><th scope="col">Unit</th><th scope="col">Schedule range</th>
         <th scope="col">Workflow state</th><th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
-        <tbody>{visible.length ? visible.map(item => <tr key={item.id} onClick={() => openRecord(item.id)}>
+        <tbody>{visible.length ? visible.map(item => <tr key={item.id} onClick={event => {
+          if (!(event.target as HTMLElement).closest('a,button,input,select,textarea')) openRecord(item.id);
+        }}>
           <th scope="row"><span className="ac-row-title">{item.title}</span>
             <span className="ac-row-meta">{item.campus || 'Campus not recorded'} · {item.department || item.category || 'Unit not recorded'}</span></th>
           <td>{item.department || item.category || 'Not recorded'}</td>
           <td>{item.date ? `${formatDate(item.date)}${item.end_date ? `–${formatDate(item.end_date)}` : ''}` : 'Not recorded'}</td>
           <td><span className={`ac-badge ac-badge--${item.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>{item.status}</span></td>
           <td>Not recorded in this view</td>
-          <td><a className="ac-action" href={recordUrl(item.id)} onClick={event => event.stopPropagation()}>Open record</a></td>
+          <td><a className="ac-action" href={recordUrl(item.id)}>Open record</a></td>
         </tr>) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
     </div>
@@ -264,7 +266,9 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
         <th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
         <tbody>{visible.length ? visible.map(item => {
           const summary = item.summary || { registered: 0, present: 0, uploaded: 0, gaps: 0, stage: item.status, next_action: 'Edit details' };
-          return <tr key={item.id} className="ac-selectable-row" onClick={() => openRecord(item.id)}
+          return <tr key={item.id} className="ac-selectable-row" onClick={event => {
+            if (!(event.target as HTMLElement).closest('a,button,input,select,textarea')) openRecord(item.id);
+          }}
             onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openRecord(item.id); } }}
             tabIndex={0} aria-label={`Open activity record: ${item.title}`}>
             <th scope="row"><span className="ac-row-title">{item.title}</span>
@@ -274,8 +278,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
             <td><span className={`ac-badge ac-badge--${String(summary.stage).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{summary.stage}</span></td>
             <td>{summary.registered} registered{summary.present ? ` · ${summary.present} recorded present` : ''}{summary.uploaded ? ` · ${summary.uploaded} evidence file${summary.uploaded === 1 ? '' : 's'}` : ''}{summary.gaps ? ` · ${summary.gaps} outstanding` : ''}</td>
             <td><a className="ac-action" href={recordUrl(item.id, summary.next_action === 'Complete evidence'
-              ? 'documents' : summary.next_action === 'View report' ? 'results' : undefined)}
-              onClick={event => event.stopPropagation()}>{summary.next_action}</a></td>
+              ? 'documents' : summary.next_action === 'View report' ? 'results' : undefined)}>{summary.next_action}</a></td>
           </tr>;
         }) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
@@ -441,7 +444,7 @@ function ActivitiesApp() {
   const role = root?.dataset.role || '';
   const tabs = [['all', 'All activities'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['past', 'Past'], ['cancelled', 'Cancelled']];
   const selected = payload?.selected;
-  if ((filters.compose && !payload?.start?.form) || busy) return <div className="activities-page" role="status" aria-live="polite">Loading activity details…</div>;
+  if (!payload && busy) return <div className="activities-page" role="status" aria-live="polite">Loading activity details…</div>;
   const workflow = selected?.workflow;
   const steps = ['Preparation', 'Scheduled', 'Delivery', 'Reporting'];
   const currentStep = workflow?.stage.startsWith('Report') || workflow?.stage === 'Ready for Reporting'

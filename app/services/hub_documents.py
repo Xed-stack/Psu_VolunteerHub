@@ -10,15 +10,16 @@ from werkzeug.utils import secure_filename
 
 from app.models import db
 from app.models.simple_hub import (ApprovalDocument, CallMemorandum, DepartmentProposal, ApprovalRecord,
-                                   ProposalMasterlist, HubReport, EvidenceTemplate)
+                                   ProposalMasterlist, HubReport, EvidenceTemplate, ConsolidatedReport)
 
 INLINE_TYPES = {'.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg',
                 '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
 KINDS = {'memorandum': CallMemorandum, 'proposal': DepartmentProposal,
-         'coverage': ApprovalRecord, 'report_form': HubReport, 'template': EvidenceTemplate}
+         'coverage': ApprovalRecord, 'report_form': HubReport, 'template': EvidenceTemplate,
+         'consolidation_receipt': ConsolidatedReport}
 LABELS = {'memorandum': 'Call Memorandum', 'proposal': 'Department Proposal',
           'coverage': 'Approval Evidence', 'report_form': 'Report Evidence',
-          'template': 'Working Form Template'}
+          'template': 'Working Form Template', 'consolidation_receipt': 'Consolidation receipt'}
 
 
 class DocumentProblem(Exception):
@@ -78,6 +79,10 @@ def _authorize(kind, record, claims):
     if not current_user.is_authenticated:
         raise DocumentProblem('Sign in to open this document.', 401)
     role = current_user.role
+    if kind == 'consolidation_receipt':
+        if role not in ('director', 'admin'):
+            raise DocumentProblem('Only the Director can access package receipt evidence.', 403)
+        return
     campus_id = _campus_id(kind, record)
     if role == 'coordinator':
         if not campus_id or current_user.campus_id != campus_id:
@@ -95,6 +100,8 @@ def _authorize(kind, record, claims):
 
 
 def _descriptor(kind, record, key=''):
+    if kind == 'consolidation_receipt':
+        return ((record.frozen or {}).get('package_receipt') or {}).get('document')
     if kind == 'report_form':
         item = (record.form_statuses or {}).get(key, {})
         document = item.get('document') if isinstance(item, dict) else None
@@ -136,7 +143,7 @@ def resolve(token):
     suffix = Path(str(descriptor['name'])).suffix.lower()
     mime = INLINE_TYPES.get(suffix)
     return dict(kind=kind, record=record, reference=getattr(record, 'reference', ''),
-                version=int(record.version), name=str(descriptor['name']), path=path,
+                version=int(getattr(record, 'version', None) or 1), name=str(descriptor['name']), path=path,
                 mime=mime, inline=bool(mime),
                 label=LABELS[kind])
 
