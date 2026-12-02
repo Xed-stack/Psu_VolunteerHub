@@ -4,14 +4,11 @@ Every check uses create_app('testing') with in-memory SQLite and a disposable
 upload folder. No running server, configured database, migration, seeding of a
 real database, or write outside pytest's tmp_path is involved.
 """
-import io
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from flask import g
 
-from app import create_app
 from app.models import db
 from app.models.event import Attendance, Campus, Event, Milestone, Registration
 from app.models.notification import Notification
@@ -24,17 +21,13 @@ from app.models.simple_hub import (ActivityEvidenceDecision, ApprovalDocument, A
                                    ProposalCall, ProposalMasterlist, ProposalUnitReview,
                                    ReportExport, ReportingDeadline, UniversityCalendar,
                                    WorkflowAction)
-from app.routes import hub_public
 from app.services import hub_analytics, hub_calendar, hub_categories, hub_documents as docs
 from app.services import hub_reports as reports
 from app.services import hub_tracking as tracking
 from app.services.activity_workflow import local_now
 
-YEAR = local_now().year
-
-
-def pdf(name='document.pdf'):
-    return (io.BytesIO(b'%PDF-1.4 consolidated e2e'), name)
+from tests.hub_test_helpers import (YEAR, pdf, login, anon, data_for, make_activity,
+                                    complete_event)
 
 
 def correction_deadline():
@@ -44,58 +37,6 @@ def correction_deadline():
 def past_event(hub, days=20):
     start = local_now() - timedelta(days=days)
     return start, start + timedelta(days=1)
-
-
-@pytest.fixture
-def hub(tmp_path):
-    app = create_app('testing')
-    app.config['PRIVATE_UPLOAD_FOLDER'] = str(tmp_path)
-    app.config['SERVER_NAME'] = 'localhost'
-    with app.app_context():
-        db.create_all()
-        campuses = {}
-        for name in ('Lingayen', 'Urdaneta'):
-            campuses[name] = Campus.query.filter_by(name=name).first()
-            assert campuses[name] is not None
-        users = {}
-        for key, role, campus in (('director', 'director', 'Lingayen'),
-                                  ('coordinator_l', 'coordinator', 'Lingayen'),
-                                  ('coordinator_u', 'coordinator', 'Urdaneta'),
-                                  ('volunteer', 'volunteer', 'Lingayen')):
-            user = User(name=key, email=f'e2e-{key}@test.invalid', role=role,
-                        campus_id=campuses[campus].id, sex='male')
-            user.set_password('a-strong-password')
-            db.session.add(user)
-            db.session.flush()
-            users[key] = user.id
-        unit = ImplementingUnit(campus_id=campuses['Lingayen'].id, kind='college',
-                                name='College of Arts, Sciences and Letters (CASL)',
-                                is_verified=True, source='Seeded unit directory')
-        db.session.add(unit)
-        db.session.commit()
-        folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / 'evidence.pdf').write_bytes(b'%PDF-1.4 consolidated e2e')
-        app.extra = dict(users=users, campuses=campuses, unit_id=unit.id)
-        yield app
-
-
-def login(client, app, key=None):
-    g.pop('_login_user', None)
-    if key is None:
-        return client
-    user = db.session.get(User, app.extra['users'][key])
-    with client.session_transaction() as session:
-        session['_user_id'] = str(user.id)
-        session['_fresh'] = True
-        session['auth_version'] = user.auth_version
-    return client
-
-
-def anon(app):
-    g.pop('_login_user', None)
-    hub_public._ATTEMPTS.clear()
-    return app.test_client()
 
 
 def test_document_verification_is_bound_to_current_upload(hub):
@@ -135,15 +76,6 @@ def test_document_verification_is_bound_to_current_upload(hub):
         assert decision.document['verified_by_id'] == hub.extra['users']['coordinator_l']
         assert decision.document['milestone_id'] == current.id
         assert decision.document['verified_at']
-
-
-def data_for(title='Community outreach', unit_name='New Extension Unit', **extra):
-    data = dict(department_name=unit_name, proponent='Juan Dela Cruz', contact='09171234567',
-                email='unit@psu.edu', title=title,
-                planning_alignment='Supports Extension Agenda priority one',
-                proposal=pdf('proposal.pdf'))
-    data.update(extra)
-    return data
 
 
 def create_published_call(app):
@@ -280,44 +212,6 @@ def public_submit(app, call, title, **extra):
     status = client.get(f'/public/proposals/status/{proposal.receipt_token}')
     assert status.status_code == 200 and 'Version 1' in status.get_data(as_text=True)
     return proposal
-
-
-def make_activity(app, proposal, title, start=None, end=None, status='draft'):
-    start = start or datetime.utcnow() + timedelta(days=7)
-    end = end or start + timedelta(days=1)
-    event = Event(title=title, description='Created from a confirmed proposal.', date=start,
-                  end_date=end, slots=10, category='Health', campus_id=proposal.campus_id,
-                  lifecycle_status=status, created_by_id=app.extra['users']['coordinator_l'])
-    db.session.add(event)
-    db.session.flush()
-    link = HubActivityLink(reference=f'ACT-{proposal.id}-{event.id}', event_id=event.id,
-                           proposal_id=proposal.id, proposal_version=proposal.version,
-                           campus_id=proposal.campus_id,
-                           campus=db.session.get(Campus, proposal.campus_id).name,
-                           unit=proposal.department_name, annual_cycle=YEAR,
-                           planning_alignment=proposal.planning_alignment)
-    db.session.add(link)
-    db.session.flush()
-    tracking.record_action(link.reference, 1, 'activity_draft', 'Created activity draft',
-                           actor_id=app.extra['users']['coordinator_l'])
-    db.session.commit()
-    return link
-
-
-def complete_event(app, event, evidence=True, attendance=True):
-    if attendance:
-        registration = Registration(event_id=event.id,
-                                    user_id=app.extra['users']['volunteer'], status='completed')
-        db.session.add(registration)
-        db.session.flush()
-        db.session.add(Attendance(registration_id=registration.id, event_id=event.id,
-                                  user_id=app.extra['users']['volunteer'], status='present'))
-    if evidence:
-        db.session.add(Milestone(event_id=event.id, filename='evidence.pdf',
-                                 upload_path='proposals/evidence.pdf',
-                                 category='terminal_report',
-                                 uploaded_by_id=app.extra['users']['coordinator_l']))
-    db.session.commit()
 
 
 def test_full_two_campus_journey(hub):
