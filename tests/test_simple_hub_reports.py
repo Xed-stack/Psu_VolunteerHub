@@ -11,7 +11,7 @@ from app.models.event import Attendance, Campus, Event, Milestone, Registration
 from app.models.user import User
 from app.models.simple_hub import (EvidenceTemplate, HubActivityLink, HubReport,
                                    HubReportItem, ReportExport, DepartmentProposal,
-                                   ProposalCall, CallMemorandum)
+                                   ProposalCall, CallMemorandum, ActivityEvidenceDecision)
 from app.services import hub_reports as reports
 from app.services import hub_tracking as tracking
 
@@ -65,6 +65,9 @@ def make_event(app, title='Quarter activity', campus_id=None):
     db.session.add(Milestone(event_id=event.id, filename='evidence.pdf',
                              upload_path='proposals/evidence.pdf', category='terminal_report',
                              uploaded_by_id=app.extra['users']['coordinator_a']))
+    db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind='terminal_report',
+        status='required', reason='Completed activity report',
+        document={'name': 'evidence.pdf', 'path': 'proposals/evidence.pdf'}))
     registration = Registration(event_id=event.id,
                                 user_id=app.extra['users']['volunteer'], status='completed')
     db.session.add(registration)
@@ -80,7 +83,11 @@ def make_report(app, status='draft', events=None, version=1, source=None):
     report = HubReport(reference=f'QR-TEST-{version}', version=version, campus_id=app.extra['campus_a'],
         year=2026, quarter=4, scope='quarterly', title='Quarterly report', status=status,
         activity_ids=[event.id for event in events], replaces_id=source.id if source else None,
-        expected={'beneficiaries': '120'}, actual={'reported_volunteers': '18'})
+        expected={'beneficiaries': '120', 'beneficiary_groups': 'Residents',
+                  'volunteers': '20', 'services': 'Health outreach', 'outcomes': 'Improved access'},
+        actual={'beneficiaries': '135', 'beneficiary_groups': 'Residents',
+                'reported_volunteers': '18', 'services': 'Health outreach',
+                'outcomes': '135 people served'})
     db.session.add(report)
     db.session.flush()
     for event in events:
@@ -108,6 +115,25 @@ def test_form_requirement_logic(app):
         with pytest.raises(ValueError):
             reports.validate_form_statuses({'unknown': {'status': 'required',
                                                         'document': {'name': 'x', 'path': 'y'}}})
+
+
+def test_photo_only_activity_needs_terminal_decision_or_reasoned_na(app):
+    with app.app_context():
+        event = make_event(app, 'Photo only')
+        Milestone.query.filter_by(event_id=event.id).one().category = 'photo'
+        decision = ActivityEvidenceDecision.query.filter_by(
+            activity_id=event.id, kind='terminal_report').one()
+        db.session.delete(decision)
+        db.session.commit()
+        assert 'Terminal report applicability not recorded' in reports.evidence_gaps(event.id)
+        assert event.id not in {row.id for row in reports.eligible_activities(
+            event.campus_id, 2026, 4)}
+        db.session.add(ActivityEvidenceDecision(activity_id=event.id,
+            kind='terminal_report', status='not_applicable', reason='Photo record is the authorized evidence.'))
+        db.session.commit()
+        assert reports.evidence_gaps(event.id) == []
+        assert event.id in {row.id for row in reports.eligible_activities(
+            event.campus_id, 2026, 4)}
 
 
 def test_expected_actual_separation_and_attendance_distinction(app):
@@ -200,6 +226,57 @@ def test_endorsement_freeze_return_revision_and_privacy(app):
         assert [row.version for row in versions] == [1, 2]
         assert versions[1].replaces_id == report.id
         assert report.status == 'returned'
+
+
+def test_endorsement_rechecks_required_documents_and_freezes_endorsed_identity(app):
+    with app.app_context():
+        report = make_report(app)
+        report.form_statuses = {'terminal_report': {'status': 'required', 'reason': 'Campus report'}}
+        db.session.commit()
+        coordinator = login(app.test_client(), app, 'coordinator_a')
+        rejected = coordinator.post(f'/hub/reports/{report.id}/endorse')
+        assert rejected.status_code == 409
+        assert report.status == 'draft' and not report.frozen
+
+        report.form_statuses = {'terminal_report': {'status': 'required', 'reason': 'Campus report',
+            'document': {'name': 'evidence.pdf', 'path': 'evidence.pdf'}}}
+        db.session.commit()
+        assert coordinator.post(f'/hub/reports/{report.id}/endorse').status_code == 302
+        assert report.status == report.frozen['status'] == 'endorsed'
+        assert report.frozen['endorsed_at'] == report.endorsed_at.isoformat()
+        assert report.frozen['beneficiary_encounters'] is None
+
+
+def test_quarterly_endorsement_requires_core_results(app):
+    with app.app_context():
+        report = make_report(app)
+        report.actual = {'beneficiaries': '135'}
+        db.session.commit()
+        coordinator = login(app.test_client(), app, 'coordinator_a')
+        response = coordinator.post(f'/hub/reports/{report.id}/endorse')
+        assert response.status_code == 409
+        assert b'actual results' in response.data.lower()
+        assert report.status == 'draft' and not report.frozen
+
+
+def test_frozen_beneficiary_total_stays_unknown_until_all_items_have_counts(app):
+    with app.app_context():
+        report = make_report(app, events=[make_event(app, 'First'), make_event(app, 'Second')])
+        report.items[0].beneficiary_encounters = 3
+        report.items[1].beneficiary_encounters = None
+        assert reports.build_frozen(report)['beneficiary_encounters'] is None
+        report.items[1].beneficiary_encounters = 0
+        assert reports.build_frozen(report)['beneficiary_encounters'] == 3
+
+
+def test_not_applicable_volunteer_count_is_not_a_consolidated_number(app):
+    with app.app_context():
+        report = make_report(app, status='endorsed')
+        report.actual = {**report.actual, 'reported_volunteers': 'N/A'}
+        report.frozen = reports.build_frozen(report)
+        db.session.commit()
+        package = reports.build_consolidation([report], 2026, 4)
+        assert package.frozen['reported_volunteers'] is None
 
 
 def test_director_exports_frozen_version_and_ovprei(app):

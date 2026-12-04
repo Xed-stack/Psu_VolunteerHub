@@ -126,6 +126,13 @@ def test_e2e_smoke_flow(hub):
             campus_id=hub.extra['campuses']['Lingayen'].id, scope='quarterly').first()
         assert quarterly is not None
         assert quarterly.status == 'draft'
+        assert coord.post(f'/hub/reports/{quarterly.id}/results', data={
+            'expected.beneficiaries': '25', 'expected.beneficiary_groups': 'Residents',
+            'expected.volunteers': '5', 'expected.services': 'Community outreach',
+            'expected.outcomes': 'Service delivered',
+            'actual.beneficiaries': '25', 'actual.beneficiary_groups': 'Residents',
+            'actual.reported_volunteers': '5', 'actual.services': 'Community outreach',
+            'actual.outcomes': 'Service delivered'}).status_code == 302
         endorsed_report = coord.post(f'/hub/reports/{quarterly.id}/endorse')
         assert endorsed_report.status_code == 302, endorsed_report.get_data(as_text=True)[:400]
         db.session.refresh(quarterly)

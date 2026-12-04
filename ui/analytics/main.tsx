@@ -156,45 +156,6 @@ function DataTable({ label, columns, rows }: { label: string; columns: string[];
   </div>;
 }
 
-function VersionTable({ label, rows }: { label: string; rows: Metric[] }) {
-  return <DataTable label={label} columns={['Version', 'Status', 'Period and Coverage']} rows={
-    rows.map(row => [<a href={row.url}>{row.label}</a>, value(row.value), row.note])} />;
-}
-
-function AnalyticsOverview({ data }: { data: Analytics }) {
-  const results = data.endorsed;
-  return <>
-    <section className="analytics-panel" aria-labelledby="analytics-live">
-      <h2 id="analytics-live">Live Activity Results</h2>
-      <Metrics metrics={data.live} />
-      {data.dimensions.map(group => <details key={group.label}>
-        <summary>{group.label} Breakdown</summary>
-        <DataTable label={`${group.label} results`} columns={[group.label, 'Activities']}
-          rows={group.rows.map(row => [
-            row.url ? <a href={row.url}>{row.name}</a> : row.name, value(row.count),
-          ])} />
-        <p><a href={group.url}>Open Filtered Activity Records</a></p>
-      </details>)}
-    </section>
-    <section className="analytics-panel" aria-labelledby="analytics-endorsed">
-      <h2 id="analytics-endorsed">Endorsed Accomplishments</h2>
-      <Metrics metrics={[
-        { label: 'Activities', value: results.activities, url: '#current-versions', note: 'One count per contributing activity.' },
-        { label: 'Beneficiaries Reached', value: results.beneficiaries, url: '#current-versions', note: 'Individuals may be counted across activities.' },
-        { label: 'Recorded Present', value: results.recorded_present, url: '#current-versions', note: 'Attendance records show presence.' },
-        { label: 'Number of Actual Volunteers', value: results.reported_volunteers, url: '#current-versions', note: 'Count entered in the endorsed reports.' },
-      ]} />
-      <h3>Indicator Categories</h3>
-      <DataTable label="Indicator totals" columns={['Code', 'Category', 'Activities']}
-        rows={results.categories.map(row => [row.code, row.label, value(row.count)])} />
-      <h3 id="current-versions">Current Endorsed Versions</h3>
-      <VersionTable label="Current endorsed versions" rows={results.versions} />
-      <h3>Superseded Versions</h3>
-      <VersionTable label="Superseded versions" rows={results.history} />
-    </section>
-  </>;
-}
-
 function AnnualComparison({ data }: { data: Analytics['annual'] }) {
   return <section className="analytics-panel" aria-labelledby="annual-title">
     <p className="analytics-kicker">{year} Calendar Year</p>

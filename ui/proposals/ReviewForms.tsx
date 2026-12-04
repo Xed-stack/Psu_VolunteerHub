@@ -45,7 +45,8 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
     const form = event.currentTarget;
     const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     try {
-      const response = await fetch(submitter?.formAction || form.action, {
+      const action = submitter?.hasAttribute('formaction') ? submitter.formAction : form.action;
+      const response = await fetch(action, {
         method: 'POST', body: new FormData(form), credentials: 'same-origin',
         headers: { Accept: 'application/json' },
       });

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useInlineNavigation } from '../shared/useInlineNavigation';
 import { createRoot } from 'react-dom/client';
 import './calendar.css';
@@ -179,87 +179,16 @@ function CalendarApp() {
     return next.toString();
   }
 
-  function applyFilters(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const values = new FormData(event.currentTarget);
-    const next = new URL(window.location.href);
-    next.searchParams.set('year', String(values.get('year')));
-    next.searchParams.set('month', String(values.get('month')));
-    next.searchParams.set('category', String(values.get('category') || ''));
-    const campus = String(values.get('campus_id') || '');
-    campus ? next.searchParams.set('campus_id', campus) : next.searchParams.delete('campus_id');
-    const status = String(values.get('status') || '');
-    status ? next.searchParams.set('status', status) : next.searchParams.delete('status');
-    next.searchParams.delete('day');
-    next.hash = '';
-    window.location.assign(next.toString());
-  }
-
   if (failure) return <section className="calendar-error" role="alert"><h1>Calendar unavailable</h1><p>{failure.message}</p>
     {failure.signIn && <a className="calendar-button" href={failure.signIn}>Sign in again</a>}
     <button className="calendar-button calendar-button--quiet" onClick={() => location.reload()}>Try again</button></section>;
 
-  const role = data?.role || root?.dataset.role || '';
-  const years = Array.from({ length: 9 }, (_, index) => Number(filters.year) - 4 + index).filter(year => year >= 1 && year <= 9999);
   if (data) return <div className="calendar-page" aria-busy={busy}>
     <CalendarBoard data={data} filters={filters} selectedDayUrl={selectedDayUrl} />
   </div>;
-  return <div className="calendar-page" aria-busy={busy}>
-    <p className="calendar-live" role="status" aria-live="polite">{busy ? 'Loading calendar…' : `${data?.total || 0} activities across ${data?.event_days || 0} days in ${data?.month_label}.`}</p>
-    <header className="calendar-header"><div><p className="calendar-kicker">{data?.scope.campus_name || (role === 'coordinator' ? 'Assigned campus' : 'All campuses')} · Activity schedule</p>
-      <h1>Calendar</h1><p>Browse activity dates and open existing activity records.</p></div>
-      <nav className="calendar-month-nav" aria-label="Calendar month navigation">
-        {data?.previous_url ? <a href={data.previous_url} aria-label="Previous month">← Previous</a> : <span aria-disabled="true">← Previous</span>}
-        <a href={data?.today_url || '#'}>Today</a>
-        {data?.next_url ? <a href={data.next_url} aria-label="Next month">Next →</a> : <span aria-disabled="true">Next →</span>}
-      </nav>
-    </header>
-    <form className="calendar-filters" onSubmit={applyFilters} aria-label="Calendar filters">
-      <label>Month<select name="month" defaultValue={filters.month}>{Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{new Intl.DateTimeFormat(undefined, { month: 'long' }).format(new Date(2020, i, 1))}</option>)}</select></label>
-      <label>Year<select name="year" defaultValue={filters.year}>{years.map(year => <option key={year} value={year}>{year}</option>)}</select></label>
-      {(role === 'director' || role === 'admin') && <label>Campus<select name="campus_id" defaultValue={filters.campus}>
-        <option value="">All campuses</option>{data?.campuses.map(campus => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>}
-      {role === 'coordinator' && <div className="calendar-fixed-scope"><span>Campus scope</span><strong>{data?.scope.campus_name || 'Assigned campus'}</strong></div>}
-      <label>Category<select name="category" defaultValue={filters.category}><option value="">All categories</option>
-        {data?.categories.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
-      <button className="calendar-button">Apply filters</button>
-    </form>
-
-    <section className="calendar-grid-panel" aria-labelledby="calendar-month-title">
-      <div className="calendar-grid-heading"><div><p className="calendar-kicker">{data?.month_short}</p><h2 id="calendar-month-title">{data?.month_label || 'Calendar month'}</h2></div>
-        <p>{data?.total || 0} schedules · {data?.event_days || 0} days</p></div>
-      <table className="calendar-month-grid"><caption className="calendar-sr-only">{data?.month_label || 'Selected month'} activity dates</caption>
-        <thead><tr>{(data?.weekdays || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']).map(day => <th scope="col" key={day}>{day}</th>)}</tr></thead>
-        <tbody>{(data?.weeks || []).map((week, weekIndex) => <tr key={`${data?.year}-${data?.month}-${weekIndex}`}>
-          {week.map((day, dayIndex) => {
-            const events = day ? data?.days[String(day)] || [] : [];
-            return <td className={`calendar-day${day === 0 ? ' calendar-day--outside' : ''}${day && day === data?.selected_day ? ' calendar-day--selected' : ''}`} key={`${weekIndex}-${dayIndex}`}>
-              {day > 0 ? <><div className="calendar-day-head"><a className="calendar-day-number" href={selectedDayUrl(day)}
-                aria-current={data?.selected_day === day ? 'date' : undefined}
-                aria-label={`Show activities for ${new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(Number(data?.year), Number(data?.month) - 1, day))}, ${data?.month_label} ${day}, ${data?.year}`}>{day}</a>{day === data?.today_day && <span className="calendar-today-mark">Today</span>}</div>
-                <ul>{events.slice(0, 3).map(item => <li key={item.id}><a className={`calendar-event${item.status === 'cancelled' ? ' calendar-event--cancelled' : ''}`} href={item.detail_url} title={item.title}>
-                  <span>{item.title}</span><small>{item.date ? formatTime(item.date) : 'Time not recorded'}{item.campus ? ` · ${item.campus}` : ''}</small></a></li>)}</ul>
-                {events.length > 3 && <a className="calendar-more" href={selectedDayUrl(day)}>+{events.length - 3} more</a>}
-                {events.length === 0 && <span className="calendar-empty-day">No activities</span>}
-              </> : <span aria-hidden="true">&nbsp;</span>}
-            </td>;
-          })}
-        </tr>)}</tbody>
-      </table>
-    </section>
-
-    {data?.selected_day && <section className="calendar-selected" aria-labelledby="calendar-selected-title">
-      <header><div><p className="calendar-kicker">Selected day · {data.selected_events.length} activities</p>
-        <h2 id="calendar-selected-title" tabIndex={-1}>{data.selected_label}</h2></div></header>
-      {data.selected_events.length ? <ul className="calendar-selected-list">{data.selected_events.map(item => <li key={item.id}>
-        <article><div className="calendar-selected-top"><span>{item.campus}</span><span className={`calendar-status${item.status === 'cancelled' ? ' calendar-status--cancelled' : ''}`}>{item.status}</span></div>
-          <h3>{item.title}</h3><dl><div><dt>Time</dt><dd>{item.date ? formatTime(item.date) : 'Not recorded'}{item.end_date ? ` – ${formatTime(item.end_date)}` : ''}</dd></div>
-            <div><dt>Category</dt><dd>{item.category || 'Not categorized'}</dd></div>{item.location && <div><dt>Location</dt><dd>{item.location}</dd></div>}</dl>
-          {item.sdgs.length > 0 && <p className="calendar-sdgs">{item.sdgs.map(goal => `SDG ${goal.number}: ${goal.name}`).join(' · ')}</p>}
-          <a className="calendar-button" href={item.detail_url}>Open activity record</a>
-        </article>
-      </li>)}</ul> : <p className="calendar-empty-selected">No activities are scheduled on this day.</p>}
-    </section>}
-  </div>;
+  return <section className="calendar-page" aria-busy={busy}>
+    <h1>Calendar</h1><p role="status">Loading calendar…</p>
+  </section>;
 }
 
 function formatTime(value: string) {

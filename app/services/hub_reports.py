@@ -19,6 +19,8 @@ FORM_KINDS = ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report
 FORM_LABELS = {'proposal': 'Proposal', 'post_evaluation': 'Post-activity evaluation',
                'impact_analysis': 'Impact analysis', 'terminal_report': 'Terminal report',
                'client_survey': 'Client satisfaction survey'}
+REQUIRED_EXPECTED_RESULTS = ('beneficiaries', 'beneficiary_groups', 'volunteers', 'services', 'outcomes')
+REQUIRED_ACTUAL_RESULTS = ('beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes')
 CALCULATION_VERSION = 'simple-hub-frozen-v1'
 UNCONFIGURED_DEADLINE = 'Reporting deadline not configured'
 
@@ -72,6 +74,18 @@ def validate_form_statuses(statuses, require_reason=False):
     return statuses
 
 
+def validate_quarterly_results(report):
+    """Require the core planned and observed results before endorsement."""
+    for group, fields in ((report.expected or {}, REQUIRED_EXPECTED_RESULTS),
+                          (report.actual or {}, REQUIRED_ACTUAL_RESULTS)):
+        missing = [field.replace('_', ' ') for field in fields
+                   if not str(group.get(field) or '').strip()]
+        if missing:
+            section = 'Expected' if fields == REQUIRED_EXPECTED_RESULTS else 'Actual'
+            raise ValueError(f'Complete {section.lower()} results before endorsement: '
+                             + ', '.join(missing) + '. Enter N/A where a measure does not apply.')
+
+
 def quarter_for(value):
     return (value.month - 1) // 3 + 1
 
@@ -90,13 +104,19 @@ def attendance_gaps(event_id):
 def evidence_gaps(event_id):
     """List missing evidence. Coordinator decisions take priority over legacy uploads."""
     decisions = ActivityEvidenceDecision.query.filter_by(activity_id=event_id).all()
+    terminal = next((row for row in decisions if row.kind == 'terminal_report'), None)
+    gaps = []
+    if terminal is None or terminal.status not in ('required', 'not_applicable'):
+        gaps.append('Terminal report applicability not recorded')
+    elif terminal.status == 'not_applicable' and not (terminal.reason or '').strip():
+        gaps.append('Terminal report not applicable needs a reason')
     required = [row for row in decisions if row.status == 'required']
     if required:
-        return [f'{row.kind}: required form has no document' for row in required
-                if not row.document]
-    if not evidence_count(event_id):
-        return ['No supporting evidence file recorded']
-    return []
+        gaps.extend(f'{row.kind}: required form has no document' for row in required
+                    if not row.document)
+    elif not evidence_count(event_id):
+        gaps.append('No supporting evidence file recorded')
+    return gaps
 
 
 def _window(year, quarter):
@@ -262,7 +282,8 @@ def build_frozen(report):
                 overall_count=len({row['activity_id'] for row in activities}),
                 conducted_count=sum(1 for row in activities if row['conducted']),
                 participated_count=sum(1 for row in activities if row['participated']),
-                beneficiary_encounters=sum(row['beneficiary_encounters'] or 0 for row in activities),
+                beneficiary_encounters=(sum(row['beneficiary_encounters'] for row in activities)
+                    if all(row['beneficiary_encounters'] is not None for row in activities) else None),
                 distinct_person_supported=any(row['distinct_person_supported'] for row in activities),
                 beneficiary_basis=report.beneficiary_basis,
                 exclusions=[dict(row) for row in report.exclusions or []],
@@ -359,7 +380,8 @@ def build_consolidation(selected, year, quarter=None, actor_id=None):
 
     def report_total(field):
         if len(rows) == 1:
-            return rows[0].frozen.get(field)
+            value = rows[0].frozen.get(field)
+            return value if str(value).isdecimal() else None
         values = [str(row.frozen.get(field)) for row in rows]
         if disjoint and complete and all(value.isdecimal() for value in values):
             return sum(int(value) for value in values)

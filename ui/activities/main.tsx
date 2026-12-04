@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionForm } from '../shared/ActionForm';
+import { PdfPreview } from '../shared/PdfPreview';
 import './activities.css';
 
 const LIST_PAGE_SIZE = 5;
@@ -34,6 +35,7 @@ type Selected = Item & { description: string; location: string | null; slots: nu
   reference: string | null; preparation?: Preparation; edit?: EditableActivity; cancel_url?: string };
   detail: string; detail_data?: {
     total?: number; can_edit?: boolean; attendance_open?: boolean; submit_url?: string; bulk_url?: string;
+    roster_q?: string; attendance_filter?: string;
     aggregate_only?: boolean; external_attendance?: boolean;
     summary?: { registered: number; external: number; present: number };
     external_form?: { action: string; mark_present: boolean; agencies: Option[] };
@@ -887,7 +889,6 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   const data = selected.detail_data;
   const cancelled = selected.status === 'cancelled';
   const draft = selected.status === 'draft';
-  const ended = Boolean(selected.end_date && new Date(selected.end_date) <= new Date());
   const label = ({ approved: 'Published', draft: 'Unpublished Draft', cancelled: 'Cancelled' } as Record<string, string>)[selected.status] || selected.status;
   const steps = [
     { label: 'Preparation', ok: !draft, note: workflow?.reference || 'No linked proposal reference' },
@@ -907,6 +908,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
     const next = new URL(location.href);
     if (kind === 'external') next.searchParams.set('roster', 'external');
     else next.searchParams.delete('roster');
+    next.searchParams.delete('detail_page');
     return next.toString();
   }
   const metrics = [
@@ -982,6 +984,25 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
         <a href={rosterUrl('psu')} aria-current={!externalRoster ? 'page' : undefined}>PSU volunteers</a>
         <a href={rosterUrl('external')} aria-current={externalRoster ? 'page' : undefined}>External participants</a>
       </nav>}
+      {role === 'coordinator' && <search><form method="get" action={location.pathname}
+        className="av-roster-filters" aria-label="Filter roster">
+        {Array.from(new URL(location.href).searchParams.entries()).filter(([key]) =>
+          !['roster_q', 'volunteer_search', 'attendance_status', 'detail_page'].includes(key)).map(([key, value]) =>
+          <input key={key} type="hidden" name={key} value={value} />)}
+        <label>Search roster<input type="search" name="roster_q" defaultValue={data?.roster_q || ''}
+          maxLength={200} autoComplete="off" /></label>
+        <label>Attendance<select name="attendance_status" defaultValue={data?.attendance_filter || ''}>
+          <option value="">All</option><option value="unmarked">Not marked</option>
+          <option value="present">Attended</option><option value="absent">Not Attended</option>
+          <option value="excused">Excused</option>
+        </select></label>
+        <button className="av-primary av-secondary" type="submit">Apply filters</button>
+        {(data?.roster_q || data?.attendance_filter) && <a href={(() => {
+          const next = new URL(location.href);
+          ['roster_q', 'volunteer_search', 'attendance_status', 'detail_page'].forEach(key => next.searchParams.delete(key));
+          return next.toString();
+        })()}>Clear filters</a>}
+      </form></search>}
       <section className="av-card"><div className="av-card-head"><div><h3>{detail === 'attendance' ? 'Attendance roster' : 'Participant roster'}</h3>
         {detail === 'participants' && <p>{(data?.registrations || []).length} shown of {data?.total || 0} registration records · {data?.summary?.external || 0} external participants.</p>}</div>
         {detail === 'participants' && data?.external_form && <ExternalRegistration data={data.external_form} csrf={csrf} />}</div>
@@ -1000,10 +1021,11 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
               <td>{row.registration_status}</td>
               <td><label className="activities-sr-only" htmlFor={`active-attendance-${row.id}`}>Attendance for {row.name}</label>
               <select id={`active-attendance-${row.id}`} name="status" defaultValue={markAllAttended ? 'present' : row.attendance_status} disabled={!data.can_edit}>
-                <option value="">Not marked</option><option value="present">Attended</option>
+                {!row.attendance_status && <option value="">Not marked</option>}<option value="present">Attended</option>
                 <option value="absent">Not Attended</option>
                 {row.attendance_status === 'excused' && <option value="excused">Excused</option>}
               </select></td></tr>)}</tbody></table></div>
+          {!data.registrations?.length && <p role="status">No roster entries match these filters.</p>}
           {data.can_edit && Boolean(data.registrations?.length) && <button className="av-primary av-secondary" type="button" onClick={event => {
             event.currentTarget.form?.querySelectorAll<HTMLSelectElement>('select[name="status"]')
               .forEach(select => { if (!select.disabled) select.value = 'present'; });
@@ -1017,6 +1039,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
             <td><span className="av-roster-badge">{row.kind}</span></td><td>{row.registered_at ? formatDate(row.registered_at) : row.registration_status}</td>
             <td><span className="av-roster-badge">{row.attendance_status === 'present' ? 'Attended' : row.attendance_status === 'absent' ? 'Not Attended' : row.attendance_status || 'Not marked'}</span></td></tr>)}</tbody>
         </table></div>}
+        {detail === 'participants' && !data?.registrations?.length && <p role="status">No roster entries match these filters.</p>}
         {detail === 'participants' && <p>Advance registration does not create attendance.</p>}
       </section>
       <DetailPager detail={detail} page={data?.page || page} pages={data?.pages || 1} />
@@ -1197,7 +1220,9 @@ function EvidenceScreen({ selected, csrf, role, detailUrl }: {
               <p className="ev-document-review-status">{previewDocument.verifiedAt
                 ? `Verified on ${formatDateTime(previewDocument.verifiedAt)}`
                 : 'Not verified. Review the document before recording verification.'}</p>
-              {/\.(pdf|png|jpe?g|webp)(?:$|\?)/i.test(previewDocument.filename)
+              {/\.pdf(?:$|\?)/i.test(previewDocument.filename)
+                ? <PdfPreview title={`${previewDocument.title} preview`} url={previewDocument.url} />
+                : /\.(png|jpe?g|webp)(?:$|\?)/i.test(previewDocument.filename)
                 ? <iframe title={`${previewDocument.title} preview`} src={previewDocument.url} />
                 : <p className="ev-document-fallback">Preview is unavailable for this file type. Download it to open the document.</p>}
             </div>}
@@ -1379,7 +1404,7 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
           <th scope="row"><input type="hidden" name="registration_id" value={row.id} />{row.name}<span className="activities-subtext">{row.email || row.kind}</span></th>
           <td>{row.registration_status}</td><td><label className="activities-sr-only" htmlFor={`attendance-${row.id}`}>Attendance for {row.name}</label>
             <select id={`attendance-${row.id}`} name="status" defaultValue={markAllAttended ? 'present' : row.attendance_status} disabled={!data.can_edit}>
-              <option value="">Not marked</option><option value="present">Attended</option><option value="absent">Not Attended</option>
+              {!row.attendance_status && <option value="">Not marked</option>}<option value="present">Attended</option><option value="absent">Not Attended</option>
               {row.attendance_status === 'excused' && <option value="excused">Excused</option>}
             </select>{row.attendance_default && <span className="activities-subtext">System default</span>}</td></tr>)}</tbody>
       </table></div>

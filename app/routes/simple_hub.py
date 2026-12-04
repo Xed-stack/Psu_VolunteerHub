@@ -135,12 +135,16 @@ def _approval_coverage(masterlist):
 
 def _current_revisions(proposals):
     """A superseded revision cannot be selected for a masterlist."""
-    latest = {}
-    for proposal in proposals:
-        current = latest.get(proposal.receipt_token)
-        if current is None or proposal.version > current.version:
-            latest[proposal.receipt_token] = proposal
-    return [row for row in proposals if latest[row.receipt_token] is row]
+    if not proposals:
+        return []
+    receipts = {proposal.receipt_token for proposal in proposals}
+    latest = dict(db.session.query(DepartmentProposal.receipt_token,
+        db.func.max(DepartmentProposal.version)).filter(
+        DepartmentProposal.receipt_token.in_(receipts)).group_by(
+        DepartmentProposal.receipt_token).all())
+    if any(proposal.version != latest[proposal.receipt_token] for proposal in proposals):
+        abort(409, description='A newer proposal revision exists. Select the latest accepted revision.')
+    return proposals
 
 
 def _tri_state(value):
@@ -844,11 +848,24 @@ def masterlist_endorse(masterlist_id):
     masterlist = _owned(ProposalMasterlist, masterlist_id)
     if masterlist.status != 'draft':
         abort(409, description='Only a draft masterlist can be endorsed.')
+    correction_response = request.form.get('correction_response', '').strip()
+    if masterlist.replaces_id and not 3 <= len(correction_response) <= 2000:
+        abort(400, description='Explain how the Director’s corrections were addressed (3 to 2,000 characters) before re-endorsing.')
+    proposals = [item.proposal for item in masterlist.items]
+    if not proposals or any(proposal is None or proposal.status not in ('accepted', 'endorsed')
+            or proposal.call_id != masterlist.call_id or proposal.campus_id != masterlist.campus_id
+            or proposal.version != item.proposal_version
+            for item, proposal in zip(masterlist.items, proposals)):
+        abort(409, description='The masterlist contains an invalid proposal revision. Update its membership before endorsement.')
+    _current_revisions(proposals)
+    if masterlist.replaces_id:
+        tracking.record_action(masterlist.reference, masterlist.version, 'draft',
+                               'Coordinator correction response', reason=correction_response,
+                               actor_id=current_user.id)
     masterlist.status = 'endorsed'
     masterlist.endorsed_at = datetime.utcnow()
     masterlist.endorsed_by_id = current_user.id
-    for proposal in DepartmentProposal.query.filter(DepartmentProposal.id.in_(
-            [item.proposal_id for item in masterlist.items])).all():
+    for proposal in proposals:
         proposal.status = 'endorsed'
         tracking.record_action(proposal.reference, proposal.version, 'endorsed',
                                'Endorsed in masterlist ' + masterlist.reference,
@@ -881,10 +898,13 @@ def masterlist_return(masterlist_id):
                            'Returned masterlist for correction', reason=note,
                            actor_id=current_user.id)
     notify_campus_coordinators(masterlist.campus_id, 'Masterlist returned by the Director',
-                               f'{masterlist.reference}: {note}', 'masterlist', commit=False)
+                               workflow_message(f'{masterlist.reference}: {note}', 'masterlist',
+                                                revised.id, masterlist.campus_id),
+                               'workflow', commit=False)
     db.session.commit()
     flash('Masterlist returned with a correction note. A new draft revision is ready.', 'success')
-    return redirect(url_for('hub.masterlist_detail', masterlist_id=revised.id))
+    return redirect(url_for('workspaces.annual', tab='masterlist', year=masterlist.call.year,
+                            view='react'))
 
 
 @hub_bp.route('/masterlists/<int:masterlist_id>/revise', methods=['POST'])
@@ -1010,8 +1030,10 @@ def confirm_approval(masterlist_id):
                            'Confirmed institutional approval', reason=reference,
                            actor_id=current_user.id)
     notify_campus_coordinators(masterlist.campus_id, 'Institutional approval confirmed',
-                               f'{masterlist.reference}: external authorization recorded as {reference}.',
-                               'masterlist', commit=False)
+                               workflow_message(
+                                   f'{masterlist.reference}: external authorization recorded as {reference}.',
+                                   'masterlist', masterlist.id, masterlist.campus_id),
+                               'workflow', commit=False)
     db.session.commit()
     flash('Institutional approval confirmed. The campus Coordinator was notified.', 'success')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
@@ -1168,7 +1190,9 @@ def document_viewer(token):
                                public=not current_user.is_authenticated), exc.status
     document['file_url'] = url_for('hub.document_file', token=token)
     document['download_url'] = url_for('hub.document_download', token=token)
+    from app.ui import vite_entry
     return render_template('hub/document_viewer.html', document=document, error=None,
+                           pdf_assets=vite_entry('ui/documents/main.tsx'),
                            back=docs.safe_return(request.args.get('return_to')),
                            public=not current_user.is_authenticated)
 

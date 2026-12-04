@@ -26,6 +26,19 @@ def record(app, client):
     return registration
 
 
+def test_history_completed_filter_uses_verified_participation(client, record):
+    record.event.date = datetime.utcnow() - timedelta(days=2)
+    record.event.end_date = datetime.utcnow() - timedelta(days=1)
+    record.event.lifecycle_status = 'approved'
+    db.session.add(Attendance(registration_id=record.id, event_id=record.event_id,
+                              user_id=record.user_id, status='present'))
+    db.session.commit()
+    completed = client.get('/workspace/registrations?status=completed').get_data(as_text=True)
+    confirmed = client.get('/workspace/registrations?status=confirmed').get_data(as_text=True)
+    assert record.event.title in completed and 'Completed ·' in completed
+    assert record.event.title not in confirmed
+
+
 @pytest.mark.parametrize('status', ['pending', 'confirmed', 'completed', 'cancelled'])
 @pytest.mark.parametrize('attendance', [None, 'present', 'absent', 'excused'])
 def test_dashboard_and_route_share_status_attendance_rules(app, client, record, status, attendance):

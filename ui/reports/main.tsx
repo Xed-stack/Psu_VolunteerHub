@@ -164,7 +164,7 @@ function CoordinatorReportsBoard({ data, filters, apply, csrf }: {
     if (row.exclusion_count) parts.push(`${row.exclusion_count} excluded`);
     return parts.join(' · ');
   }
-  function reportTable(label: string, rows: Report[], id: string, headYear: string) {
+  function reportTable(label: string, rows: Report[], headYear: string) {
     return <div className="rp-table-wrap" tabIndex={0} role="region" aria-label={label}>
       <table><thead><tr><th scope="col">Report reference</th>
         <th scope="col">{headYear === 'annual' ? 'Annual cycle & campus' : 'Period & campus'}</th>
@@ -235,7 +235,7 @@ function CoordinatorReportsBoard({ data, filters, apply, csrf }: {
     <section className="rp-section" aria-labelledby="rp-selected-title">
       <div className="rp-section-head"><h2 id="rp-selected-title">Selected period: {period} {year} campus accomplishment report</h2>
         <p>Matches the selected quarter and year. A draft is not an official accomplishment.</p></div>
-      {reportTable('Selected period reports', reports, 'selected', 'selected')}
+      {reportTable('Selected period reports', reports, 'selected')}
       <div className="rp-table-foot"><span>Drafts stay campus-private until endorsed.</span>
         <span>Version-freezing applies at endorsement.</span></div>
     </section>
@@ -243,13 +243,13 @@ function CoordinatorReportsBoard({ data, filters, apply, csrf }: {
     <section className="rp-section" aria-labelledby="rp-prior-title">
       <div className="rp-section-head"><h2 id="rp-prior-title">Prior quarterly accomplishment reports — {year}</h2>
         <p>Endorsed Q1–Q3 {year} quarterly reports.</p></div>
-      {reportTable('Prior quarterly reports', prior, 'prior', 'quarter')}
+      {reportTable('Prior quarterly reports', prior, 'quarter')}
     </section>
 
     <section className="rp-section" aria-labelledby="rp-annual-title">
       <div className="rp-section-head"><h2 id="rp-annual-title">Annual accomplishment reports</h2>
         <p>Distinct from quarterly accomplishment reports.</p></div>
-      {reportTable('Annual accomplishment reports', annual, 'annual', 'annual')}
+      {reportTable('Annual accomplishment reports', annual, 'annual')}
       <details className="rp-disclose"><summary>Superseded report versions (history · {history.length})</summary>
         <div className="rp-disclose-body">{history.length ? history.map(row => <div key={row.id} className="rp-history-row">
           <div><span className="rp-mono">{row.reference} · v{row.version}</span>
@@ -855,13 +855,13 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
       </form>
     </section>
     <section className="reports-panel"><h3>Expected and actual results</h3>
-      <p>Attendance records presence. It does not measure impact, satisfaction, or service hours.</p>
+      <p>Complete expected and actual beneficiaries, beneficiary groups, volunteers, services, and outcomes before endorsing a quarterly report. Enter N/A where a measure does not apply. Attendance records presence; it does not measure impact, satisfaction, or service hours.</p>
       <form method="post" action={report.actions.results}>
         <input type="hidden" name="csrf_token" value={csrf} />
         <fieldset><legend>Expected</legend>{expected.map(key => <label key={key}>{labels(key)}
-          <input name={`expected.${key}`} maxLength={2000} defaultValue={report.expected[key] || ''} /></label>)}</fieldset>
+          <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={report.expected[key] || ''} /></label>)}</fieldset>
         <fieldset><legend>Actual</legend>{actual.map(key => <label key={key}>{labels(key)}
-          <input name={`actual.${key}`} maxLength={2000} defaultValue={report.actual[key] || ''} /></label>)}</fieldset>
+          <input name={`actual.${key}`} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)} defaultValue={report.actual[key] || ''} /></label>)}</fieldset>
         <button className="reports-button" type="submit">Save results</button>
       </form>
     </section>

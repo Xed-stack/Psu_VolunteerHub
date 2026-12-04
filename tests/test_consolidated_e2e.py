@@ -334,6 +334,10 @@ def test_full_two_campus_journey(hub):
         assert master_l.status == 'confirmed' and lingayen.status == 'confirmed'
         assert Notification.query.filter_by(user_id=hub.extra['users']['coordinator_l'],
                                             title='Institutional approval confirmed').count() >= 1
+        approved_notice = login(hub.test_client(), hub, 'coordinator_l').get('/notifications')
+        assert approved_notice.status_code == 200
+        assert f'record={master_l.id}' in approved_notice.get_data(as_text=True)
+        director = login(director, hub, 'director')
         assert director.post(f'/hub/masterlists/{master_u.id}/approval', data={
             'proposal_id': str(urdaneta.id), 'approving_authority': 'Office of the President',
             'approval_identifier': 'APP-U-1', 'decision_date': '2026-11-21',
@@ -372,6 +376,9 @@ def test_full_two_campus_journey(hub):
         assert revised_lists[1].replaces_id == correction_list.id
         assert Notification.query.filter_by(user_id=hub.extra['users']['coordinator_u'],
                                             title='Masterlist returned by the Director').count() >= 1
+        returned_notice = login(hub.test_client(), hub, 'coordinator_u').get('/notifications')
+        assert returned_notice.status_code == 200
+        assert f'record={revised_lists[1].id}' in returned_notice.get_data(as_text=True)
 
         # 6. Activities: prefill, multiple drafts from one proposal, publication transaction.
         coord_l = login(coord_l, hub, 'coordinator_l')
@@ -526,8 +533,12 @@ def test_full_two_campus_journey(hub):
         assert quarterly.form_statuses['proposal']['status'] == 'required'
         assert quarterly.form_statuses['client_survey']['reason']
         assert coord_l.post(f'/hub/reports/{quarterly.id}/results', data={
-            'expected.beneficiaries': '120', 'expected.volunteers': '20',
-            'actual.beneficiaries': '135', 'actual.reported_volunteers': '18',
+            'expected.beneficiaries': '120', 'expected.beneficiary_groups': 'Residents',
+            'expected.volunteers': '20', 'expected.services': 'Health outreach',
+            'expected.outcomes': 'Improved access',
+            'actual.beneficiaries': '135', 'actual.beneficiary_groups': 'Residents',
+            'actual.reported_volunteers': '18', 'actual.services': 'Health outreach',
+            'actual.outcomes': '135 people served',
             'actual.challenges': 'Transport delays'}).status_code == 302
         item = HubReportItem.query.filter_by(report_id=quarterly.id,
                                              activity_id=ended_one.event.id).first()

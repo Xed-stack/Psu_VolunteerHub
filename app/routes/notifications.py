@@ -55,9 +55,13 @@ def guidance_content(note):
                                call_id=row.call_id, record=row.id, view='react')
             elif kind == 'masterlist':
                 row = db.session.get(ProposalMasterlist, record_id)
-                if not row or row.campus_id != campus_id or row.status not in ('endorsed', 'confirmed'):
+                if not row or row.campus_id != campus_id:
                     return unavailable
-                if current_user.role not in ('director', 'admin'):
+                if current_user.role == 'coordinator' and current_user.campus_id == campus_id:
+                    pass
+                elif current_user.role in ('director', 'admin') and row.status in ('endorsed', 'confirmed'):
+                    pass
+                else:
                     return unavailable
                 link = url_for('workspaces.annual', tab='masterlist', year=row.call.year,
                                call_id=row.call_id, record=row.id, view='react')

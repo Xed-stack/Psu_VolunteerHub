@@ -12,6 +12,15 @@ from tests.test_workspace_overhaul import actors,sign_in
 from tests.html_helpers import parse_html
 
 
+@pytest.fixture(autouse=True)
+def legacy_roster_templates(monkeypatch, request):
+    """These parser assertions cover server templates, not the React shell."""
+    if request.node.originalname not in (
+            'test_mark_everyone_attended_saves_all_pages_and_both_rosters',
+            'test_workspace_roster_search_and_attendance_status_are_scoped'):
+        monkeypatch.setattr('app.ui.vite_entry', lambda source: None)
+
+
 @pytest.fixture
 def ongoing(app,actors):
     event=db.session.get(Event,1)
@@ -38,6 +47,20 @@ def test_mark_everyone_attended_saves_all_pages_and_both_rosters(client,app,acto
     assert all(row.attendance_record and row.attendance_record.status=='present' for row in active)
     cancelled=Registration.query.filter_by(event_id=1,user_id=cancelled_id).one()
     assert cancelled.attendance_record is None
+
+
+def test_workspace_roster_search_and_attendance_status_are_scoped(client, actors, ongoing):
+    sign_in(client, actors)
+    year = local_now().year
+    url = f'/api/v1/workspaces/activities?year={year}&record=1&detail=attendance'
+    internal = client.get(url + '&roster_q=nomatch').json['selected']['detail_data']
+    assert internal['total'] == 0
+    client.post('/workspace/activities/1/external/new', data={'roster': 'Filtered Person'})
+    external = client.get(url + '&roster=external&roster_q=Filtered').json['selected']['detail_data']
+    assert external['total'] == 1
+    assert external['registrations'][0]['name'] == 'Filtered Person'
+    assert client.get(url + '&roster=external&attendance_status=present').json['selected']['detail_data']['total'] == 0
+    assert client.get(url + '&roster=external&attendance_status=unmarked').json['selected']['detail_data']['total'] == 1
 
 
 def test_connected_entry_and_preserved_filter_context(client,actors,ongoing):

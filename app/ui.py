@@ -18,7 +18,21 @@ def vite_entry(source):
     except (OSError, ValueError):
         return None
     entry = manifest.get(source)
-    return entry if entry and entry.get('file') else None
+    if not entry or not entry.get('file'):
+        return None
+    styles, visited = [], set()
+    def collect(key):
+        if key in visited:
+            return
+        visited.add(key)
+        asset = manifest.get(key, {})
+        for dependency in asset.get('imports', []):
+            collect(dependency)
+        for stylesheet in asset.get('css', []):
+            if stylesheet not in styles:
+                styles.append(stylesheet)
+    collect(source)
+    return dict(entry, css=styles)
 
 
 def staff_vite_entry(source):

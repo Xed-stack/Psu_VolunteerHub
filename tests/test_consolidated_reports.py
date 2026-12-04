@@ -15,7 +15,7 @@ from app import create_app
 from app.models import db
 from app.models.event import Attendance, Campus, Event, Milestone, Registration
 from app.models.user import User
-from app.models.simple_hub import (CallMemorandum, ConsolidatedReport, DepartmentProposal,
+from app.models.simple_hub import (ActivityEvidenceDecision, CallMemorandum, ConsolidatedReport, DepartmentProposal,
                                    HubActivityLink, HubReport, HubReportItem, ImplementingUnit,
                                    OvpreiReceipt, ProposalCall, UniversityCalendar)
 from app.services import hub_reports as reports
@@ -126,14 +126,14 @@ def make_call(app, campus_id=None):
 
 
 def test_quarterly_draft_can_include_only_ready_campus_activities(app):
-    from app.models.simple_hub import ActivityEvidenceDecision
     with app.app_context():
         report = make_report(app)
         original_id = report.activity_ids[0]
         report.exclusions = [{'activity_id': original_id, 'reason': 'Outside the reported scope'}]
         ready = make_event(app, title='Later completed activity')
-        db.session.add(ActivityEvidenceDecision(activity_id=ready.id, kind='terminal_report',
-            status='required', document={'name': 'latest-terminal.pdf', 'path': 'latest.pdf', 'version': 2}))
+        ActivityEvidenceDecision.query.filter_by(activity_id=ready.id,
+            kind='terminal_report').one().document = {
+                'name': 'latest-terminal.pdf', 'path': 'latest.pdf', 'version': 2}
         other = make_event(app, campus_id=app.extra['campus_b'])
         incomplete = make_event(app, title='Evidence pending', evidence=False)
         db.session.commit()
@@ -168,10 +168,14 @@ def make_event(app, title='Activity', campus_id=None, attendance=True, evidence=
     db.session.add(event)
     db.session.flush()
     if evidence:
-        db.session.add(Milestone(event_id=event.id, filename='evidence.pdf',
-                                 upload_path='proposals/evidence.pdf',
-                                 category='terminal_report',
-                                 uploaded_by_id=app.extra['users']['coordinator_a']))
+        milestone = Milestone(event_id=event.id, filename='evidence.pdf',
+                              upload_path='proposals/evidence.pdf', category='terminal_report',
+                              uploaded_by_id=app.extra['users']['coordinator_a'])
+        db.session.add(milestone)
+        db.session.flush()
+        db.session.add(ActivityEvidenceDecision(activity_id=event.id,
+            kind='terminal_report', status='required',
+            document={'name': milestone.filename, 'milestone_id': milestone.id}))
     registration = Registration(event_id=event.id,
                                 user_id=app.extra['users']['volunteer'], status='completed')
     db.session.add(registration)
@@ -194,8 +198,11 @@ def make_report(app, status='draft', events=None, campus_id=None, version=1, sou
                        title='Quarterly report', status=status,
                        activity_ids=[event.id for event in events],
                        replaces_id=source.id if source else None,
-                       expected={'beneficiaries': '120'},
-                       actual={'reported_volunteers': '18'})
+                       expected={'beneficiaries': '120', 'beneficiary_groups': 'Residents',
+                                 'volunteers': '20', 'services': 'Outreach', 'outcomes': 'Improved access'},
+                       actual={'beneficiaries': '135', 'beneficiary_groups': 'Residents',
+                               'reported_volunteers': '18', 'services': 'Outreach',
+                               'outcomes': '135 people served'})
     db.session.add(report)
     db.session.flush()
     for event in events:
@@ -224,7 +231,7 @@ def test_public_form_captures_planning_and_ignores_scope_overrides(app):
         page = client.get(f'/public/proposals/{call.public_token}')
         assert page.status_code == 200
         text = page.get_data(as_text=True)
-        assert 'Proposal title' in text and 'Planning alignment' in text
+        assert 'name="unit_id"' in text and 'name="proposal"' in text
         assert 'name="campus_id"' not in text and 'name="year"' not in text
         data = _base_data()
         data.update(raw_unit_name='New Unit', college='College of Arts',
@@ -406,7 +413,9 @@ def test_consolidation_only_current_endorsed_versions(app):
         assert consolidation.frozen['scope'] == 'consolidated'
         assert consolidation.status == 'draft' and consolidation.frozen['endorsed_at'] is None
         assert first.consolidated is True and second.consolidated is True
-        assert director.get(f'/hub/reports/consolidation/{consolidation.id}').status_code == 200
+        detail = director.get(f'/hub/reports/consolidation/{consolidation.id}')
+        assert detail.status_code == 302
+        assert 'consolidation_id=' + str(consolidation.id) in detail.location
         assert director.get(
             f'/hub/reports/consolidation/{consolidation.id}/export/pdf').status_code == 200
         endorsement = f'/hub/reports/consolidation/{consolidation.id}/endorse'

@@ -587,11 +587,26 @@ def endorse(report_id):
     if report.status != 'draft':
         abort(409, description='Only a draft report can be endorsed.')
     try:
-        report.frozen = reports.build_frozen(report)
+        reports.validate_form_statuses(report.form_statuses or {})
+    except ValueError as exc:
+        abort(409, description=str(exc))
+    if report.scope == 'quarterly' and report.quarter:
+        try:
+            reports.validate_quarterly_results(report)
+        except ValueError as exc:
+            abort(409, description=str(exc))
+        included = {item.activity_id for item in report.items
+                    if item.activity_id not in reports.excluded_ids(report)}
+        eligible = {event.id for event in reports.eligible_activities(
+            report.campus_id, report.year, report.quarter, local_now())}
+        if not included or not included.issubset(eligible):
+            abort(409, description='Review included activities: each must be ended, published, and have complete attendance and evidence before endorsement.')
+    try:
         report.calculation_version = reports.CALCULATION_VERSION
         report.status = 'endorsed'
         report.endorsed_at = datetime.utcnow()
         report.endorsed_by_id = current_user.id
+        report.frozen = reports.build_frozen(report)
         tracking.record_action(report.reference, report.version, 'report_endorsed',
             'Endorsed report version', actor_id=current_user.id)
         notify_directors('Campus report endorsed',

@@ -19,6 +19,7 @@ type GoalDetail = GoalRow & { starts: string | null; ends: string | null; edit_u
 type GoalEditorData = { url: string; version: number | null; target_version: number | null;
   values: { year?: number; title?: string; description?: string; target_value?: number; start_date?: string; end_date?: string } };
 type StaffData = {
+  affiliations?: string[];
   role: string; campus?: string | null; campus_name?: string | null; year?: number;
   search?: string; status?: string; q?: string; query?: string; progress_status?: string;
   page?: number; pages?: number; total?: number;

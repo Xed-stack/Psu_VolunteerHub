@@ -549,6 +549,11 @@ def publish_draft(payload, validate_only=False, draft=False):
                      for value in (values if isinstance(values, list) else [values]))
     from app.routes.coordinator import _activity_categories, _max_event_slots, _parse_event_schedule
     errors = []
+    from app.services.hub_activity import validate_draft
+    try:
+        validate_draft(payload)
+    except ValueError as exc:
+        errors.append(str(exc))
     schedule, error = _parse_event_schedule(form)
     if error:
         errors.append(error)
@@ -1857,7 +1862,17 @@ def registrations():
     if status:
         if status not in ('pending', 'confirmed', 'completed', 'cancelled'):
             abort(400)
-        query = query.filter(Registration.status == status)
+        verified_completion = (Registration.status.in_(('confirmed', 'completed'))
+            & (Event.lifecycle_status == 'approved') & Event.end_date.isnot(None)
+            & (Event.end_date <= local_now())
+            & Registration.attendance_record.has(Attendance.status == 'present'))
+        if status == 'completed':
+            query = query.filter(verified_completion)
+        elif status == 'confirmed':
+            query = query.filter(Registration.status.in_(('confirmed', 'completed')),
+                                 ~verified_completion)
+        else:
+            query = query.filter(Registration.status == status)
     query = query.order_by(Registration.registered_at.desc(), Registration.id.desc())
     pagination = db.paginate(query.statement, per_page=15, max_per_page=15, error_out=False)
     categories = [r[0] for r in db.session.query(Event.category).join(Registration).filter(

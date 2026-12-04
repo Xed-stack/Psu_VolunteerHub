@@ -1,5 +1,30 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Demo flow fixes and release checks, 4 December 2026
+
+- Completed the local two-campus rehearsal through Director consolidation,
+  recorded onward submission and receipt. References are explicitly REHEARSAL;
+  private copied SQLite database, generated evidence and replay scripts remain
+  under ignored instance storage. See docs/qa/DEMO_REHEARSAL_2026-12-04.md for
+  exact coverage, synthetic schedule limits, records and verification.
+- Fixed review submit target selection and Director return redirect. Revised
+  masterlist endorsement requires a 3–2,000 character Coordinator response;
+  workflow history retains actor/version/reason and the Director sees it.
+- PDF.js now renders private PDFs locally in proposal/approval/activity previews
+  and full-width viewer. Bundled worker, page controls, extracted page text and
+  download fallback; shared Vite CSS imports resolve for each entry.
+- Completed prior audit fixes: confirmed-proposal publication gate, globally
+  current revision membership, report readiness/results validation, terminal
+  report or reasoned N/A, correct frozen endorsement metadata, unknown beneficiary
+  totals, derived participation history, roster filters and workflow notifications.
+- TypeScript and React build pass after removing unused legacy layouts and
+  correcting DTO declarations. Affected regression failures were resolved across
+  focused reruns; 3 existing expected failures remain. Added a durable correction
+  response audit/validation regression. Browser access became unavailable before
+  final receipt re-observation; saved submission/receipt verified in SQLite.
+- Publication authorized to New-Flow on origin and thesis; both were verified
+  at 720188d before this release. Scratch flowchart extraction remains untracked.
+
 ## Flowchart audit and publication scope, 3 December 2026
 
 - Checked every role/branch in all four pages of Flowchart New.pdf. Full matrix,

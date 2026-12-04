@@ -92,6 +92,36 @@ def make_proposal(app, call_id, status='submitted', name='Office A', version=1,
         return proposal.id
 
 
+def test_returned_masterlist_requires_audited_correction_response(app):
+    call_id, _ = make_call(app)
+    proposal_id = make_proposal(app, call_id, status='accepted')
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    assert coordinator.post('/hub/masterlists', data={
+        'call_id': call_id, 'proposal_id': proposal_id}).status_code == 302
+    batch = ProposalMasterlist.query.one()
+    assert coordinator.post(f'/hub/masterlists/{batch.id}/endorse').status_code == 302
+    director = login(app.test_client(), app, 'director')
+    returned = director.post(f'/hub/masterlists/{batch.id}/return', data={'note': 'Correct campus coverage.'})
+    assert returned.status_code == 302 and '/workspaces/annual?' in returned.location
+    revised = ProposalMasterlist.query.filter_by(replaces_id=batch.id).one()
+    coordinator = login(coordinator, app, 'coordinator_a')
+    for note in ('', '  ', 'ab', 'x' * 2001):
+        assert coordinator.post(f'/hub/masterlists/{revised.id}/endorse',
+            data={'correction_response': note}).status_code == 400
+        db.session.refresh(revised)
+        assert revised.status == 'draft'
+    note = 'Reviewed and corrected campus coverage.'
+    assert coordinator.post(f'/hub/masterlists/{revised.id}/endorse',
+        data={'correction_response': note}).status_code == 302
+    review = WorkflowAction.query.filter_by(reference=revised.reference,
+        version=revised.version, action='Coordinator correction response').one()
+    assert review.reason == note and review.actor_id == app.extra['users']['coordinator_a']
+    director = login(director, app, 'director')
+    selected = director.get(f'/api/v1/workspaces/proposals?tab=masterlist&record={revised.id}').json['selected']
+    assert selected['correction_response'] == note
+    assert selected['previous_return_note'] == 'Correct campus coverage.'
+
+
 def test_intake_deadline_and_file_validation(app):
     client = login(app.test_client(), app, 'director')
     response = client.post('/hub/calls/new', data={
@@ -250,6 +280,23 @@ def test_masterlist_endorsement_freezes_versions(app):
     assert masterlist.status == 'endorsed'
     assert all(db.session.get(DepartmentProposal, item.proposal_id).status == 'endorsed'
                for item in masterlist.items)
+
+
+def test_masterlist_rejects_superseded_revision_at_selection_and_endorsement(app):
+    call_id, _ = make_call(app)
+    old_id = make_proposal(app, call_id, status='accepted')
+    client = login(app.test_client(), app, 'coordinator_a')
+    assert client.post('/hub/masterlists', data={
+        'call_id': str(call_id), 'proposal_id': str(old_id)}).status_code == 302
+    masterlist = ProposalMasterlist.query.one()
+    make_proposal(app, call_id, status='submitted', version=2,
+                  replaces_id=old_id)
+    assert client.post(f'/hub/masterlists/{masterlist.id}/endorse').status_code == 409
+    assert masterlist.status == 'draft'
+    assert client.post('/hub/masterlists', data={
+        'call_id': str(call_id), 'proposal_id': str(old_id)}).status_code == 409
+    assert client.post(f'/hub/masterlists/{masterlist.id}/items', data={
+        'proposal_id': str(old_id)}).status_code == 409
 
 
 def test_masterlist_return_retains_version(app):

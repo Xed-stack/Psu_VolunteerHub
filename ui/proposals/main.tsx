@@ -3,6 +3,7 @@ import { useInlineNavigation } from '../shared/useInlineNavigation';
 import { createRoot } from 'react-dom/client';
 import { ReviewForms, type ReviewActions, type ReviewFindings } from './ReviewForms';
 import { ActionForm } from '../shared/ActionForm';
+import { PdfPreview } from '../shared/PdfPreview';
 import './proposals.css';
 
 type CampusCoverage = {
@@ -63,6 +64,7 @@ type ProposalWorkspace = {
     campus?: string; department?: string; college?: string; status?: string; status_label?: string;
     submitted_at?: string; return_deadline?: string | null; requires_new_pdf?: boolean;
     unit_verified?: boolean; url: string;
+    proponent?: string | null; email?: string | null; beneficiaries?: string | number | null; volunteers?: string | number | null;
     target_campuses?: string[];
     target_campus_ids?: number[]; received_memorandum?: boolean;
     call_actions?: Partial<Record<'edit' | 'open' | 'commitment' | 'close' | 'public' | 'submissions' | 'initialize', string>>;
@@ -71,6 +73,7 @@ type ProposalWorkspace = {
     periods?: Array<{ campus: string; is_open: boolean; opens_at: string | null;
       deadline_at: string | null; commitment: number | null; commitment_submitted_at: string | null }>;
     return_note?: string | null; confirmation_reference?: string | null;
+    requires_correction_response?: boolean; previous_return_note?: string | null; correction_response?: string | null;
     items?: Array<{ proposal_id: number; reference: string; version: number; title: string; department: string;
       status: string; approval_authority: string | null; approval_identifier: string | null;
       decision_date: string | null; covered_revision: number | null;
@@ -85,7 +88,7 @@ type ProposalWorkspace = {
     include_action?: string | null;
     newer_revision_url?: string | null;
     decision_note?: string | null; rejection_reason?: string | null;
-    document?: { view_url: string; download_url: string } | null;
+    document?: { file_url?: string; view_url: string; download_url: string } | null;
     workflow?: { stage: string; responsible: string; waiting_since: string | null;
       next_action: string; overdue: boolean; history: ProposalAction[] };
     prepare_activity?: string | null; activity_url?: string | null };
@@ -383,7 +386,7 @@ function OverviewApp() {
   </div>;
 }
 
-function CallForm({ action, csrf, year, campuses, selected, submitLabel }: { action: string; csrf: string; year: number;
+function CallForm({ action, csrf, year, selected, submitLabel }: { action: string; csrf: string; year: number;
   campuses: ProposalWorkspace['campuses']; selected?: NonNullable<ProposalWorkspace['selected']>;
   submitLabel?: string }) {
   return <ActionForm action={action} csrf={csrf} label={submitLabel || 'Save & publish annual call'} className="proposal-action-form">
@@ -674,7 +677,6 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
     if (f === 'all') next.searchParams.delete('filter'); else next.searchParams.set('filter', f);
     return next.toString();
   };
-  const publicLink = data.actions.submissions ? '' : '';
   return <div className="proposals-coordinator-board pc-board">
     <header className="pc-head">
       <div><p className="pc-eyebrow"><span>{data.scope.campus_name || 'Campus'} · {data.year} annual cycle</span></p>
@@ -794,7 +796,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing }: {
           <div className="cd-doc-frame">
             <div className="cd-doc-tools"><span className="pc-mono">{selected.reference} v{selected.version}.pdf</span>
               {doc?.download_url && <a className="pc-button pc-button--quiet" href={doc.download_url}>Download</a>}</div>
-            {doc?.view_url ? <iframe className="cd-doc-view" title={`Submitted proposal ${selected.reference}`} src={doc.view_url} />
+            {doc?.file_url ? <PdfPreview title={`Submitted proposal ${selected.reference}`} url={doc.file_url} />
               : <div className="cd-doc-view cd-doc-empty" role="status">No submitted document is available to preview.</div>}
             <div className="cd-doc-foot"><span>{doc ? 'Submitted document preview' : 'Document unavailable'}</span>
               {doc?.view_url && <a href={doc.view_url}>Open full width</a>}</div>
@@ -857,7 +859,6 @@ function CoordinatorMasterlistsBoard({ data, tabUrl, csrf, reload, refreshing }:
   csrf: string; reload: () => void; refreshing: boolean;
 }) {
   const rows = data.rows as any[];
-  const endorsedCount = rows.filter(r => r.status === 'Endorsed' || r.status === 'Institutional Approval Confirmed').length;
   return <div className="proposals-coordinator-board pc-board">
     <header className="pc-head">
       <div><p className="pc-eyebrow"><span>{data.scope.campus_name || 'Campus'} · {data.year} annual cycle</span></p>
@@ -904,7 +905,7 @@ function CoordinatorMasterlistsBoard({ data, tabUrl, csrf, reload, refreshing }:
   </div>;
 }
 
-function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }: {
+function CoordinatorMasterlistDetail({ data, csrf, tabUrl }: {
   data: ProposalWorkspace; csrf: string; tabUrl: (tab: ProposalWorkspace['tab']) => string;
   reload: () => void; refreshing: boolean;
 }) {
@@ -964,6 +965,8 @@ function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }:
       <strong>Returned by Director on {m.endorsed_on ? new Date(m.endorsed_on).toLocaleDateString() : '—'}</strong>
       <p>{m.return_note || 'The Director returned this batch for correction.'}</p>
     </div>}
+    {m.previous_return_note && <section className="cd-card"><h3>Director correction request</h3><p>{m.previous_return_note}</p>
+      {m.correction_response && <><h3>Coordinator correction response</h3><p>{m.correction_response}</p></>}</section>}
 
     <div className="cd-grid">
       <section className="cd-card" aria-labelledby="cd-membership-title">
@@ -1017,7 +1020,8 @@ function CoordinatorMasterlistDetail({ data, csrf, tabUrl, reload, refreshing }:
           <div className="pc-actions">
             {endorsed ? <button className="pc-button" type="button" disabled>Endorsed — read-only</button> :
               <PostAction action={returned ? m.masterlist_actions?.revise : m.masterlist_actions?.endorse}
-                csrf={csrf} label={returned ? 'Re-endorse masterlist' : 'Endorse masterlist'} disabled={!allVerified} />}
+                csrf={csrf} label={returned ? 'Open revised masterlist' : m.requires_correction_response ? 'Re-endorse masterlist' : 'Endorse masterlist'}
+                field={!returned && m.requires_correction_response ? 'correction_response' : undefined} disabled={!allVerified} />}
           </div>
           {!allVerified && !endorsed && <p className="cd-note">Verify the unit in the proposal's review findings, or remove that revision from the batch, before endorsing.</p>}
         </section>
@@ -1129,7 +1133,7 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
           {documents.map(item => <option key={item.proposal_id} value={item.proposal_id}>{item.reference} · {item.evidence!.name}</option>)}
         </select></label>
         <div className="dm-document-toolbar"><span>{preview.name}</span><a className="pc-button pc-button--secondary" href={preview.download_url}>Download</a></div>
-        {/\.pdf$/i.test(preview.name) ? <iframe className="dm-document-preview" title="Approval evidence preview" src={preview.file_url} />
+        {/\.pdf$/i.test(preview.name) ? <PdfPreview title="Approval evidence preview" url={preview.file_url} />
           : <p>Open the supporting document to review its contents.</p>}
         <p className="dm-document-footer"><a href={preview.file_url} target="_blank" rel="noopener noreferrer">Open full width</a></p>
       </> : <p>No supporting authorization document has been recorded. Use the matrix below to map the evidence.</p>}
@@ -1183,16 +1187,18 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     {actions.record_approval && !actions.confirm && <p>Complete approval evidence for every included revision to enable confirmation.</p>}
     {selected.confirmation_reference && <p><strong>Confirmation reference</strong> {selected.confirmation_reference}</p>}
     {selected.return_note && <p><strong>Director note</strong> {selected.return_note}</p>}
+    {selected.previous_return_note && <p><strong>Previous correction request</strong> {selected.previous_return_note}</p>}
+    {selected.correction_response && <p><strong>Coordinator correction response</strong> {selected.correction_response}</p>}
     </section>
   </div>;
 }
 
-function PostAction({ action, csrf, label, field, disabled }: { action?: string; csrf: string; label: string; field?: string; disabled?: boolean }) {
+function PostAction({ action, csrf, label, field, disabled }: { action?: string | null; csrf: string; label: string; field?: string; disabled?: boolean }) {
   if (!action) return <button className="pc-button" type="button" disabled>{label}</button>;
   return <form className="proposal-action-form" method="post" action={action}>
     <input type="hidden" name="csrf_token" value={csrf} />
-    {field && <label>{field === 'note' ? 'Reason for return' : 'Confirmation reference'}
-      {field === 'note' ? <textarea name={field} required minLength={3} maxLength={2000} rows={3} /> :
+    {field && <label>{field === 'note' ? 'Reason for return' : field === 'correction_response' ? 'How were the corrections addressed? (required, 3–2,000 characters)' : 'Confirmation reference'}
+      {field === 'note' || field === 'correction_response' ? <textarea name={field} required minLength={3} maxLength={2000} rows={3} /> :
         <input name={field} required maxLength={120} />}</label>}
     <button className="pc-button" type="submit" disabled={disabled}>{label}</button>
   </form>;

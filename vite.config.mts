@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: { input: {
       overview: 'ui/overview/main.tsx',
       proposals: 'ui/proposals/main.tsx',
+      documents: 'ui/documents/main.tsx',
       activities: 'ui/activities/main.tsx',
       reports: 'ui/reports/main.tsx',
       analytics: 'ui/analytics/main.tsx',

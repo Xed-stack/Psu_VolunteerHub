@@ -6,7 +6,7 @@ from app.models import db
 from app.models.event import Campus
 from app.models.user import User
 from app.models.simple_hub import (ApprovalDocument, ApprovalRecord, CallMemorandum, DepartmentProposal,
-    HubActivityLink, ProposalCall, ProposalMasterlist)
+    HubActivityLink, ProposalCall, ProposalMasterlist, WorkflowAction)
 from app.services import hub_documents as docs
 from app.services import hub_tracking as tracking
 from app.services.hub_reports import deadline_for
@@ -313,6 +313,7 @@ def workspace_proposals():
             if proposal.document:
                 token = docs.make_token('proposal', proposal)
                 document = dict(
+                    file_url=url_for('hub.document_file', token=token),
                     view_url=docs.viewer_url(token, workflow_url),
                     download_url=url_for('hub.document_download', token=token))
             state = tracking.tracking_state(proposal, now)
@@ -442,7 +443,13 @@ def workspace_proposals():
                     covered_revision=approval.covered_revision if approval else None,
                     batch_document_id=approval.batch_document_id if approval else None,
                     evidence_url=document_url, evidence=evidence, covered=item.proposal_id not in missing_ids))
+            previous = db.session.get(ProposalMasterlist, masterlist.replaces_id) if masterlist.replaces_id else None
+            correction = WorkflowAction.query.filter_by(reference=masterlist.reference,
+                version=masterlist.version, action='Coordinator correction response').order_by(WorkflowAction.id.desc()).first()
             selected = dict(kind='masterlist', id=masterlist.id, call_id=masterlist.call_id,
+                requires_correction_response=bool(previous),
+                previous_return_note=previous.return_note if previous else None,
+                correction_response=correction.reason if correction else None,
                 reference=masterlist.reference, version=masterlist.version,
                 campus=campus_names.get(masterlist.campus_id, 'Unassigned'),
                 status=masterlist.status.replace('_', ' ').title(),

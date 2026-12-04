@@ -1,6 +1,7 @@
 {% extends 'layouts/public_base.html' if public else 'layouts/role_base.html' %}
 {% from 'hub/components.html' import document_actions with context %}
 {% block title %}{{ 'Document Unavailable' if not document else document.name }} · PSU Volunteer Hub{% endblock %}
+{% block styles %}{{ super() }}{% if pdf_assets %}{% for css in pdf_assets.get('css', []) %}<link rel="stylesheet" href="{{ url_for('static', filename='build/' ~ css) }}">{% endfor %}{% endif %}{% endblock %}
 {% block content %}<div class="proposal-page">
   <a class="activity-back" href="{{ back }}">Back to Document Record</a>
   <header class="page-heading"><div><h1>{{ document.name if document else 'Document Unavailable' }}</h1>
@@ -9,7 +10,8 @@
   {% if not document %}
   <section class="panel" role="alert"><h2>Open the Current Attachment</h2><p>{{ error }}</p><p>Return to the record and choose the current document. Earlier revisions stay on their own record.</p></section>
   {% elif document.inline and document.mime == 'application/pdf' %}
-  <section class="panel"><iframe class="hub-doc-frame" title="Preview of {{ document.name }}" src="{{ document.file_url }}"></iframe><p>Preview not showing? <a href="{{ document.file_url }}">Open it in this browser</a> or <a href="{{ document.download_url }}">download the document</a>.</p></section>
+  <section class="panel">{% if pdf_assets %}<div id="pdf-document-preview" data-url="{{ document.file_url }}" data-title="{{ document.name }}"><p>Loading document…</p></div>{% else %}<p>Preview unavailable.</p>{% endif %}<p><a href="{{ document.download_url }}">Download the document</a> to keep a copy or open it in another reader.</p>
+  {% if pdf_assets %}<script type="module" src="{{ url_for('static', filename='build/' ~ pdf_assets.file) }}"></script>{% endif %}</section>
   {% elif document.inline %}
   <section class="panel"><img class="hub-doc-image" src="{{ document.file_url }}" alt="Preview of {{ document.name }}" width="1200" height="900"><p>Image not showing? <a href="{{ document.file_url }}">Open the image</a> or <a href="{{ document.download_url }}">download it</a>.</p></section>
   {% else %}

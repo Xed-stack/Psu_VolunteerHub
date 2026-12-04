@@ -21,7 +21,7 @@ def validate_draft(payload):
     """Recheck approval before a posting draft is saved."""
     raw = payload.get('_hub_proposal_id')
     if not raw:
-        return None
+        raise ValueError('Create this activity from a confirmed proposal in the annual workspace.')
     try:
         proposal_id = int(raw)
         version = int(payload.get('_hub_proposal_version') or 0) or None

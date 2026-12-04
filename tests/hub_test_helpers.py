@@ -10,7 +10,7 @@ from app.models import db
 from app.models.event import Attendance, Campus, Event, Milestone, Registration
 from app.models.user import User
 from app.models.workspace import FormDraft
-from app.models.simple_hub import (DepartmentProposal, HubActivityLink, HubReport,
+from app.models.simple_hub import (ActivityEvidenceDecision, DepartmentProposal, HubActivityLink, HubReport,
                                    ProposalCall, ProposalMasterlist)
 from app.routes import hub_public
 from app.services import hub_reports as reports
@@ -88,7 +88,13 @@ def complete_event(app, event, evidence=True, attendance=True):
         db.session.add(Attendance(registration_id=registration.id, event_id=event.id,
                                   user_id=app.extra['users']['volunteer'], status='present'))
     if evidence:
-        db.session.add(Milestone(event_id=event.id, filename='evidence.pdf',
-                                 upload_path='proposals/evidence.pdf', category='terminal_report',
-                                 uploaded_by_id=app.extra['users']['coordinator_l']))
+        milestone = Milestone(event_id=event.id, filename='evidence.pdf',
+                              upload_path='proposals/evidence.pdf', category='terminal_report',
+                              uploaded_by_id=app.extra['users']['coordinator_l'])
+        db.session.add(milestone)
+        db.session.flush()
+        db.session.add(ActivityEvidenceDecision(
+            activity_id=event.id, kind='terminal_report', status='required',
+            document={'name': milestone.filename, 'milestone_id': milestone.id},
+            decided_by_id=app.extra['users']['coordinator_l']))
     db.session.commit()

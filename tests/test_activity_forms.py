@@ -12,6 +12,20 @@ from app.models.notification import Notification
 from app.services.activity_workflow import local_now
 from tests.test_workspace_overhaul import app,client,actors,sign_in,docx
 from tests.html_helpers import parse_html
+from app.models.simple_hub import DepartmentProposal, ProposalCall
+
+
+def link_confirmed_proposal(draft):
+    call = ProposalCall(reference='CALL-FORM-FIXTURE', campus_id=1, public_token='form-fixture')
+    db.session.add(call)
+    db.session.flush()
+    proposal = DepartmentProposal(reference='DP-FORM-FIXTURE', call_id=call.id, campus_id=1,
+        department_name='Fixture Unit', proponent='Fixture Proponent', contact='Fixture contact',
+        receipt_token='form-fixture', status='confirmed', document=draft.payload['_proposal'])
+    db.session.add(proposal)
+    db.session.flush()
+    draft.payload = dict(draft.payload, _hub_proposal_id=proposal.id, _hub_proposal_version=1)
+    db.session.commit()
 
 
 def choices():
@@ -33,12 +47,30 @@ def image_file():
     image=io.BytesIO();Image.new('RGB',(10,10),'blue').save(image,format='PNG');image.seek(0);return image
 
 
+def test_unlinked_legacy_posting_cannot_publish(client, actors):
+    sign_in(client, actors)
+    _, sdgs = choices()
+    template = Event.query.first()
+    payload = {key: value if isinstance(value, list) else [value]
+               for key, value in details(template, sdgs).items()}
+    payload['_proposal'] = {'name': 'Unlinked.pdf', 'path': 'unlinked.pdf'}
+    payload['_full_proposal'] = 0
+    db.session.add(FormDraft(user_id=actors['coordinator'], campus_id=1,
+                             key='activity:new', payload=payload))
+    db.session.commit()
+    response = client.post('/workspace/create/4')
+    assert response.status_code == 200
+    assert b'Create this activity from a confirmed proposal' in response.data
+    assert Event.query.filter_by(title='Simplified activity').count() == 0
+
+
 def test_create_ignores_removed_fields_and_cover_is_saved_in_details(client,app,actors,tmp_path):
     sign_in(client,actors);app.static_folder=str(tmp_path/'public')
     db.session.add(FormDraft(user_id=actors['coordinator'],campus_id=1,key='activity:new',payload={}));db.session.commit()
     skills,sdgs=choices();event=Event.query.first()
     client.post('/workspace/create/1',data={'proposal':(docx(),'approved.docx')})
     draft=FormDraft.query.filter_by(user_id=actors['coordinator'],key='activity:new').one()
+    link_confirmed_proposal(draft)
     draft.payload=dict(draft.payload,nda_required=['on'],nda_text=['Obsolete NDA'],participation_agreement_text=['Obsolete policy'],volunteer_ids=[str(actors['volunteer'])]);db.session.commit()
     html=client.get('/workspace/create/2').text
     assert all(name not in draft.payload for name in ['nda_required','nda_text','participation_agreement_text','volunteer_ids'])
@@ -109,6 +141,7 @@ def test_departments_are_campus_scoped_and_drive_notifications(client,actors):
     db.session.get(User,actors['volunteer']).college_affiliation='Local fixture department'
     outsider=User(name='Other campus',email='other-campus@example.org',role='volunteer',campus_id=2,college_affiliation='Other campus only',sex='prefer_not_to_say',password_hash='unused');db.session.add(outsider);db.session.commit()
     client.post('/workspace/create/1',data={'proposal':(docx(),'approved.docx')});client.post('/workspace/create/2',data=details(event,sdgs))
+    link_confirmed_proposal(FormDraft.query.filter_by(user_id=actors['coordinator'],key='activity:new').one())
     client.post('/workspace/create/3',data={'departments':['Other campus only']})
     assert b'Choose audience departments from the campus list.' in client.post('/workspace/create/4').data
     client.post('/workspace/create/3',data={'departments':['Local fixture department']})

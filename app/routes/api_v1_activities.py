@@ -1,9 +1,10 @@
 from flask import Blueprint, abort, current_app, jsonify, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import extract, func
+from sqlalchemy import extract, func, or_
 
 from app.models import db
-from app.models.event import Attendance, Campus, Event, EventAnnouncement, Milestone, Registration
+from app.models.event import Attendance, Campus, Event, EventAnnouncement, ExternalParticipant, Milestone, Registration
+from app.models.user import User
 from app.models.simple_hub import (ApprovalRecord, DepartmentProposal, HubActivityLink,
                                    HubReport, HubReportItem)
 from app.services import hub_reports
@@ -188,7 +189,7 @@ def workspace_activities():
                 save_url=url_for('hub.external_agency_record', link_id=link.id)
                     if role == 'coordinator' and link.campus_id == campus_id else None)
         if detail in ('participants', 'attendance'):
-            from app.services.attendance_state import state
+            from app.services.attendance_state import roster_filter, state
             roster_query = Registration.query.filter_by(event_id=selected.id)
             noncancelled = roster_query.filter(Registration.status != 'cancelled')
             summary = dict(registered=noncancelled.count(),
@@ -198,6 +199,21 @@ def workspace_activities():
             if detail == 'attendance':
                 roster_query = noncancelled.filter(Registration.external_participant_id.isnot(None)
                     if external_attendance else Registration.user_id.isnot(None))
+            roster_search = (request.args.get('roster_q') or request.args.get('volunteer_search') or '').strip()[:200]
+            attendance_filter = request.args.get('attendance_status', '').strip()
+            if attendance_filter not in ('', 'present', 'absent', 'excused', 'unmarked'):
+                abort(400, description='Choose a valid attendance filter.')
+            if role != 'coordinator' and (roster_search or attendance_filter):
+                abort(403)
+            if roster_search:
+                roster_query = roster_query.filter(or_(
+                    Registration.user.has(or_(User.name.icontains(roster_search, autoescape=True),
+                                               User.email.icontains(roster_search, autoescape=True))),
+                    Registration.external_participant.has(or_(
+                        ExternalParticipant.name.icontains(roster_search, autoescape=True),
+                        ExternalParticipant.email.icontains(roster_search, autoescape=True)))))
+            if attendance_filter:
+                roster_query = roster_filter(roster_query, attendance_filter, selected, now)
             total = roster_query.count()
             page_size = 5
             pages = max(1, (total + page_size - 1) // page_size)
@@ -219,6 +235,7 @@ def workspace_activities():
                     attendance_status=mark['status'] or '', attendance_default=mark['basis'] == 'system_default')
             detail_data = dict(total=total, page=detail_page, pages=pages,
                 summary=summary, aggregate_only=role != 'coordinator',
+                roster_q=roster_search, attendance_filter=attendance_filter,
                 attendance_open=attendance_open(selected, now),
                 can_edit=(detail == 'attendance' and role == 'coordinator' and
                           attendance_open(selected, now)),
@@ -392,6 +409,9 @@ def workspace_activities():
         if event.lifecycle_status == 'cancelled':
             stage = 'Cancelled'
             next_action = 'Inspect record'
+        elif event.lifecycle_status != 'approved':
+            stage = 'Draft'
+            next_action = 'Edit details'
         elif ended and (evidence_gaps or attendance_gaps):
             stage = 'Ended — Incomplete'
             next_action = 'Complete evidence'

@@ -7,4 +7,4 @@
 ><a
   class="min-h-11 content-center font-semibold text-psu"
   href="{{ linked_url('workspace.registration',registration_id=reg.id,page=pagination.page) }}"
->{{ highlight(reg.event.title,request.args.get('q','')) }}</a><span>{{ reg.status|title }} · {{ reg.event.date.strftime("%d %b %Y") }}</span></li>{% else %}<li>{{ empty(request.args.get('q',''),'registrations') }}</li>{% endfor %}</ul></div>{% from 'partials/pagination.html' import pages with context %}{{ pages(pagination) }}{% endblock %}
+>{{ highlight(reg.event.title,request.args.get('q','')) }}</a><span>{{ 'Completed' if reg.certificate_eligible else 'Confirmed' if reg.status == 'completed' else reg.status|title }} · {{ reg.event.date.strftime("%d %b %Y") }}</span></li>{% else %}<li>{{ empty(request.args.get('q',''),'registrations') }}</li>{% endfor %}</ul></div>{% from 'partials/pagination.html' import pages with context %}{{ pages(pagination) }}{% endblock %}
