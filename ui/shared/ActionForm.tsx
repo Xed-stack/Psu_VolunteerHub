@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult }: {
+export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult, disabled, onSaved }: {
   action: string; csrf: string; label: string; children: ReactNode; className?: string; confirm?: string;
   submitName?: string; submitValue?: string;
   onResult?: (result: Record<string, unknown>) => boolean;
+  disabled?: boolean; onSaved?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const feedback = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
   const dirty = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
-      if (!dirty.current) return;
+      if (!dirty.current || formRef.current?.dataset.inlineDirty === 'false') return;
       event.preventDefault();
       event.returnValue = true;
     }
@@ -23,7 +25,7 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || (confirm && !window.confirm(confirm))) return;
+    if (disabled || submitting.current || (confirm && !window.confirm(confirm))) return;
     const form = event.currentTarget;
     const body = new FormData(form, (event.nativeEvent as SubmitEvent).submitter);
     submitting.current = true;
@@ -33,12 +35,20 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
       const response = await fetch(action, { method: 'POST', body, credentials: 'same-origin',
         redirect: 'follow', headers: { Accept: 'application/json' } });
       const result = await response.json().catch(() => ({}));
+      if (response.ok && response.redirected && form.closest('.ac-refined') && new URL(response.url).pathname === location.pathname) {
+        dirty.current = false; form.dataset.inlineDirty = 'false'; onSaved?.(); location.reload(); return;
+      }
       if (response.ok && typeof result.redirect_url === 'string') {
         dirty.current = false;
+        form.dataset.inlineDirty = 'false';
+        onSaved?.();
+        if (form.closest('.ac-refined') && new URL(result.redirect_url, location.href).pathname === location.pathname) {
+          location.reload(); return;
+        }
         location.assign(result.redirect_url);
         return;
       }
-      if (response.ok && onResult?.(result)) return;
+      if (response.ok && onResult?.(result)) { dirty.current = false; form.dataset.inlineDirty = 'false'; onSaved?.(); return; }
       if (response.status === 401 || response.redirected) {
         setErrors(['Sign in again before saving this form.']);
       } else {
@@ -54,13 +64,13 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
     }
   }
 
-  return <form className={className} method="post" action={action} encType="multipart/form-data"
-    autoComplete="off" onChange={() => { dirty.current = true; }} onSubmit={submit} aria-busy={busy}>
+  return <form ref={formRef} className={className} method="post" action={action} encType="multipart/form-data"
+    autoComplete="off" onChange={() => { dirty.current = true; if (formRef.current) formRef.current.dataset.inlineDirty = 'true'; }} onSubmit={submit} aria-busy={busy}>
     {errors.length > 0 && <div ref={feedback} role="alert" tabIndex={-1}>
       {errors.map((error, index) => <p key={index}>{error}</p>)}
     </div>}
     <input type="hidden" name="csrf_token" value={csrf} />
     {children}
-    <button type="submit" name={submitName} value={submitValue} disabled={busy}>{busy ? 'Saving…' : label}</button>
+    <button type="submit" name={submitName} value={submitValue} disabled={busy || disabled}>{busy ? 'Saving…' : label}</button>
   </form>;
 }

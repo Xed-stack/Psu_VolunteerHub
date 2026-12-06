@@ -31,13 +31,13 @@ export function useInlineNavigation(root: HTMLElement | null, keys: string[], co
       if (!changed.length || changed.some(key => !allowed.has(key))) return;
       event.preventDefault();
       if (root?.querySelector('form[data-inline-dirty="true"]') && !window.confirm('Leave this record? Unsaved changes will be lost.')) return;
-      pendingScroll.current = { x: window.scrollX, y: window.scrollY };
+      pendingScroll.current = link.dataset.inlineScroll === 'restore' ? null : { x: window.scrollX, y: window.scrollY };
       history.pushState(null, '', next);
       setRevision(value => value + 1);
     }
     function dirty(event: Event) {
       const form = (event.target as Element).closest<HTMLFormElement>('form');
-      if (form?.method.toLowerCase() === 'post') form.dataset.inlineDirty = 'true';
+      if (form?.method.toLowerCase() === 'post' && form.dataset.managedDirty !== 'true') form.dataset.inlineDirty = 'true';
     }
     const pop = () => setRevision(value => value + 1);
     const cancelRestore = () => { pendingScroll.current = null; };

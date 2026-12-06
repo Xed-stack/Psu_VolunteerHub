@@ -1,0 +1,111 @@
+from datetime import timedelta
+
+from tests.test_consolidated_reports import app, login, make_event
+from app.models import db
+from app.models.event import Attendance
+from app.services.activity_workflow import local_now
+
+
+def test_readiness_requires_publication_end_time_and_all_gaps(app):
+    event = make_event(app)
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/api/v1/workspaces/activities?year=2026&record={event.id}&detail=results'
+    selected = client.get(url).json['selected']
+    ready = selected['readiness']
+    assert ready['ready'] and ready['section'] == 'results'
+    handoff = selected['workflow']['report_preparation_url']
+    assert 'year=2026' in handoff and 'quarter=4' in handoff
+    assert client.get(handoff).status_code == 200
+    attendance = Attendance.query.filter_by(event_id=event.id).one()
+    attendance.status = 'absent'
+    db.session.commit()
+    assert client.get(url).json['selected']['readiness']['ready']  # Zero present is not an attendance gap.
+    event.end_date = None
+    db.session.commit()
+    assert not client.get(url).json['selected']['readiness']['ready']
+    assert client.get(url).json['selected']['workflow']['report_preparation_url'] is None
+    event.date = local_now() + timedelta(days=2)
+    event.end_date = local_now() + timedelta(days=3)
+    event.lifecycle_status = 'draft'
+    db.session.commit()
+    response = client.get(url)
+    assert not response.json['selected']['readiness']['ready']
+    assert response.json['selected']['readiness']['action'] == 'Review & publish'
+
+
+def test_cancelled_activity_has_no_delivery_actions_and_is_not_ready(app):
+    event = make_event(app)
+    event.lifecycle_status = 'cancelled'
+    event.cancellation_reason = 'Weather advisory'
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    payload = client.get(f'/api/v1/workspaces/activities?year=2026&record={event.id}&detail=documents').json
+    selected = payload['selected']
+    assert selected['readiness']['cancelled'] and not selected['readiness']['ready']
+    assert selected['readiness']['gaps'] == 0
+    assert selected['readiness']['action'] == 'View cancellation'
+    assert selected['readiness']['cancellation_reason'] == 'Weather advisory'
+    assert selected['workflow']['report_preparation_url'] is None
+    assert selected['detail_data']['upload_url'] is None
+    assert selected['detail_data']['announcement_url'] is None
+    other = login(app.test_client(), app, 'coordinator_b')
+    assert other.get(f'/api/v1/workspaces/activities?year=2026&record={event.id}').status_code == 404
+
+
+def test_missing_attendance_and_evidence_have_distinct_destinations(app):
+    event = make_event(app, attendance=False, evidence=False)
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/api/v1/workspaces/activities?year=2026&record={event.id}'
+    assert client.get(url).json['selected']['readiness']['section'] == 'attendance'
+    from app.models.event import Registration
+    registration = Registration.query.filter_by(event_id=event.id).one()
+    db.session.add(Attendance(registration_id=registration.id, event_id=event.id,
+        user_id=registration.user_id, status='absent'))
+    db.session.commit()
+    readiness = client.get(url).json['selected']['readiness']
+    assert not readiness['ready'] and readiness['section'] == 'documents'
+
+
+def test_attendance_json_save_preserves_existing_window_rules(app):
+    from app.models.event import Registration
+    event = make_event(app, attendance=False)
+    event.date = local_now() - timedelta(hours=1)
+    event.end_date = local_now() + timedelta(hours=1)
+    db.session.commit()
+    registration = Registration.query.filter_by(event_id=event.id).one()
+    client = login(app.test_client(), app, 'coordinator_a')
+    with app.test_request_context():
+        from flask import url_for
+        endpoint = url_for('coordinator.attendance')
+    data = {'event_id': event.id, 'registration_id': registration.id, 'status': 'absent'}
+    response = client.post(endpoint, data=data, headers={'Accept': 'application/json'})
+    assert response.status_code == 200 and 'redirect_url' in response.json
+    assert not client.get(f'/api/v1/workspaces/activities?year=2026&record={event.id}').json['selected']['readiness']['ready']
+    event.end_date = local_now() - timedelta(minutes=1)
+    db.session.commit()
+    response = client.post(endpoint, data=data, headers={'Accept': 'application/json'})
+    assert response.status_code == 409 and 'read-only' in response.json['error']
+
+
+def test_edit_snapshot_keeps_real_values_and_existing_permission_rules(app):
+    from app.models.event import Registration
+    event = make_event(app)
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/api/v1/workspaces/activities?year=2026&record={event.id}&detail=summary'
+    edit = client.get(url).json['selected']['workflow']['edit']
+    assert edit['date'] == event.date.isoformat()
+    assert edit['end_date'] == event.end_date.isoformat()
+    assert edit['readonly_reason']
+    assert edit['registrations'] == Registration.query.filter_by(event_id=event.id).count()
+    assert client.post(edit['action'], data={}, headers={'Accept': 'application/json'}).status_code == 409
+    event.date = local_now() + timedelta(days=2)
+    event.end_date = event.date + timedelta(hours=2)
+    db.session.commit()
+    assert client.get(url).json['selected']['workflow']['edit']['readonly_reason'] is None
+    event.lifecycle_status = 'cancelled'
+    db.session.commit()
+    frozen = client.get(url).json['selected']['workflow']['edit']
+    assert 'Cancelled' in frozen['readonly_reason']
+    assert client.post(frozen['action'], data={}, headers={'Accept': 'application/json'}).status_code == 409
+    other = login(app.test_client(), app, 'coordinator_b')
+    assert other.get(url).status_code == 404

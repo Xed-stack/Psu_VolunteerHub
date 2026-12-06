@@ -1,0 +1,57 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Director overview · PSU Volunteer Hub{% endblock %}
+{% block content %}
+{% set home = director_home %}
+{% set period = ('Q' ~ quarter ~ ' ' ~ year) if quarter else (year ~ ' annual cycle') %}
+{% macro value(number) %}{{ number if number is not none else 'Not recorded' }}{% endmacro %}
+<div class="compact-home director-home">
+  <header class="ch-pagehead">
+    <div><p class="ch-eyebrow">{{ campus_name }} · {{ period }}</p>
+      <h1>Extension Services Director overview</h1>
+      <p class="ch-lede">Director actions, followed by {{ period }} reporting coverage and {{ 'campus' if campus_id else 'university' }} summary.</p>
+    </div>
+    <form class="ch-filter" method="get" aria-label="Director overview filters">
+      <label>Year<select name="year">{% for y in [year-1,year,year+1] %}<option value="{{ y }}"{% if y == year %} selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+      <label>Quarter / Period<select name="quarter">{% for q in [4,3,2,1,0] %}<option value="{{ q }}"{% if q == quarter %} selected{% endif %}>{{ ('Q' ~ q ~ ' ' ~ year) if q else (year ~ ' annual cycle') }}</option>{% endfor %}</select></label>
+      <label>Campus<select name="campus_id"><option value="">All campuses ({{ campuses|length }})</option>{% for campus in campuses %}<option value="{{ campus.id }}"{% if campus_id == campus.id %} selected{% endif %}>{{ campus.name }}</option>{% endfor %}</select></label>
+      <button type="submit">Filter</button>
+    </form>
+  </header>
+
+  <section class="ch-section" aria-labelledby="director-actions">
+    <div class="ch-section-head"><div><div class="dh-title"><h2 id="director-actions">Director actions</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div><p class="ch-hint">Reviews and consolidation in {{ period }}. Call memoranda and masterlists cover the {{ year }} annual cycle.</p></div></div>
+    {% if home.queue %}<div class="dh-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="director-actions"><table class="ch-table">
+      <thead><tr><th scope="col">Record</th><th scope="col">Action needed</th><th scope="col">Status</th><th scope="col" class="actions">Action</th></tr></thead><tbody>
+      {% for item in home.queue %}<tr><th scope="row"><span class="dh-reference">{{ item.reference }} · v{{ item.version }}</span><span class="ch-row-title">{{ item.title }}</span><span class="ch-row-meta">{{ item.campus }}</span></th><td><strong>{{ item.task }}</strong><span class="ch-row-meta">{{ item.note }}</span></td><td><span class="ch-badge {{ 'badge-info' if item.status == 'Endorsed by campus' else 'badge-warning' }}">{{ item.status }}</span></td><td class="actions"><a class="{{ 'dh-primary' if loop.first else '' }}" href="{{ item.url }}" aria-label="{{ item.label }}: {{ item.reference }}">{{ item.label }}</a></td></tr>{% endfor %}
+      </tbody></table></div>
+    {% else %}<div class="ch-empty"><strong>No pending Director actions in this scope.</strong><p>Released campus versions and university packages will appear here when they need your action.</p><a href="{{ home.consolidation_url }}">Open Reports &amp; Consolidation</a></div>{% endif %}
+  </section>
+
+  <section class="dh-panel ch-section" aria-labelledby="director-coverage">
+    <div class="ch-section-head"><div><h2 id="director-coverage">{{ period }} reporting coverage</h2><p class="ch-hint">Campuses with a current endorsed {{ period }} report, out of {{ home.total }} in scope.</p></div>
+      <div class="dh-coverage"><span class="ch-badge badge-info">Endorsed {{ home.covered }}</span><span class="ch-badge badge-info">No endorsed report in scope {{ home.missing }}</span><a class="dh-button" href="{{ home.consolidation_url }}">Open consolidation</a></div>
+    </div>
+  </section>
+
+  <section class="dh-panel ch-section" aria-labelledby="director-campuses">
+    <div class="ch-section-head"><div><h2 id="director-campuses">Campus progress — {{ period }} reporting</h2><p class="ch-hint">Open a campus summary to inspect its figures and released records.</p></div><p class="ch-hint">Alphabetical order; no rankings.</p></div>
+    <div class="dh-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="director-campuses"><table class="ch-table"><thead><tr><th scope="col">Campus</th><th scope="col">Annual commitment</th><th scope="col">{{ period }} accomplishments</th><th scope="col">{{ 'Q' ~ quarter ~ ' report' if quarter else 'Reports in annual cycle' }}</th><th scope="col" class="actions">Action</th></tr></thead><tbody>
+      {% for campus in home.rows %}<tr><th scope="row">{{ campus.name }}</th><td>{{ value(campus.commitment) }}</td><td>{{ value(campus.accomplishment) }}</td><td><span class="ch-badge {{ 'badge-success' if campus.reports else 'badge-info' }}">{{ 'Endorsed report in scope' if campus.reports else 'No endorsed report in scope' }}</span></td><td class="dh-campus-actions">
+        {% if campus.reports %}<a href="{{ home.report_url(campus.reports[0]) }}">Review campus report</a>{% endif %}
+        <details><summary aria-label="View summary: {{ campus.name }}">View summary</summary><div class="dh-campus-summary"><strong>{{ campus.name }} · {{ period }}</strong><dl><div><dt>Annual commitment</dt><dd>{{ value(campus.commitment) }}</dd></div><div><dt>Endorsed accomplishments</dt><dd>{{ value(campus.accomplishment) }}</dd></div></dl><ul>{% for report in campus.reports %}<li><a href="{{ home.report_url(report) }}">{{ report.reference }} v{{ report.version }} · {{ report.status|title }}</a></li>{% else %}<li>No endorsed report in scope.</li>{% endfor %}</ul>{% for task in campus.tasks %}<p><a href="{{ task.url }}">{{ task.label }}</a></p>{% endfor %}<a href="{{ campus.url }}">Filter overview to {{ campus.name }}</a></div></details>
+      </td></tr>{% endfor %}
+    </tbody></table></div>
+    <p class="ch-hint dh-deadline">{{ deadline.label }}</p>
+  </section>
+
+  <section class="ch-section" aria-labelledby="director-summary">
+    <div class="ch-section-head"><h2 id="director-summary">{{ 'Campus' if campus_id else 'University' }} summary</h2><p class="ch-hint">Select a measure to view its contributing records.</p></div>
+    <div class="ch-metrics">
+      <a class="ch-metric" href="{{ home.reports_url }}"><span class="ch-badge badge-success">Endorsed</span><span class="ch-metric-label">{{ period }} accomplishments</span><strong class="ch-metric-value">{{ value(comparison.accomplishment.value) }}</strong><span class="ch-metric-src">Current endorsed versions; one activity counted once.</span></a>
+      <a class="ch-metric" href="{{ home.reports_url }}"><span class="ch-badge badge-success">Endorsed</span><span class="ch-metric-label">Campuses with endorsed {{ period }} reports</span><strong class="ch-metric-value">{{ home.covered }} / {{ home.total }}</strong><span class="ch-metric-src">Same campus coverage shown above.</span></a>
+      <a class="ch-metric" href="{{ url_for('workspaces.reports', tab='analytics', year=year, quarter=quarter, campus_id=campus_id or '', view='needs_attention') }}"><span class="ch-badge badge-warning">Live records</span><span class="ch-metric-label">Ended incomplete activities</span><strong class="ch-metric-value">{{ incomplete_count }}</strong><span class="ch-metric-src">{{ period }} · Activities missing attendance or evidence.</span></a>
+      <a class="ch-metric" href="{{ url_for('workspaces.annual', year=year, tab='call') }}"><span class="ch-badge badge-gold">{{ year }} annual</span><span class="ch-metric-label">University annual target</span><strong class="ch-metric-value">{{ value(comparison.target.value) }}</strong><span class="ch-metric-src">University-wide annual target. Missing target is unrecorded, not zero.</span></a>
+    </div>
+  </section>
+</div>
+{% endblock %}

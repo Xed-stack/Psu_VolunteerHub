@@ -520,10 +520,9 @@ def attendance():
             campus_id=current_user.campus_id).first()
         if selected is None:
             abort(403)
-        from app.ui import vite_entry
+        from app.ui import vite_entry, roster_workspace_url
         if vite_entry('ui/activities/main.tsx'):
-            return redirect(url_for('workspaces.activities', tab='all', year=selected.date.year,
-                record=selected.id, detail='attendance', view='react'))
+            return redirect(roster_workspace_url(selected, 'attendance'))
     volunteer_search = request.args.get('volunteer_search', '').strip()
     attendance_filter = request.args.get('attendance_status', '')
     if attendance_filter not in ('', 'present', 'absent', 'excused', 'unmarked'):
@@ -611,6 +610,8 @@ def attendance():
                 abort(403)
         now = local_now()
         if not attendance_open(selected_event, now):
+            if request.accept_mimetypes.best == 'application/json':
+                return jsonify(error='Attendance is editable only while the activity is ongoing. Ended or unscheduled activities are read-only.'), 409
             flash('Attendance is editable only while the activity is ongoing. Ended or unscheduled activities are read-only.', 'error')
             from app.ui import roster_link
             return redirect(roster_link('coordinator.attendance', selected_event.id))
@@ -644,6 +645,10 @@ def attendance():
             abort(409, description='The activity ended before attendance was saved.')
         db.session.commit()
         flash('Attendance saved. Recorded presence confirms participation when the activity ends.', 'success')
+        if request.accept_mimetypes.best == 'application/json':
+            return jsonify(redirect_url=url_for('workspaces.activities', tab='all', year=selected_event.date.year,
+                record=event_id, detail='attendance', view='react',
+                **({'roster': 'external'} if request.form.get('roster') == 'external' else {})))
         from app.ui import vite_entry
         if vite_entry('ui/activities/main.tsx'):
             return redirect(url_for('workspaces.activities', tab='all', year=selected_event.date.year,

@@ -6,7 +6,7 @@ from app.models import db
 from app.models.event import Campus
 from app.models.user import User
 from app.models.simple_hub import (ApprovalDocument, ApprovalRecord, CallMemorandum, DepartmentProposal,
-    HubActivityLink, ProposalCall, ProposalMasterlist, WorkflowAction)
+    HubActivityLink, ProposalCall, ProposalMasterlist, ProposalMasterlistItem, WorkflowAction)
 from app.services import hub_documents as docs
 from app.services import hub_tracking as tracking
 from app.services.hub_reports import deadline_for
@@ -39,6 +39,34 @@ def _record_url(endpoint, key, identity, tab, year, campus_id, call_id=None):
     if call_id:
         values['call_id'] = call_id
     return url_for(endpoint, **values)
+
+
+def _proposal_progress(proposal):
+    membership = ProposalMasterlist.query.join(ProposalMasterlistItem).filter(
+        ProposalMasterlistItem.proposal_id == proposal.id,
+        ProposalMasterlistItem.proposal_version == proposal.version,
+        ProposalMasterlist.campus_id == proposal.campus_id,
+        ProposalMasterlist.call_id == proposal.call_id)
+    if current_user.role != 'coordinator':
+        membership = membership.filter(ProposalMasterlist.status.in_(('endorsed', 'confirmed')))
+    masterlist = membership.order_by(ProposalMasterlist.id.desc()).first()
+    inclusion = dict(label='Included in endorsed masterlist', meta='Upcoming', state='upcoming', date=None)
+    approval = dict(label='Institutional approval confirmed', meta='Upcoming', state='upcoming', date=None)
+    if masterlist:
+        if masterlist.status in ('endorsed', 'confirmed'):
+            inclusion.update(meta=f'Endorsed · masterlist v{masterlist.version}', state='done',
+                date=masterlist.endorsed_at.isoformat() if masterlist.endorsed_at else None)
+            approval.update(meta='Awaiting confirmation', state='current')
+            if masterlist.status == 'confirmed':
+                approval.update(meta='Confirmed', state='done',
+                    date=masterlist.confirmed_at.isoformat() if masterlist.confirmed_at else None)
+        elif masterlist.status == 'returned':
+            inclusion.update(meta='Returned for correction', state='blocked')
+            approval.update(meta='Awaiting correction and re-endorsement')
+        else:
+            inclusion.update(meta=('Awaiting re-endorsement' if masterlist.replaces_id
+                                   else 'Included in draft; awaiting endorsement'), state='current')
+    return [inclusion, approval]
 
 
 @api_v1_proposals_bp.get('/workspaces/proposals')
@@ -341,10 +369,13 @@ def workspace_proposals():
             selected = dict(kind='proposal', id=proposal.id, reference=proposal.reference,
                 version=proposal.version, title=proposal.title or proposal.department_name,
                 department=proposal.department_name, college=proposal.college,
+                proponent=proposal.proponent, email=proposal.email,
+                planning_alignment=proposal.planning_alignment,
                 campus=campus_names.get(proposal.campus_id, 'Unassigned'),
                 submitted_at=proposal.submitted_at.isoformat(), status=proposal.status,
                 status_label=proposal.status.replace('_', ' ').title(),
                 unit_verified=bool(proposal.unit_verified), document=document,
+                progress=_proposal_progress(proposal),
                 return_deadline=(proposal.return_deadline.isoformat() if proposal.return_deadline else None),
                 requires_new_pdf=bool(proposal.requires_new_pdf),
                 review=review,
@@ -369,7 +400,6 @@ def workspace_proposals():
     else:
         masterlists = ProposalMasterlist.query.join(ProposalCall).filter(call_year == year)
         if current_user.role == 'coordinator':
-            from app.routes.simple_hub import _current_revisions
             accepted = DepartmentProposal.query.join(ProposalCall).filter(
                 DepartmentProposal.campus_id == campus_id, DepartmentProposal.status == 'accepted',
                 call_year == year)
@@ -378,7 +408,8 @@ def workspace_proposals():
             masterlist_options = [dict(id=row.id, call_id=row.call_id, reference=row.reference,
                 title=row.title or row.department_name, department=row.department_name,
                 unit_verified=bool(row.unit_verified), version=row.version)
-                for row in _current_revisions(accepted.order_by(DepartmentProposal.id.desc()).all())]
+                for row in accepted.order_by(DepartmentProposal.id.desc()).all()
+                if tracking.newer_proposal_revision(row) is None]
         if campus_id:
             masterlists = masterlists.filter(ProposalMasterlist.campus_id == campus_id)
         if current_user.role in ('director', 'admin'):
@@ -389,8 +420,8 @@ def workspace_proposals():
         rows = [dict(id=row.id, reference=row.reference, version=row.version,
             campus=campus_names.get(row.campus_id, 'Unassigned'),
             status=row.status.replace('_', ' ').title(), item_count=len(row.items),
-            unit_coverage=(f"{sum(bool(item.proposal and item.proposal.unit_verified) for item in row.items)}"
-                           f" / {len(row.items)} units verified"),
+            unit_coverage=_unit_coverage(row),
+            **_masterlist_update(row),
             endorsed_by=(db.session.get(User, row.endorsed_by_id).name
                          if getattr(row, 'endorsed_by_id', None) and db.session.get(User, row.endorsed_by_id) else '—'),
             endorsed_on=(row.endorsed_at.isoformat() if getattr(row, 'endorsed_at', None) else None),
@@ -400,6 +431,22 @@ def workspace_proposals():
             masterlist = next((row for row in masterlists if row.id == record_id), None)
             if masterlist is None:
                 return _error('Masterlist not found in this workspace.', 404)
+            membership_options = [option for option in masterlist_options
+                                  if option['call_id'] == masterlist.call_id]
+            if current_user.role == 'coordinator' and masterlist.status == 'draft':
+                option_ids = {option['id'] for option in membership_options}
+                for item in masterlist.items:
+                    proposal = item.proposal
+                    if proposal and proposal.id not in option_ids:
+                        membership_options.append(dict(id=proposal.id, call_id=proposal.call_id,
+                            reference=proposal.reference, version=item.proposal_version,
+                            title=proposal.title or proposal.department_name,
+                            department=proposal.department_name, unit_verified=bool(proposal.unit_verified),
+                            selectable=(proposal.status in ('accepted', 'endorsed')
+                                and proposal.call_id == masterlist.call_id
+                                and proposal.campus_id == masterlist.campus_id
+                                and proposal.version == item.proposal_version
+                                and tracking.newer_proposal_revision(proposal) is None)))
             reviewing = current_user.role == 'director' and masterlist.status == 'endorsed'
             coverage = tracking.coverage(masterlist, strict=True)
             missing_ids = {item.proposal_id for item in coverage['missing']}
@@ -424,13 +471,24 @@ def workspace_proposals():
                         file_url=url_for('hub.document_file', token=token),
                         download_url=url_for('hub.document_download', token=token))
                 proposal_document = None
-                if proposal and proposal.document:
+                if proposal and proposal.document and proposal.version == item.proposal_version:
                     proposal_token = docs.make_token('proposal', proposal)
                     proposal_document = dict(
                         view_url=docs.viewer_url(proposal_token, back),
                         download_url=url_for('hub.document_download', token=proposal_token))
+                activity_link = (HubActivityLink.query.filter_by(proposal_id=item.proposal_id,
+                    proposal_version=item.proposal_version).order_by(HubActivityLink.id.desc()).first()
+                    if current_user.role == 'coordinator' and masterlist.status == 'confirmed' else None)
+                activity = activity_link.event if activity_link else None
                 proposal_items.append(dict(proposal_id=item.proposal_id,
                     document=proposal_document,
+                    activity_url=(url_for('workspaces.activities', year=activity.date.year,
+                        record=activity.id, view='react') if activity else None),
+                    activity_label=('Resume activity' if activity.lifecycle_status == 'draft'
+                        else 'Open linked activity') if activity else None,
+                    prepare_activity=(url_for('hub.activity_start') if current_user.role == 'coordinator'
+                        and masterlist.status == 'confirmed' and proposal and proposal.status == 'confirmed'
+                        and proposal.version == item.proposal_version and not activity else None),
                     reference=proposal.reference if proposal else 'Unavailable',
                     version=item.proposal_version,
                     title=(proposal.title or proposal.department_name) if proposal else 'Proposal unavailable',
@@ -444,9 +502,37 @@ def workspace_proposals():
                     batch_document_id=approval.batch_document_id if approval else None,
                     evidence_url=document_url, evidence=evidence, covered=item.proposal_id not in missing_ids))
             previous = db.session.get(ProposalMasterlist, masterlist.replaces_id) if masterlist.replaces_id else None
+            revised = ProposalMasterlist.query.filter_by(replaces_id=masterlist.id).order_by(ProposalMasterlist.version.desc()).first()
+            history = tracking.timeline(masterlist.reference) if current_user.role == 'coordinator' else []
+            blocked = []
+            if current_user.role == 'coordinator':
+                for proposal in DepartmentProposal.query.filter_by(call_id=masterlist.call_id, campus_id=campus_id):
+                    newer = tracking.newer_proposal_revision(proposal)
+                    if newer or proposal.status in ('submitted', 'draft', 'returned', 'rejected'):
+                        blocked.append(dict(id=proposal.id, reference=proposal.reference, version=proposal.version,
+                            title=proposal.title or proposal.department_name, department=proposal.department_name,
+                            reason='Superseded revision — review its current replacement' if newer else
+                                f"{proposal.status.replace('_', ' ').title()} — not accepted for consolidation",
+                            url=url_for('workspaces.annual', tab='submissions', year=year,
+                                call_id=masterlist.call_id, record=newer.id if newer else proposal.id, view='react')))
+            for option in membership_options:
+                proposal = db.session.get(DepartmentProposal, option['id'])
+                if proposal and proposal.document and proposal.version == option['version']:
+                    option['document_url'] = docs.viewer_url(docs.make_token('proposal', proposal), back)
             correction = WorkflowAction.query.filter_by(reference=masterlist.reference,
                 version=masterlist.version, action='Coordinator correction response').order_by(WorkflowAction.id.desc()).first()
             selected = dict(kind='masterlist', id=masterlist.id, call_id=masterlist.call_id,
+                **_masterlist_update(masterlist), unit_coverage=_unit_coverage(masterlist),
+                readiness=tracking.masterlist_readiness(masterlist), blocked_proposals=blocked,
+                revised_id=revised.id if revised else None, previous_id=previous.id if previous else None,
+                confirmed_on=masterlist.confirmed_at.isoformat() if masterlist.confirmed_at else None,
+                confirmed_by=(db.session.get(User, masterlist.confirmed_by_id).name
+                    if masterlist.confirmed_by_id and db.session.get(User, masterlist.confirmed_by_id) else None),
+                history=[dict(action=row.action, actor_label=(db.session.get(User, row.actor_id).name
+                        if row.actor_id and db.session.get(User, row.actor_id) else row.actor_label), version=row.version,
+                    stage=row.stage, reason=row.reason, created_at=row.created_at.isoformat() if row.created_at else None)
+                    for row in history],
+                membership_options=membership_options,
                 requires_correction_response=bool(previous),
                 previous_return_note=previous.return_note if previous else None,
                 correction_response=correction.reason if correction else None,
@@ -504,6 +590,11 @@ def workspace_proposals():
         cycle_years = sorted(available_years, reverse=True)
         reporting_deadline = deadline_for(campus_id, year)['label']
 
+    if current_user.role == 'coordinator':
+        cycle_years = sorted({year, local_now().year, local_now().year + 1} | {
+            row.year or (row.memorandum.year if row.memorandum else None)
+            for row in ProposalCall.query.filter_by(campus_id=campus_id)
+            if row.year or (row.memorandum and row.memorandum.year)}, reverse=True)
     response = jsonify(role=current_user.role,
         cycle_years=cycle_years, reporting_deadline=reporting_deadline,
         next_annual_call=next_annual_call,
@@ -523,3 +614,20 @@ def workspace_proposals():
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Vary'] = 'Cookie'
     return response
+
+
+def _masterlist_update(masterlist):
+    action = WorkflowAction.query.filter_by(reference=masterlist.reference,
+        version=masterlist.version).order_by(WorkflowAction.created_at.desc(), WorkflowAction.id.desc()).first()
+    actor = db.session.get(User, action.actor_id) if action and action.actor_id else None
+    return dict(updated_by=actor.name if actor else action.actor_label if action else 'Not recorded',
+                updated_on=(action.created_at.isoformat() + 'Z' if action and action.created_at else None))
+
+
+def _unit_coverage(masterlist):
+    units = {}
+    for item in masterlist.items:
+        proposal = item.proposal
+        key = (proposal.unit_id or proposal.department_name.casefold()) if proposal else f'missing-{item.id}'
+        units.setdefault(key, []).append(bool(proposal and proposal.unit_verified))
+    return f"{sum(all(values) for values in units.values())} / {len(units)} units verified"

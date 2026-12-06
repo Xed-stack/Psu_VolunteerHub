@@ -1950,10 +1950,9 @@ def historical_export(format):
 @roles_required('coordinator', 'director', 'admin')
 def activity_registrations(event_id):
     event = owned_event(event_id)
-    from app.ui import vite_entry
+    from app.ui import vite_entry, roster_workspace_url
     if vite_entry('ui/activities/main.tsx'):
-        return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
-                                record=event.id, detail='participants', view='react'))
+        return redirect(roster_workspace_url(event, 'participants'))
     query = Registration.query.filter_by(event_id=event.id)
     search = request.args.get('q', '').strip()[:200]
     if search:

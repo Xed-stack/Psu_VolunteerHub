@@ -1,0 +1,100 @@
+"""Campus-scoped next actions and reporting sources for Coordinator Home."""
+from flask import url_for
+
+from app.models.simple_hub import (
+    DepartmentProposal, HubActivityLink, HubReport, ProposalCall,
+    ProposalMasterlist,
+)
+from app.services import hub_reports, hub_tracking
+from app.services.activity_workflow import local_now
+
+
+def overview(campus_id, year, quarter):
+    now = local_now()
+    ready = hub_reports.eligible_activities(campus_id, year, quarter or None, now=now)
+    incomplete = hub_reports.incomplete_activities(campus_id, year, quarter or None, now=now)
+    reports = hub_reports.current_reports(HubReport.query.filter_by(
+        campus_id=campus_id).order_by(HubReport.created_at.desc(), HubReport.id.desc()).all())
+    selected_reports = [r for r in reports if r.year == year and
+                        (not quarter or r.quarter == quarter)]
+    quarterly = [r for r in reports if r.year == year and r.scope == 'quarterly']
+    endorsed = [r for r in quarterly if r.status in ('endorsed', 'submitted')]
+    queue = []
+
+    def activity_url(event, detail):
+        return url_for('workspaces.activities', year=event.date.year,
+                       tab='all', record=event.id, detail=detail)
+
+    def add(record, title, task, status, label, url, note=''):
+        queue.append(dict(reference=record.reference, title=title, task=task,
+                          status=status, label=label, url=url, note=note))
+
+    for row in incomplete:
+        event = row['event']
+        attendance_missing = bool(hub_reports.attendance_gaps(event.id))
+        queue.append(dict(reference=hub_tracking.reference_for_activity(event.id),
+            title=event.title, task='Record missing attendance' if attendance_missing else 'Complete activity evidence',
+            status='Ended incomplete', label='Record attendance' if attendance_missing else 'Complete evidence',
+            url=activity_url(event, 'attendance' if attendance_missing else 'documents'),
+            note='; '.join(row['reasons'][:3]) +
+                 (f"; {len(row['reasons']) - 3} more gaps" if len(row['reasons']) > 3 else '')))
+
+    activity_links = HubActivityLink.query.filter_by(campus_id=campus_id).all()
+    for link in activity_links:
+        event = link.event
+        if (event and event.date.year == year and event.lifecycle_status == 'draft'
+                and (not quarter or (event.date.month - 1) // 3 + 1 == quarter)):
+            add(link, event.title, 'Review activity details and publication requirements',
+                'Activity draft', 'Review activity', activity_url(event, 'summary'))
+
+    proposals = DepartmentProposal.query.join(ProposalCall).filter(
+        DepartmentProposal.campus_id == campus_id, ProposalCall.year == year).all()
+    replaced = {p.replaces_id for p in proposals if p.replaces_id}
+    masters = ProposalMasterlist.query.join(ProposalCall).filter(
+        ProposalMasterlist.campus_id == campus_id, ProposalCall.year == year).all()
+    replaced_masters = {m.replaces_id for m in masters if m.replaces_id}
+    current_masters = [m for m in masters if m.id not in replaced_masters]
+    included = {item.proposal_id for m in current_masters for item in m.items}
+    linked = {row.proposal_id for row in activity_links}
+    for m in current_masters:
+        if m.status in ('draft', 'returned'):
+            add(m, 'Campus proposal masterlist', 'Respond to the Director and revise the masterlist' if m.status == 'returned'
+                else 'Review proposals and prepare the masterlist',
+                'Returned by Director' if m.status == 'returned' else 'Draft',
+                'Fix masterlist' if m.status == 'returned' else 'Prepare masterlist',
+                url_for('workspaces.annual', year=year, tab='masterlist', record=m.id),
+                m.return_note or f'{year} annual cycle')
+    for p in proposals:
+        if p.id in replaced:
+            continue
+        if p.status == 'submitted':
+            add(p, p.title or p.department_name, 'View the proposal PDF, then accept or return it',
+                'Coordinator review', 'Review proposal',
+                url_for('workspaces.annual', year=year, tab='submissions', record=p.id), f'{year} annual cycle')
+        elif p.status == 'accepted' and p.id not in included:
+            add(p, p.title or p.department_name, 'Include the accepted proposal in a campus masterlist',
+                'Accepted', 'Prepare masterlist', url_for('workspaces.annual', year=year, tab='masterlist'),
+                f'{year} annual cycle')
+        elif p.status == 'confirmed' and p.id not in linked:
+            add(p, p.title or p.department_name, 'Create an activity from the confirmed proposal',
+                'Confirmed', 'Create activity', url_for('hub.activity_start'), f'{year} annual cycle')
+    for report in selected_reports:
+        if report.status in ('draft', 'returned'):
+            add(report, report.title, 'Review activities, evidence and results before endorsement',
+                'Returned for correction' if report.status == 'returned' else 'Draft',
+                'Revise report' if report.status == 'returned' else 'Review report',
+                url_for('workspaces.reports', year=year, quarter=quarter or 0, record=report.id),
+                report.return_reason or 'Readiness is checked in the report workspace.')
+
+    sources = []
+    for event in ready:
+        included_in = [r for r in selected_reports if any(
+            item.activity_id == event.id for item in r.items)
+            and event.id not in hub_reports.excluded_ids(r)]
+        sources.append(dict(title=event.title, reference=hub_tracking.reference_for_activity(event.id),
+            url=activity_url(event, 'documents'), reports=included_in))
+    return dict(queue=queue, sources=sources, incomplete=incomplete,
+                endorsed_quarters=len({r.quarter for r in endorsed}),
+                historical=[r for r in endorsed if quarter and r.quarter != quarter],
+                has_endorsed=any(r.status in ('endorsed', 'submitted') for r in selected_reports),
+                activity_url=activity_url)

@@ -92,6 +92,60 @@ def make_proposal(app, call_id, status='submitted', name='Office A', version=1,
         return proposal.id
 
 
+@pytest.mark.parametrize('status,expected', [
+    ('draft', ['current', 'upcoming']),
+    ('endorsed', ['done', 'current']),
+    ('returned', ['blocked', 'upcoming']),
+    ('confirmed', ['done', 'done']),
+])
+def test_proposal_progress_uses_exact_masterlist_membership(app, status, expected):
+    call_id, _ = make_call(app)
+    proposal_id = make_proposal(app, call_id, status='endorsed')
+    batch = ProposalMasterlist(reference='PROGRESS', version=1, call_id=call_id,
+        campus_id=app.extra['campus_a'], status=status,
+        endorsed_at=datetime(2026, 12, 1), confirmed_at=datetime(2026, 12, 2))
+    db.session.add(batch)
+    db.session.flush()
+    item = ProposalMasterlistItem(masterlist_id=batch.id, proposal_id=proposal_id, proposal_version=1)
+    db.session.add(item)
+    db.session.commit()
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    query = f'/api/v1/workspaces/proposals?tab=submissions&record={proposal_id}'
+    progress = coordinator.get(query).json['selected']['progress']
+    assert [step['state'] for step in progress] == expected
+    if status in ('endorsed', 'confirmed'):
+        assert progress[0]['date'] == '2026-12-01T00:00:00'
+    if status == 'confirmed':
+        assert progress[1]['date'] == '2026-12-02T00:00:00'
+    item.proposal_version = 2
+    db.session.commit()
+    assert [step['state'] for step in coordinator.get(query).json['selected']['progress']] == ['upcoming', 'upcoming']
+
+
+def test_proposal_progress_revision_and_draft_visibility(app):
+    call_id, _ = make_call(app)
+    old_id = make_proposal(app, call_id, status='endorsed')
+    batch = ProposalMasterlist(reference='PROGRESS', call_id=call_id,
+        campus_id=app.extra['campus_a'], status='returned')
+    db.session.add(batch)
+    db.session.flush()
+    revised = ProposalMasterlist(reference='PROGRESS', version=2, call_id=call_id,
+        campus_id=app.extra['campus_a'], status='draft', replaces_id=batch.id)
+    db.session.add(revised)
+    db.session.flush()
+    db.session.add(ProposalMasterlistItem(masterlist_id=revised.id, proposal_id=old_id, proposal_version=1))
+    db.session.commit()
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    query = f'/api/v1/workspaces/proposals?tab=submissions&record={old_id}'
+    assert coordinator.get(query).json['selected']['progress'][0]['meta'] == 'Awaiting re-endorsement'
+    new_id = make_proposal(app, call_id, status='confirmed', version=2, replaces_id=old_id)
+    assert [step['state'] for step in coordinator.get(query.replace(f'record={old_id}', f'record={new_id}')).json['selected']['progress']] == ['upcoming', 'upcoming']
+    director = login(app.test_client(), app, 'director')
+    assert director.get(query).json['selected']['progress'][0]['state'] == 'upcoming'
+    other = login(app.test_client(), app, 'coordinator_b')
+    assert other.get(query).status_code == 404
+
+
 def test_returned_masterlist_requires_audited_correction_response(app):
     call_id, _ = make_call(app)
     proposal_id = make_proposal(app, call_id, status='accepted')
@@ -120,6 +174,47 @@ def test_returned_masterlist_requires_audited_correction_response(app):
     selected = director.get(f'/api/v1/workspaces/proposals?tab=masterlist&record={revised.id}').json['selected']
     assert selected['correction_response'] == note
     assert selected['previous_return_note'] == 'Correct campus coverage.'
+
+
+def test_revised_membership_keeps_carried_and_replaces_with_latest_accepted(app):
+    call_id, _ = make_call(app)
+    old_id = make_proposal(app, call_id, status='accepted', receipt='carried')
+    other_id = make_proposal(app, call_id, status='endorsed', receipt='unrelated')
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    coordinator.post('/hub/masterlists', data={'call_id': call_id, 'proposal_id': old_id})
+    original = ProposalMasterlist.query.one()
+    assert coordinator.post(f'/hub/masterlists/{original.id}/endorse').status_code == 302
+    director = login(app.test_client(), app, 'director')
+    assert director.post(f'/hub/masterlists/{original.id}/return', data={'note': 'Use latest revision.'}).status_code == 302
+    revised = ProposalMasterlist.query.filter_by(replaces_id=original.id).one()
+    coordinator = login(coordinator, app, 'coordinator_a')
+    query = f'/api/v1/workspaces/proposals?tab=masterlist&record={revised.id}'
+    options = coordinator.get(query).json['selected']['membership_options']
+    assert {row['id'] for row in options} == {old_id}
+    assert next(row for row in options if row['id'] == old_id)['selectable']
+    save = f'/hub/masterlists/{revised.id}/items'
+    assert coordinator.post(save, data={'proposal_id': old_id}).status_code == 302
+    assert coordinator.post(save, data={'proposal_id': [old_id, other_id]}).status_code == 400
+    assert coordinator.post(save, data={'proposal_id': []}).status_code == 400
+    new_id = make_proposal(app, call_id, status='submitted', version=2,
+                           replaces_id=old_id, receipt='carried')
+    coordinator = login(coordinator, app, 'coordinator_a')
+    payload = coordinator.get(query).json
+    assert payload['selected']['previous_return_note'] == 'Use latest revision.'
+    assert not next(row for row in payload['selected']['membership_options'] if row['id'] == old_id)['selectable']
+    assert new_id not in {row['id'] for row in payload['selected']['membership_options']}
+    assert coordinator.post(save, data={'proposal_id': old_id}).status_code == 409
+    db.session.get(DepartmentProposal, new_id).status = 'accepted'
+    db.session.commit()
+    options = coordinator.get(query).json['selected']['membership_options']
+    assert {row['id'] for row in options} == {old_id, new_id}
+    assert coordinator.post(save, data={'proposal_id': new_id}).status_code == 302
+    db.session.expire_all()
+    assert {item.proposal_id for item in original.items} == {old_id}
+    assert {item.proposal_id for item in revised.items} == {new_id}
+    assert coordinator.post(f'/hub/masterlists/{revised.id}/endorse').status_code == 400
+    assert coordinator.post(f'/hub/masterlists/{revised.id}/endorse',
+        data={'correction_response': 'Replaced with accepted revision two.'}).status_code == 302
 
 
 def test_intake_deadline_and_file_validation(app):

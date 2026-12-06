@@ -1,8 +1,83 @@
 # Flowchart-to-system audit — 3 December 2026
 
-Reference: [Flowchart New.pdf](<C:/Users/arlro/Desktop/Flowchart New.pdf>), all four pages. The PDF is the requested comparison reference, not an instruction to change business rules. No application code or rehearsal records were changed for this audit.
+Reference: [Flowchart New.pdf](<C:/Users/arlro/Desktop/Flowchart New.pdf>), all four pages. The PDF is the requested comparison reference, not an instruction to change business rules. The original 3 December audit changed no application code or rehearsal records. Its findings and test counts below are dated evidence; use the current ledger for remediation status.
 
-## Result
+## Current remediation ledger — 4 December 2026
+
+**12 fixed, 4 resolved by policy** across the original F1–F16.
+“Fixed” means the identified defect has an implementation and relevant recorded
+verification; it does not certify every screen or external institutional action.
+No application changes or new tests were performed for this ledger update.
+
+Published release: `13786c6`, verified on **origin/New-Flow** and
+**thesis/New-Flow**. The revised masterlist membership follow-up is local and
+uncommitted. Rehearsal and release evidence:
+[Demo rehearsal — 4 December](DEMO_REHEARSAL_2026-12-04.md).
+
+| Finding | Current status | Implementation, decision and verification |
+|---|---|---|
+| F1 — Publication approval bypass | **Fixed — published** | `hub_activity.validate_draft` rejects missing confirmed proposal context; `workspace.publish_draft` rechecks it. `test_unlinked_legacy_posting_cannot_publish` covers the bypass; valid form fixtures now link confirmed proposals. |
+| F2 — Stale proposal revisions | **Fixed — published; membership follow-up local** | `_current_revisions` compares selected revisions against the global latest revision for each receipt. Membership and endorsement validate again. Stale selection/endorsement regression passes. Local follow-up shows carried endorsed revisions in the revised editor, allows current accepted replacements, rejects invalid mixed selections, and preserves original membership. Three focused tests passed; the new retain/replace case passed again after final scoping. |
+| F3 — Endorsement bypasses report readiness | **Fixed — published** | `hub_reports.endorse` validates recorded form requirements, applicable quarterly results, and the non-excluded activity set before freezing. Required-document/results rejection tests and the two-campus replay cover this. |
+| F4 — Terminal report requirement | **Fixed — published** | `hub_reports.evidence_gaps` requires an uploaded required terminal report or an explicit reasoned N/A decision. Applies to readiness, quarterly eligibility and endorsement revalidation. Photo-only/no-decision regression passes. User chose “require it or a reasoned N/A.” |
+| F5 — Frozen version says Draft | **Fixed for new endorsements — published** | Endorsed status/time/actor are assigned before snapshot construction. Regression checks database/frozen identity and timestamp. Previously frozen historical records have not been silently rewritten; historical metadata remediation remains a separately scoped decision if those records are used. |
+| F6 — Unknown beneficiaries become zero | **Fixed — published** | Frozen encounters remain unknown when an included item lacks its count; explicit zero remains zero. Mixed known/missing/zero regression passes. Consolidation keeps nonnumeric or N/A reported-volunteer values unknown. |
+| F7 — Negative findings allow acceptance | **Resolved by user policy** | User chose “Keep findings advisory.” Negative findings are therefore not a mandatory acceptance veto. Existing acceptance behavior is retained. Explicit advisory wording in the review screen remains a disclosure follow-up, not an unapproved blocking rule. |
+| F8 — Participation history state mismatch | **Fixed — published** | History label and Completed/Confirmed filtering use ended published activity plus recorded presence consistently with verified participation. `test_history_completed_filter_uses_verified_participation` covers it. Registration itself remains distinct from attendance. |
+| F9 — Campus memorandum step | **Resolved by user policy** | User chose “Treat memorandum distribution as outside the app.” Recording a campus memorandum is not a prerequisite to opening submission. Institutional distribution remains external; clarify this boundary in help/copy if needed. |
+| F10 — Director final rejection mismatch | **Resolved by user policy; return path fixed** | User chose return for correction and re-endorsement. [Updated Director PNG](director-workflow-updated.png) documents that branch; the original supplied PDF was not overwritten. Return redirect, scoped notification, version creation and required audited correction response are in `13786c6`. Local membership follow-up completes editing the carried revisions. |
+| F11 — Attendance correction after end | **Resolved by user policy** | User chose “Keep attendance locked after end.” No reopening/correction route will be added under this decision. A missed mark can still prevent report readiness; this is an accepted consequence, not a fixed ability to repair it. Ongoing-only writes and ended lock were tested and rehearsed. |
+| F12 — Draft labeled Report Ready | **Fixed — published** | `api_v1_activities.workspace_activities` gives non-approved lifecycle precedence over ended/readiness calculations. Drafts remain drafts and are excluded from quarterly eligibility. |
+| F13 — Approval/return notification links | **Fixed — published** | Structured workflow notifications identify the relevant masterlist. Coordinator decoding permits their campus draft/returned records; Director access remains endorsed/confirmed-only. Consolidated E2E checks authorized notification destinations. |
+| F14 — External attendance wrong operation | **Fixed — published before final release** | Current and fallback React forms include `action=attendance` and `workspace_view=1`. Route tests and the local replay saved external attendance, including seven participants across pages. |
+| F15 — Misleading Not marked clearing | **Fixed — published** | Blank option is shown only for an unrecorded entry. Blank POST preserves existing attendance. Template regression and browser roster checks cover the behavior. |
+| F16 — Roster filters missing after migration | **Fixed — redirect follow-up local** | Current workspace filters remain published. Local `roster_workspace_url` now maps legacy `q`/`volunteer_search` to `roster_q`, preserves valid attendance/registration filters and external roster choice, and maps legacy page ordinal to `detail_page`. Roster API clamps excessive pages to available results. Registration filter has a visible control and clear action. Redirect/API tests cover five-row page 2, empty results, invalid values and cross-campus refusal: 2 passed. TypeScript/build/whitespace checks pass; no new browser verification is claimed. |
+
+### Remaining work in order
+
+1. **P1 fixed locally:** proposal timeline reads exact proposal ID/version,
+   campus and call membership. Endorsed/confirmed steps show recorded dates;
+   returned and revised drafts show correction/re-endorsement pending. New
+   revisions cannot inherit old completion, and Director DTOs hide draft work.
+   Five regression cases, TypeScript, React build and whitespace checks pass.
+   Source review used current Web Interface Guidelines and Modern Web Guidance;
+   fresh browser verification remains unavailable in this chat.
+2. **Publish local follow-ups when requested:** fresh headless Chromium checks
+   now pass for correction/replacement/re-endorsement, five-row roster pagination,
+   combined filters and confirmed proposal progress. Browser checks found and
+   fixed missing filter parameters in React API requests and stale confirmed
+   Coordinator masterlist labels/actions. Ten focused route cases pass, as do
+   TypeScript/build/whitespace checks. See the follow-up browser verification in
+   the rehearsal document. These changes remain local/uncommitted.
+3. **Finish policy disclosure:** explicitly describe advisory proposal findings,
+   external memorandum distribution, and the post-end attendance lock in the
+   relevant review/help screens. This changes explanations, not the accepted rules.
+
+Optional/out-of-scope: the separate prototype volunteer API can still show “Open
+for joining” after signup. The prototype is not the delivery UI. Resolve it only
+if that surface enters demo scope. PDF-versus-DOCX acceptance, optional call
+receipt acknowledgment, and record-versus-issue institutional authorization
+remain documented diagram/system differences; no new policy was inferred here.
+
+### Verification boundaries
+
+- The release's affected regression run initially had 98 passed, 11 failed and
+  3 expected failures. Corrected fixture/legacy-route assertions were checked in
+  focused reruns (41 passed, then the last 2 cases passed); the additional
+  correction-response test passed separately. This does not replace the original
+  audit's wider 178-case run or imply every originally failing suite was rerun.
+- The three expected failures in `test_registration_ui.py` cover retired
+  cancellation-request form, notification/review and conflict-insert paths. They
+  are not three newly discovered active demo blockers.
+- TypeScript and React build pass. Current local membership changes also pass
+  TypeScript/build/whitespace checks. No new browser check is claimed for that
+  follow-up or the calendar loading cleanup.
+- Rehearsal used synthetic records in a copied SQLite database, route clients
+  and selected browser checks. Activity schedules were moved to simulate time
+  passing; the complete creation wizard was not manually filled end to end.
+  External submission references were explicitly REHEARSAL, stored locally.
+
+## Original audit result — 3 December 2026
 
 The main chain exists: released call → public departmental submission → campus review → endorsed masterlist → recorded institutional authorization → activity → registration/attendance/evidence → endorsed campus report → Director analytics/consolidation. It is **not yet consistently enforced across every entry point and branch**. The principal gaps are alternative publication paths, stale proposal membership, report readiness gates and frozen report accuracy.
 

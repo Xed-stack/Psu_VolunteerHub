@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './analytics.css';
+import { CoordinatorAnalytics, CoordinatorTrends } from './CoordinatorAnalytics';
+import './coordinator.css';
 
 type Value = string | number | null;
 type Metric = { label: string; value: Value; url: string; note: string };
@@ -19,7 +21,7 @@ type Finding = {
   recommendation: string;
   url: string;
 };
-type Analytics = {
+export type Analytics = {
   activity_categories?: string[];
   campuses: { id: number; name: string }[];
   live: Metric[];
@@ -325,7 +327,8 @@ function ExecutiveBrief({ data }: { data: Analytics }) {
   </article>;
 }
 
-function Trends({ trends }: { trends: Analytics['trends'] }) {
+function Trends({ trends, coordinator = false }: { trends: Analytics['trends']; coordinator?: boolean }) {
+  if (coordinator) return <CoordinatorTrends trends={trends} />;
   const series = [
     { key: 'conducted', label: 'Conducted activities', color: 'var(--an-color-live)' },
     { key: 'verified_presence', label: 'Verified presence', color: 'var(--an-color-endorsed)' },
@@ -394,7 +397,7 @@ function Funnel({ funnel }: { funnel: Analytics['funnel'] }) {
   </section>;
 }
 
-function AnalyticsBoard({ data }: { data: Analytics }) {
+function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordinator?: boolean }) {
   const campusName = data.campus_name || (campus
     ? (data.campuses.find(row => String(row.id) === campus)?.name || 'Campus') : 'University-Wide');
   const campusRows = data.dimensions.find(group => group.label === 'Campus')?.rows || [];
@@ -463,7 +466,7 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
         <span className="an-metric-src">{overview.evidence_ready} of {overview.evidence_ended} ended activities report-ready</span></div>
     </div>
     <div className="an-grid-2">
-      <Trends trends={data.trends} />
+      <Trends trends={data.trends} coordinator={coordinator} />
       <Funnel funnel={data.funnel} />
     </div>
     <div className="an-grid-2">
@@ -536,20 +539,20 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
     </div>
     <section className="an-section" aria-labelledby="an-sources">
       <div className="an-section-head"><div><h2 id="an-sources">Campus source records</h2>
-        <p>Every metric expands its authorized source records in this workspace.</p>
-        <p>Overall commitment attainment: {percent(data.attainment.overall.attainment)} ({value(data.attainment.overall.accomplishment)} of {value(data.attainment.overall.commitment)}). {data.attainment.at_or_above} campuses at or above 100%; {data.attainment.below} below.</p></div></div>
+        <p>{coordinator ? `Annual commitment and endorsed accomplishment for ${year}; report coverage uses the selected period.` : 'Every metric expands its authorized source records in this workspace.'}</p>
+        <p>{coordinator && data.attainment.overall.commitment==null ? 'Annual commitment is Not recorded; no attainment percentage is calculated.' : <>Overall commitment attainment: {percent(data.attainment.overall.attainment)} ({value(data.attainment.overall.accomplishment)} of {value(data.attainment.overall.commitment)}). {data.attainment.at_or_above} campuses at or above 100%; {data.attainment.below} below.</>}</p></div></div>
       <div className="an-table-wrap" tabIndex={0} role="region" aria-label="Campus source records">
         <table><thead><tr><th scope="col">Campus</th><th scope="col">Annual commitment</th>
-          <th scope="col">Annual accomplishment</th><th scope="col">Attainment</th><th scope="col">Q4 report</th><th scope="col">Package coverage</th></tr></thead>
+          <th scope="col">Annual accomplishment</th><th scope="col">Attainment</th><th scope="col">{quarter !== '0' ? `Q${quarter}` : 'Annual'} report</th><th scope="col">{coordinator ? 'Endorsed coverage' : 'Package coverage'}</th></tr></thead>
           <tbody>{data.annual.campuses.map(row => {
             const report = reporting.find(item => item.campus === row.campus);
-            const included = !!report && report.value.includes('Endorsed');
+            const included = coordinator ? overview.endorsed_campuses > 0 : !!report && report.value.includes('Endorsed');
             const attainment = attainmentByCampus.get(row.campus);
             return <tr key={row.campus}><th scope="row">{row.campus}</th>
               <td>{value(row.commitment)}</td><td>{value(row.accomplishment)}</td>
               <td><div className="an-attain"><div className="an-attain-track"><div className="an-attain-fill" style={{ width: `${Math.min(100, Number(attainment?.attainment) || 0)}%` }} /></div><span>{percent(attainment?.attainment ?? null)}</span></div></td>
               <td>{report ? report.value : 'Not created'}</td>
-              <td><span className={`an-badge ${included ? 'an-badge--success' : 'an-badge--warning'}`}>{included ? 'Included' : 'Excluded'}</span></td>
+              <td><span className={`an-badge ${included ? 'an-badge--success' : 'an-badge--warning'}`}>{included ? coordinator ? 'Report available' : 'Included' : coordinator ? 'No endorsed report' : 'Excluded'}</span></td>
             </tr>;
           })}</tbody></table>
       </div>
@@ -564,7 +567,7 @@ function AnalyticsBoard({ data }: { data: Analytics }) {
         <p>Not part of endorsed accomplishment totals.</p>
         <dl className="an-kv">
           <div><dt>Ended incomplete records</dt><dd>{overview.ended_incomplete}</dd></div>
-          <div><dt>Drafts excluded from package</dt><dd>{overview.draft_reports}</dd></div>
+          <div><dt>{coordinator ? `Campus-private drafts (${year})` : 'Drafts excluded from package'}</dt><dd>{overview.draft_reports}</dd></div>
           <div><dt>Campuses without a report in scope</dt><dd>{overview.missing_report} of {overview.total_campuses}</dd></div>
           <div><dt>Masterlists awaiting coverage</dt><dd>{overview.masterlists_awaiting}</dd></div>
         </dl>
@@ -701,4 +704,4 @@ function App() {
   </div>;
 }
 
-if (root) createRoot(root).render(<App />);
+if (root) createRoot(root).render(root.dataset.role === 'coordinator' ? <CoordinatorAnalytics api={root.dataset.api!} initialYear={year} initialQuarter={quarter} initialCategory={category} campus={root.dataset.campus || 'Campus'} view={view} renderBoard={data => <AnalyticsBoard data={data} coordinator />} renderComparisons={(data, baseline) => <ComparisonResults current={data} baseline={baseline} />} renderAttention={data => <Attention data={data.attention} />} renderBrief={data => <ExecutiveBrief data={data} />} /> : <App />);

@@ -756,6 +756,7 @@ def proposal_reject(proposal_id):
 @hub_bp.route('/masterlists', methods=['GET', 'POST'])
 @login_required
 @roles_required('coordinator', 'director', 'admin')
+@_review_feedback
 def masterlists():
     campus_id = _campus_scope()
     if request.method == 'POST':
@@ -783,6 +784,8 @@ def masterlists():
                                'Created masterlist from accepted proposals',
                                actor_id=current_user.id)
         db.session.commit()
+        if _review_wants_json():
+            return jsonify(message='Masterlist draft created.', record=masterlist.id)
         flash('Masterlist draft created.', 'success')
         return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
     return redirect(url_for('workspaces.annual', tab='masterlist', year=request.args.get('year')))
@@ -791,17 +794,23 @@ def masterlists():
 @hub_bp.route('/masterlists/<int:masterlist_id>/items', methods=['POST'])
 @login_required
 @role_required('coordinator')
+@_review_feedback
 def masterlist_items(masterlist_id):
     """Replace the revision membership of a draft masterlist."""
     masterlist = _owned(ProposalMasterlist, masterlist_id)
     if masterlist.status != 'draft':
         abort(409, description='Only a draft masterlist can change its revision membership.')
     ids = request.form.getlist('proposal_id', type=int)
+    carried_ids = {item.proposal_id for item in masterlist.items}
     accepted = _current_revisions(DepartmentProposal.query.filter(
         DepartmentProposal.id.in_(ids or [-1]),
         DepartmentProposal.call_id == masterlist.call_id,
         DepartmentProposal.campus_id == masterlist.campus_id,
-        DepartmentProposal.status == 'accepted').all()) if ids else []
+        db.or_(DepartmentProposal.status == 'accepted',
+               db.and_(DepartmentProposal.id.in_(carried_ids),
+                       DepartmentProposal.status == 'endorsed'))).all()) if ids else []
+    if len(accepted) != len(ids):
+        abort(400, description='Select only current accepted revisions or revisions already carried in this draft.')
     if not accepted:
         abort(400, description='Keep at least one accepted revision in the masterlist.')
     keep = {row.id: row for row in accepted}
@@ -844,13 +853,20 @@ def masterlist_detail(masterlist_id):
 @hub_bp.route('/masterlists/<int:masterlist_id>/endorse', methods=['POST'])
 @login_required
 @role_required('coordinator')
+@_review_feedback
 def masterlist_endorse(masterlist_id):
     masterlist = _owned(ProposalMasterlist, masterlist_id)
     if masterlist.status != 'draft':
         abort(409, description='Only a draft masterlist can be endorsed.')
+    expected_membership = request.form.get('expected_membership')
+    if expected_membership is not None and expected_membership != ','.join(sorted(
+            f'{item.proposal_id}:{item.proposal_version}' for item in masterlist.items)):
+        abort(409, description='Saved membership changed. Refresh and review this version before endorsement.')
     correction_response = request.form.get('correction_response', '').strip()
     if masterlist.replaces_id and not 3 <= len(correction_response) <= 2000:
         abort(400, description='Explain how the Director’s corrections were addressed (3 to 2,000 characters) before re-endorsing.')
+    if not tracking.masterlist_readiness(masterlist)['can_endorse']:
+        abort(409, description='Review saved membership: include only eligible current revisions from this campus and call.')
     proposals = [item.proposal for item in masterlist.items]
     if not proposals or any(proposal is None or proposal.status not in ('accepted', 'endorsed')
             or proposal.call_id != masterlist.call_id or proposal.campus_id != masterlist.campus_id
@@ -877,6 +893,9 @@ def masterlist_endorse(masterlist_id):
                          'masterlist', masterlist.id, masterlist.campus_id),
         'workflow', commit=False)
     db.session.commit()
+    if _review_wants_json():
+        return jsonify(message=('Revised masterlist re-endorsed to Director.' if masterlist.replaces_id
+                                else 'Masterlist endorsed to Director.'), status=masterlist.status)
     flash('Masterlist endorsed to the Director.', 'success')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 

@@ -5,6 +5,7 @@ from flask import (Blueprint, abort, send_file, flash, jsonify, redirect, render
                    request, url_for)
 from flask_login import current_user, login_required
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import HTTPException
 
 from app.models import db
 from app.models.event import Event
@@ -20,6 +21,21 @@ from app.utils.decorators import role_required, roles_required
 
 reports_bp = Blueprint('hub_reports', __name__, url_prefix='/hub/reports')
 
+
+def _report_saved(report):
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(redirect_url=url_for('workspaces.reports', year=report.year,
+            quarter=report.quarter or 0, record=report.id, view='react'),
+            record_id=report.id, version=report.version, status=report.status)
+    return redirect(url_for('hub_reports.detail', report_id=report.id))
+
+
+@reports_bp.errorhandler(HTTPException)
+def report_request_error(error):
+    if request.accept_mimetypes.best == 'application/json':
+        db.session.rollback()
+        return jsonify(error=error.description), error.code
+    return error
 
 def _campus_scope():
     if current_user.role == 'coordinator':
@@ -287,29 +303,97 @@ def deadline_new():
     return redirect(url_for('hub_reports.index'))
 
 
+def _serialize_package_write():
+    # SQLite ignores FOR UPDATE. Reserve its writer before reading the retry key,
+    # so two identical in-flight requests cannot both create a version or audit entry.
+    if db.engine.dialect.name == 'sqlite':
+        connection = db.session.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql('BEGIN IMMEDIATE')
+
+
 @reports_bp.route('/consolidate', methods=['POST'])
 @login_required
 @role_required('director')
 def consolidate():
+    _serialize_package_write()
+    from app.services import consolidation_workspace
+    from app.models.user import User
+    # Serialize a Director's saves on databases supporting row locks.
+    User.query.filter_by(id=current_user.id).with_for_update().first()
+    key = request.form.get('request_key', '').strip()[:100]
+    try:
+        year = int(request.form.get('year') or local_now().year)
+        quarter = int(request.form.get('quarter') or 0) or None
+        base_id = int(request.form.get('base_id') or 0)
+    except ValueError:
+        abort(400, description='Choose a valid year, period and saved package.')
+    if not 2000 <= year <= 9998 or quarter not in (None, 1, 2, 3, 4):
+        abort(400, description='Choose a valid reporting period.')
     ids = request.form.getlist('report_id', type=int)
+    def prior_request():
+        if not key:
+            return None
+        for row in ConsolidatedReport.query.filter_by(created_by_id=current_user.id, year=year, quarter=quarter).all():
+            saved_request = (row.frozen or {}).get('save_request') or {}
+            if saved_request.get('key') == key:
+                if sorted(row.selected_report_ids or []) != sorted(set(ids)) or saved_request.get('base_id') != base_id:
+                    abort(409, description='This save request belongs to a different source selection. Start a new save.')
+                return row
+        return None
+    previous = prior_request()
+    if previous:
+        return _package_saved(previous)
+    base = ConsolidatedReport.query.filter_by(id=base_id).with_for_update().first() if base_id else None
+    if base_id and (not base or base.year != year or base.quarter != quarter):
+        abort(400, description='Choose a saved package from the same period.')
+    if base and consolidation_workspace.historical(base):
+        abort(409, description='A newer package version exists. Open the current version before saving a revision.')
     sources = reports.current_reports(HubReport.query.filter(
-        HubReport.id.in_(ids), HubReport.status.in_(('endorsed', 'submitted'))).all())
+        HubReport.id.in_(ids), HubReport.status.in_(('endorsed', 'submitted'))).with_for_update().all())
     if not ids or len(sources) != len(set(ids)):
         abort(400, description='Select only current endorsed campus versions to consolidate.')
     try:
-        consolidation = reports.build_consolidation(sources,
-            request.form.get('year', type=int) or local_now().year,
-            request.form.get('quarter', type=int), actor_id=current_user.id)
+        consolidation = reports.build_consolidation(sources, year, quarter, actor_id=current_user.id)
+        payload = dict(consolidation.frozen or {})
+        if base:
+            with db.session.no_autoflush:
+                next_version = (db.session.query(db.func.max(ConsolidatedReport.version))
+                    .filter(ConsolidatedReport.reference == base.reference).scalar() or 0) + 1
+            consolidation.reference = base.reference
+            consolidation.version = next_version
+            payload.update(reference=consolidation.reference, version=consolidation.version,
+                           revises_package_id=base.id)
+        if key:
+            payload['save_request'] = dict(key=key, base_id=base_id)
+        consolidation.frozen = payload
         tracking.record_action(consolidation.reference, consolidation.version,
             'report_draft', 'Saved consolidation of current endorsed campus versions',
-            actor_id=current_user.id)
+            actor_id=current_user.id, actor_label=current_user.name)
         db.session.commit()
     except ValueError as exc:
         db.session.rollback()
         abort(400, description=str(exc))
-    flash('Saved Consolidation Version created.', 'success')
-    return redirect(url_for('hub_reports.consolidation_detail',
-                            consolidation_id=consolidation.id))
+    except SQLAlchemyError:
+        db.session.rollback()
+        previous = prior_request()
+        if previous:
+            return _package_saved(previous)
+        abort(409, description='Unable to confirm the package save. Retry to check the saved state.')
+    if request.accept_mimetypes.best != 'application/json':
+        flash('Saved Consolidation Version created.', 'success')
+    return _package_saved(consolidation)
+
+
+def _package_saved(package):
+    if request.accept_mimetypes.best == 'application/json':
+        response = jsonify(package_id=package.id, reference=package.reference,
+            version=package.version, status=package.status,
+            redirect_url=url_for('workspaces.reports', tab='consolidation', year=package.year,
+                quarter=package.quarter or 0, consolidation_id=package.id))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    return redirect(url_for('hub_reports.consolidation_detail', consolidation_id=package.id))
 
 
 @reports_bp.route('/consolidation/<int:consolidation_id>')
@@ -326,7 +410,15 @@ def consolidation_detail(consolidation_id):
 @login_required
 @role_required('director')
 def consolidation_endorse(consolidation_id):
+    _serialize_package_write()
     consolidation = ConsolidatedReport.query.filter_by(id=consolidation_id).with_for_update().first_or_404()
+    key = request.form.get('request_key', '').strip()[:100]
+    prior = (consolidation.frozen or {}).get('endorse_request') or {}
+    if key and consolidation.status == 'endorsed' and prior.get('key') == key and prior.get('actor_id') == current_user.id:
+        return _package_saved(consolidation)
+    from app.services.consolidation_workspace import historical
+    if historical(consolidation):
+        abort(409, description='This is a historical draft. Open the current saved version before endorsement.')
     if consolidation.status != 'draft' or not consolidation.frozen:
         abort(409, description='Only a saved consolidation version can be endorsed.')
     selected_ids = set(consolidation.selected_report_ids)
@@ -338,19 +430,20 @@ def consolidation_endorse(consolidation_id):
     except ValueError as exc:
         abort(409, description=str(exc))
     payload = dict(consolidation.frozen, status='endorsed',
-                   endorsed_at=datetime.utcnow().isoformat())
+                   endorsed_at=datetime.utcnow().isoformat(), endorsed_by=current_user.name)
+    if key:
+        payload['endorse_request'] = dict(key=key, actor_id=current_user.id)
     updated = db.session.execute(db.update(ConsolidatedReport).where(
         ConsolidatedReport.id == consolidation.id, ConsolidatedReport.status == 'draft')
         .values(status='endorsed', frozen=payload))
     if updated.rowcount != 1:
         abort(409, description='This consolidation version is no longer awaiting endorsement.')
     tracking.record_action(consolidation.reference, consolidation.version, 'report_endorsed',
-                           'Endorsed consolidation version', actor_id=current_user.id)
+                           'Endorsed consolidation version', actor_id=current_user.id, actor_label=current_user.name)
     db.session.commit()
-    flash('Consolidation endorsed.', 'success')
-    if request.accept_mimetypes.best == 'application/json':
-        return jsonify(redirect_url=url_for('hub_reports.consolidation_detail', consolidation_id=consolidation.id))
-    return redirect(url_for('hub_reports.consolidation_detail', consolidation_id=consolidation.id))
+    if request.accept_mimetypes.best != 'application/json':
+        flash('Consolidation endorsed.', 'success')
+    return _package_saved(consolidation)
 
 
 @reports_bp.route('/consolidation/<int:consolidation_id>/export/<format>')
@@ -375,11 +468,21 @@ def consolidation_export(consolidation_id, format):
 @login_required
 @role_required('director')
 def consolidation_workflow(consolidation_id):
+    _serialize_package_write()
     package = ConsolidatedReport.query.filter_by(id=consolidation_id).with_for_update().first_or_404()
+    from app.services.consolidation_workspace import historical
+    if historical(package):
+        abort(409, description='Historical packages are read-only. Open the current endorsed version.')
     if package.status != 'endorsed':
         abort(409, description='Endorse the saved package before recording onward submission.')
     frozen = dict(package.frozen or {})
     action = request.form.get('action')
+    key = request.form.get('request_key', '').strip()[:100]
+    requests = dict(frozen.get('workflow_requests') or {})
+    if key and key in requests:
+        if requests[key] != dict(action=action, actor_id=current_user.id):
+            abort(409, description='This request belongs to a different workflow action.')
+        return _package_saved(package)
     if action == 'submission':
         if frozen.get('onward_submission'):
             abort(409, description='Submission is already recorded for this version.')
@@ -437,14 +540,16 @@ def consolidation_workflow(consolidation_id):
         frozen['package_receipt'] = receipt
     else:
         abort(400, description='Choose a valid package workflow action.')
+    if key:
+        requests[key] = dict(action=action, actor_id=current_user.id)
+        frozen['workflow_requests'] = requests
     package.frozen = frozen
     tracking.record_action(package.reference, package.version, 'report_submitted',
-                           f'Recorded consolidation {action}', actor_id=current_user.id)
+                           f'Recorded consolidation {action}', actor_id=current_user.id, actor_label=current_user.name)
     db.session.commit()
-    flash(f'Package {action} recorded.', 'success')
-    if request.accept_mimetypes.best == 'application/json':
-        return jsonify(redirect_url=url_for('hub_reports.consolidation_detail', consolidation_id=package.id))
-    return redirect(url_for('hub_reports.consolidation_detail', consolidation_id=package.id))
+    if request.accept_mimetypes.best != 'application/json':
+        flash(f'Package {action} recorded.', 'success')
+    return _package_saved(package)
 
 
 @reports_bp.route('/incomplete')
@@ -497,7 +602,7 @@ def save_forms(report_id):
         'Recorded form applicability and reasons', actor_id=current_user.id)
     db.session.commit()
     flash('Form decisions saved. Required forms are not inferred from the template list.', 'success')
-    return redirect(url_for('hub_reports.detail', report_id=report.id))
+    return _report_saved(report)
 
 
 @reports_bp.route('/<int:report_id>/results', methods=['POST'])
@@ -520,7 +625,7 @@ def save_results(report_id):
         'Recorded expected and actual results separately', actor_id=current_user.id)
     db.session.commit()
     flash('Results saved. Reported volunteers are separate from attendance evidence.', 'success')
-    return redirect(url_for('hub_reports.detail', report_id=report.id))
+    return _report_saved(report)
 
 
 @reports_bp.route('/<int:report_id>/items/<int:item_id>', methods=['POST'])
@@ -555,7 +660,7 @@ def save_item(report_id, item_id):
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Updated classification, indicator codes and beneficiary basis', actor_id=current_user.id)
     db.session.commit()
-    return redirect(url_for('hub_reports.detail', report_id=report.id))
+    return _report_saved(report)
 
 
 @reports_bp.route('/<int:report_id>/exclusions', methods=['POST'])
@@ -576,7 +681,7 @@ def exclusions(report_id):
         'Recorded excluded activities with reasons', actor_id=current_user.id)
     db.session.commit()
     flash('Exclusions saved with reasons. Excluded activities are left out of totals.', 'success')
-    return redirect(url_for('hub_reports.detail', report_id=report.id))
+    return _report_saved(report)
 
 
 @reports_bp.route('/<int:report_id>/endorse', methods=['POST'])
@@ -624,29 +729,52 @@ def endorse(report_id):
         db.session.rollback()
         abort(500, description='Endorsement could not be completed. The draft is unchanged.')
     flash('Report endorsed. Its totals and evidence references are frozen.', 'success')
-    return redirect(url_for('hub_reports.detail', report_id=report.id))
+    return _report_saved(report)
 
 
 @reports_bp.route('/<int:report_id>/return', methods=['POST'])
 @login_required
 @role_required('director')
 def return_report(report_id):
-    report = _visible(report_id)
+    report = HubReport.query.filter_by(id=report_id).with_for_update().first_or_404()
     note = request.form.get('note', '').strip()
     if len(note) < 3 or len(note) > 2000:
         abort(400, description='Enter a return reason of 3 to 2,000 characters.')
-    if report.status != 'endorsed':
+    wants_json = request.accept_mimetypes.best == 'application/json'
+    def result():
+        if wants_json:
+            from app.services.director_report_review import describe
+            response = jsonify(selected=describe(report, can_return=True), status=report.status)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+        return redirect(url_for('workspaces.reports', year=report.year, quarter=report.quarter or 0))
+    # Retrying a lost response must not append another decision or notification.
+    if report.status == 'returned' and report.frozen:
+        return result()
+    if report.status != 'endorsed' or not report.frozen:
         abort(409, description='Only an endorsed report can be returned.')
-    report.status = 'returned'
-    report.return_reason = note
-    tracking.record_action(report.reference, report.version, 'report_returned',
-        'Returned report for correction', reason=note, actor_id=current_user.id)
-    notify_campus_coordinators(report.campus_id, 'Campus report returned',
-        workflow_message(f'{report.reference} v{report.version}: {note}',
-                         'report', report.id, report.campus_id), 'workflow', commit=False)
-    db.session.commit()
-    flash('Report returned with a correction note.', 'success')
-    return redirect(url_for('workspaces.reports', year=report.year, quarter=report.quarter or 0))
+    try:
+        changed = db.session.execute(db.update(HubReport).where(
+            HubReport.id == report.id, HubReport.status == 'endorsed')
+            .values(status='returned', return_reason=note))
+        if changed.rowcount != 1:
+            db.session.rollback()
+            db.session.refresh(report)
+            if report.status == 'returned':
+                return result()
+            abort(409, description='This report is no longer awaiting return. Refresh the review.')
+        tracking.record_action(report.reference, report.version, 'report_returned',
+            'Returned report for correction', reason=note, actor_id=current_user.id, actor_label=current_user.name)
+        notify_campus_coordinators(report.campus_id, 'Campus report returned',
+            workflow_message(f'{report.reference} v{report.version}: {note}',
+                             'report', report.id, report.campus_id), 'workflow', commit=False)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(500, description='Could not confirm the return. Retry to check the saved decision.')
+    if not wants_json:
+        flash('Report returned with a correction note.', 'success')
+    return result()
 
 
 @reports_bp.route('/<int:report_id>/revise', methods=['POST'])
@@ -654,6 +782,10 @@ def return_report(report_id):
 @role_required('coordinator')
 def revise(report_id):
     previous = _visible(report_id)
+    previous = HubReport.query.filter_by(id=previous.id).with_for_update().one()
+    existing = HubReport.query.filter_by(replaces_id=previous.id, status='draft').first()
+    if existing:
+        return _report_saved(existing)
     if previous.status != 'returned':
         abort(409, description='Only a returned report can be revised.')
     revised = HubReport(reference=previous.reference, version=previous.version + 1,
@@ -678,7 +810,7 @@ def revise(report_id):
         actor_id=current_user.id)
     db.session.commit()
     flash('New report version created. Earlier versions are retained.', 'success')
-    return redirect(url_for('hub_reports.detail', report_id=revised.id))
+    return _report_saved(revised)
 
 
 @reports_bp.route('/<int:report_id>/ovprei', methods=['POST'])

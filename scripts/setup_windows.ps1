@@ -97,8 +97,13 @@ if (-not (Test-Path $venvPython)) {
     Write-Host "Reusing existing .venv."
 }
 
-& $venvPython -m pip --version *> $null
-if ($LASTEXITCODE -ne 0) {
+$pipAvailable = $false
+try {
+    $pipAvailable = (& $venvPython -c "import importlib.util; print(importlib.util.find_spec('pip') is not None)").Trim() -eq "True"
+} catch {
+    $pipAvailable = $false
+}
+if (-not $pipAvailable) {
     Write-Host "Bootstrapping pip ..."
     & $venvPython -m ensurepip --upgrade
     if ($LASTEXITCODE -ne 0) {
@@ -204,10 +209,10 @@ if (Test-Path $dbPath) {
 import sqlite3, sys
 try:
     connection = sqlite3.connect('file:' + sys.argv[1].replace('\\', '/') + '?mode=ro', uri=True)
-    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    tables = {row[0] for row in connection.execute('SELECT name FROM sqlite_master WHERE type=?', ('table',))}
     if {'hub_call_memoranda', 'hub_reports'} & tables:
         existingHas2026Data = any(
-            connection.execute('SELECT 1 FROM "' + table + '" LIMIT 1').fetchone()
+            connection.execute('SELECT 1 FROM [' + table + '] LIMIT 1').fetchone()
             for table in ('hub_call_memoranda', 'hub_reports') if table in tables)
         print('seeded' if existingHas2026Data else 'empty')
     else:

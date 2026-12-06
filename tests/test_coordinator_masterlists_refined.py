@@ -1,0 +1,91 @@
+from tests.test_consolidated_workflow import app, login, make_proposal
+from app.models import db
+from app.models.simple_hub import ProposalMasterlist, ProposalMasterlistItem
+
+JSON = {'Accept': 'application/json'}
+
+
+def create_draft(client, proposals, call_id):
+    response = client.post('/hub/masterlists', data={'call_id': call_id,
+        'proposal_id': [row.id for row in proposals]}, headers=JSON)
+    assert response.status_code == 200, response.data
+    return db.session.get(ProposalMasterlist, response.json['record'])
+
+
+def detail(client, identity):
+    response = client.get(f'/api/v1/workspaces/proposals?tab=masterlist&year=2026&record={identity}')
+    assert response.status_code == 200, response.data
+    return response.json['selected']
+
+
+def test_membership_save_and_endorsement_use_saved_eligible_revisions(app):
+    proposals = [make_proposal(app, status='accepted', receipt=f'eligible-{i}') for i in range(2)]
+    client = login(app.test_client(), app, 'coordinator_a')
+    draft = create_draft(client, proposals[:1], app.extra['call_id'])
+    selected = detail(client, draft.id)
+    assert selected['readiness']['can_endorse']
+    assert selected['unit_coverage'] == '0 / 1 units verified'  # Unit verification is not an invented gate.
+    assert selected['updated_by'] == 'coordinator_a'
+    assert selected['history'][0]['actor_label'] == 'coordinator_a'
+    assert all(row.get('document_url') for row in selected['membership_options'])
+    save = f'/hub/masterlists/{draft.id}/items'
+    assert client.post(save, data={}, headers=JSON).status_code == 400
+    assert len(draft.items) == 1
+    assert client.post(save, data={'proposal_id': [row.id for row in proposals]}, headers=JSON).status_code == 200
+    endorse = f'/hub/masterlists/{draft.id}/endorse'
+    stale = client.post(endorse, data={'expected_membership': f'{proposals[0].id}:1'}, headers=JSON)
+    assert stale.status_code == 409 and draft.status == 'draft'
+    snapshot = ','.join(sorted(f'{row.id}:1' for row in proposals))
+    saved = client.post(endorse, data={'expected_membership': snapshot}, headers=JSON)
+    assert saved.status_code == 200 and saved.json['message'] == 'Masterlist endorsed to Director.'
+    assert client.post(save, data={'proposal_id': [proposals[0].id]}, headers=JSON).status_code == 409
+
+
+def test_returned_version_stays_frozen_and_revised_response_is_required(app):
+    proposal = make_proposal(app, status='accepted', receipt='returned-flow')
+    client = login(app.test_client(), app, 'coordinator_a')
+    original = create_draft(client, [proposal], app.extra['call_id'])
+    assert client.post(f'/hub/masterlists/{original.id}/endorse', headers=JSON).status_code == 200
+    director = login(app.test_client(), app, 'director')
+    assert director.post(f'/hub/masterlists/{original.id}/return', data={'note': 'Clarify the included revision'}).status_code == 302
+    revised = ProposalMasterlist.query.filter_by(replaces_id=original.id).one()
+    client = login(app.test_client(), app, 'coordinator_a')
+    frozen = detail(client, original.id)
+    assert frozen['status'] == 'Returned' and frozen['revised_id'] == revised.id
+    assert frozen['masterlist_actions']['items'] is None
+    current = detail(client, revised.id)
+    assert current['previous_id'] == original.id and current['requires_correction_response']
+    assert current['previous_return_note'] == 'Clarify the included revision'
+    endpoint = f'/hub/masterlists/{revised.id}/endorse'
+    assert client.post(endpoint, data={'correction_response': 'x'}, headers=JSON).status_code == 400
+    response = client.post(endpoint, data={'correction_response': 'Confirmed the exact revision and corrected the summary.'}, headers=JSON)
+    assert response.status_code == 200 and 're-endorsed' in response.json['message']
+    assert original.status == 'returned' and original.version == 1 and len(original.items) == 1
+
+
+def test_frozen_membership_and_pdf_do_not_use_current_eligible_pool(app):
+    old = make_proposal(app, status='accepted', receipt='versioned', reference='DP-FROZEN', version=1)
+    client = login(app.test_client(), app, 'coordinator_a')
+    original = create_draft(client, [old], app.extra['call_id'])
+    assert client.post(f'/hub/masterlists/{original.id}/endorse', headers=JSON).status_code == 200
+    latest = make_proposal(app, status='accepted', receipt='versioned', reference='DP-FROZEN', version=2, replaces_id=old.id)
+    frozen = detail(client, original.id)
+    assert frozen['items'][0]['proposal_id'] == old.id and frozen['items'][0]['version'] == 1
+    assert frozen['items'][0]['document']['view_url']
+    assert any(row['id'] == old.id for row in frozen['blocked_proposals'])
+    assert any(row['id'] == latest.id for row in frozen['membership_options'])
+    other = login(app.test_client(), app, 'coordinator_b')
+    assert other.get(f'/api/v1/workspaces/proposals?tab=masterlist&year=2026&record={original.id}').status_code == 404
+
+
+def test_superseded_draft_blocks_endorsement_and_points_to_current_submission(app):
+    old = make_proposal(app, status='accepted', receipt='stale', reference='DP-STALE')
+    client = login(app.test_client(), app, 'coordinator_a')
+    draft = create_draft(client, [old], app.extra['call_id'])
+    newer = make_proposal(app, status='submitted', receipt='stale', reference='DP-STALE', version=2, replaces_id=old.id)
+    selected = detail(client, draft.id)
+    assert not selected['readiness']['can_endorse']
+    blocked = next(row for row in selected['blocked_proposals'] if row['id'] == old.id)
+    assert f'record={newer.id}' in blocked['url']
+    assert client.post(f'/hub/masterlists/{draft.id}/endorse', headers=JSON).status_code == 409
+    assert draft.status == 'draft'

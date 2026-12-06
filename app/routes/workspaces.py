@@ -93,20 +93,35 @@ def home():
     from app.models.event import Campus
     campus_id = _campus_scope()
     year = request.args.get('year', local_now().year, type=int)
+    if current_user.role == 'director' and not 2000 <= year <= 9998:
+        abort(400, description='Choose a year from 2000 to 9998.')
     quarter = request.args.get('quarter', 0, type=int)
+    if current_user.role == 'director' and 'quarter' not in request.args:
+        quarter = (local_now().month - 1) // 3 + 1
     if quarter not in (0, 1, 2, 3, 4):
         quarter = 0
     is_director = current_user.role in ('director', 'admin')
     if campus_id is None and is_director:
         requested = request.args.get('campus_id', type=int)
+        if current_user.role == 'director' and request.args.get('campus_id') and (
+                not requested or not db.session.get(Campus, requested)):
+            abort(400, description='Choose a listed campus.')
         if requested and db.session.get(Campus, requested):
             campus_id = requested
     context = _home_context(year, campus_id, quarter)
+    if not is_director:
+        from app.services.coordinator_home import overview
+        context['coordinator_home'] = overview(campus_id, year, quarter)
+    elif current_user.role == 'director':
+        from app.services.director_home import overview
+        context['director_home'] = overview(campus_id, year, quarter, context['comparison'])
     from app.models.simple_hub import CallMemorandum
     annual_call_2027_published = CallMemorandum.query.filter(
         CallMemorandum.year == 2027,
         CallMemorandum.status.in_(['released', 'published'])).first() is not None
-    return render_template('workspaces/home.html', ui_page_title='Home',
+    template = ('workspaces/director_home.html' if current_user.role == 'director' else
+                'workspaces/home.html' if is_director else 'workspaces/coordinator_home.html')
+    return render_template(template, ui_page_title='Home',
         campus_id=campus_id, year=year, quarter=quarter, is_director=is_director,
         annual_call_2027_published=annual_call_2027_published,
         **context)

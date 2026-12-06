@@ -48,6 +48,25 @@ def utc_record_time(value):
     return value.astimezone(timezone(timedelta(hours=8)))
 
 
+def roster_workspace_url(event, detail):
+    """Translate legacy roster context; page retains its ordinal at five rows/page."""
+    args = request.args
+    search = (args.get('roster_q') or args.get('volunteer_search') or args.get('q') or '').strip()[:200]
+    values = dict(tab='all', year=event.date.year, record=event.id, detail=detail, view='react',
+                  detail_page=max(1, args.get('detail_page', args.get('page', 1, type=int), type=int) or 1))
+    if search:
+        values['roster_q'] = search
+    attendance = args.get('attendance_status', '')
+    if attendance in ('present', 'absent', 'excused', 'unmarked'):
+        values['attendance_status'] = attendance
+    registration = args.get('registration_status') or (args.get('status') if detail == 'participants' else '')
+    if registration in ('pending', 'confirmed', 'completed', 'cancelled'):
+        values['registration_status'] = registration
+    if args.get('roster') == 'external':
+        values['roster'] = 'external'
+    return url_for('workspaces.activities', **values)
+
+
 def roster_link(endpoint, event_id, **updates):
     values = {}
     internal = endpoint == 'coordinator.attendance'

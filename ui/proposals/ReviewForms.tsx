@@ -14,18 +14,16 @@ const questions = [
   ['aligned', 'Aligned With the Annual Call'],
 ] as const;
 
-function today() {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${String(now.getDate()).padStart(2, '0')}`;
-}
+function today() { return new Date().toISOString().slice(0, 10); }
 
-export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
+export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycleYear, onSaved }: {
   actions: ReviewActions;
   findings?: ReviewFindings | null;
   csrf: string;
   reload: () => void;
   refreshing: boolean;
+  cycleYear?: number;
+  onSaved?: (action: keyof ReviewActions, message: string) => void;
 }) {
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
@@ -56,6 +54,8 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
       }
       if (!response.ok || !payload.message) throw new Error(payload.error || 'The review could not be saved.');
       setNotice({ message: payload.message, error: false });
+      form.removeAttribute('data-inline-dirty');
+      onSaved?.((Object.keys(actions) as Array<keyof ReviewActions>).find(key => new URL(actions[key]!, location.href).href === action) || 'findings', payload.message);
       reload();
     } catch (error) {
       setNotice({ message: error instanceof Error ? error.message : 'The review could not be saved.', error: true });
@@ -72,7 +72,7 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
   return <div className="cd-review" aria-labelledby="review-actions-title">
     {notice && <p ref={feedback} tabIndex={-1} className={notice.error ? 'proposal-review-error' : 'proposal-review-success'}
       role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
-    {reviewAction ? <form action={reviewAction} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
+    {reviewAction ? <form aria-label="Review findings" action={reviewAction} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
       {token}
       <fieldset className="cd-findings" disabled={disabled}>
         <legend id="review-actions-title">Findings</legend>
@@ -85,18 +85,19 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
         </div>)}
         <label className="cd-field"><span>Review notes</span>
           <textarea rows={3} maxLength={2000} name="finding_notes" defaultValue={findings?.notes || ''}
-            placeholder="Optional when saving or accepting; record the correction needed when returning." />
+            placeholder="Optional notes saved with these findings…" />
         </label>
       </fieldset>
-      <p className="cd-note">Campus ownership plus completeness marks the revision's unit verified. Acceptance alone does not.</p>
+      <p className="cd-note">Campus ownership and completeness support unit verification. Acceptance alone does not verify the unit.</p>
       <div className="pc-actions cd-decision-actions">
         {actions.findings && <button type="submit" className="pc-button pc-button--quiet" disabled={disabled}>Save findings</button>}
         {actions.accept && <button type="submit" formAction={actions.accept} className="pc-button" disabled={disabled}>✓ Accept for consolidation</button>}
       </div>
       {pending && <p role="status">Saving Review…</p>}
     </form> : null}
-    {actions.return && <form action={actions.return} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
+    {actions.return && <details className="cd-alternative"><summary>Return for correction</summary><form aria-label="Return for correction" action={actions.return} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
       {token}
+      <p className="cd-note">Save any edited findings above before recording a separate correction decision.</p>
       <fieldset className="cd-findings" disabled={disabled}>
         <legend>Return for correction</legend>
         <label className="cd-field"><span>Correction note <span className="pc-req">*</span></span>
@@ -104,7 +105,9 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
             placeholder="What must the department correct before resubmitting?" /></label>
         <div className="cd-review-grid">
           <label className="cd-field"><span>Correction deadline <span className="pc-req">*</span></span>
-            <input className="pc-input" type="date" name="return_deadline" required min={today()} /></label>
+            <input className="pc-input" type="date" name="return_deadline" required
+              min={cycleYear ? [today(), `${cycleYear}-01-01`].sort().at(-1) : today()}
+              max={cycleYear ? `${cycleYear}-12-31` : undefined} /></label>
           <label className="cd-field"><span>Replacement PDF on resubmission</span>
             <select className="pc-input" name="needs_new_pdf" defaultValue="no">
               <option value="yes">Yes — a new PDF is required</option>
@@ -113,11 +116,12 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
         </div>
       </fieldset>
       <p className="cd-note">The deadline must fall in the same annual cycle and the private receipt shows the note.</p>
+      {cycleYear && today() > `${cycleYear}-12-31` && <p role="status" className="cd-note">This annual cycle has ended. A new correction deadline cannot be recorded for this cycle.</p>}
       <div className="pc-actions cd-decision-actions">
-        <button type="submit" className="pc-button pc-button--danger" disabled={disabled}>Return with notes</button>
+        <button type="submit" className="pc-button pc-button--danger" disabled={disabled || !!(cycleYear && today() > `${cycleYear}-12-31`)}>Return with notes</button>
       </div>
-    </form>}
-    {actions.reject && <form action={actions.reject} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
+    </form></details>}
+    {actions.reject && <details className="cd-alternative"><summary>Reject proposal</summary><form aria-label="Reject proposal" action={actions.reject} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
       {token}
       <fieldset className="cd-findings" disabled={disabled}>
         <legend>Reject proposal</legend>
@@ -128,7 +132,7 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing }: {
       <div className="pc-actions cd-decision-actions">
         <button type="submit" className="pc-button pc-button--danger" disabled={disabled}>Reject proposal</button>
       </div>
-    </form>}
+    </form></details>}
     <p className="cd-note">Acceptance places this revision in the eligible pool; it does not automatically endorse the campus masterlist.</p>
   </div>;
 }

@@ -311,29 +311,33 @@ def validate_consolidation_sources(rows):
             raise ValueError('A corrected version replaces one of the selected reports.')
 
 
+def consolidation_in_period(row, year, quarter=None):
+    if row.year != year:
+        return False
+    if quarter is None or row.quarter == quarter:
+        return True
+    if row.quarter is not None:
+        return False
+    activities = (row.frozen or {}).get('activities') or []
+    try:
+        dates = [date.fromisoformat(activity['start'][:10]) for activity in activities]
+    except (KeyError, TypeError, ValueError):
+        return False
+    return bool(dates) and all(day.year == year and quarter_for(day) == quarter for day in dates)
+
+
 def build_consolidation(selected, year, quarter=None, actor_id=None):
     """Save a Director selection of current endorsed campus versions for endorsement."""
     rows = list(selected)
     validate_consolidation_sources(rows)
-    def in_period(row):
-        if row.year != year:
-            return False
-        if quarter is None or row.quarter == quarter:
-            return True
-        if row.quarter is not None:
-            return False
-        activities = row.frozen.get('activities') or []
-        try:
-            dates = [date.fromisoformat(activity['start'][:10]) for activity in activities]
-        except (KeyError, TypeError, ValueError):
-            return False
-        return bool(dates) and all(day.year == year and quarter_for(day) == quarter for day in dates)
-
-    if not all(in_period(row) for row in rows):
+    if not all(consolidation_in_period(row, year, quarter) for row in rows):
         raise ValueError('Select source reports from the consolidation period.')
     rows.sort(key=lambda row: (row.endorsed_at or datetime.min, row.id), reverse=True)
     sources = [dict(reference=row.reference, version=row.version, campus_id=row.campus_id,
-                    period=row.frozen.get('period'), title=row.title)
+                    report_id=row.id, campus=row.frozen.get('campus'),
+                    activity_count=row.frozen.get('overall_count'),
+                    endorsed_at=row.endorsed_at.isoformat() if row.endorsed_at else None,
+                    period=row.frozen.get('period'), title=row.frozen.get('title') or row.title)
                for row in rows]
     activities = {}
     category_counts = {}

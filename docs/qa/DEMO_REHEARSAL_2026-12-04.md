@@ -1,5 +1,48 @@
 # Remaining demo flow rehearsal — 4 December 2026
 
+## Follow-up browser verification — 4 December 2026
+
+Headless Chromium through Python Playwright is available even though the earlier
+interactive browser connection was unavailable. Checked the rebuilt UI against
+the running SQLite demo and an isolated copy, `instance/demo-check-isolated.db`.
+The correction replay changed only synthetic fixtures in that copy; no source
+demo data was changed. Local script: `instance/check_demo_browser.py` (ignored).
+
+### Returned masterlist and replacement
+
+- Real browser login as Coordinator, endorsement, Director login and return,
+  then Coordinator login to the automatically created draft revision.
+- Newly accepted proposal v2 appears; stale v1 is disabled and says Replacement
+  required. Saving v2, entering the correction response and re-endorsing succeeds.
+- Database checks confirm the old masterlist retains v1 and the new one contains
+  v2. Endorsed membership is read-only.
+
+### Participant and attendance rosters
+
+- Both rosters render five then two participants. Page 2 survives reload.
+- Search, Attended and Confirmed registration filters work together, reset page
+  selection, and display the correct single person. An unmatched search displays
+  the explicit empty state. Ended attendance stays Attended and disabled.
+- Found and fixed omitted roster query parameters in the React API request:
+  `roster_q`, `attendance_status` and `registration_status`. API-only tests had
+  passed without detecting this browser integration defect.
+
+### Confirmed proposal and masterlist progress
+
+- The confirmed proposal renders all four stages completed with recorded dates;
+  no Upcoming label remains in its timeline. At 390px, the timeline wraps and
+  the page has no horizontal overflow. This is not a full mobile/accessibility
+  certification of every surrounding table or control.
+- Found and fixed the Coordinator masterlist's unrecognized Confirmed status.
+  It now shows mapped evidence, confirmed approval, activity preparation available
+  and a disabled Endorsed — read-only action. Draft no longer says Current stage
+  after confirmation; readiness no longer says Ready to endorse. Returned heading
+  no longer incorrectly uses the endorsement date as the return date.
+- No browser page errors in the complete replay. Ten focused route regression
+  cases pass; TypeScript, production build and whitespace checks pass. Existing
+  Modern Web Guidance accessibility guidance and current Web Interface Guidelines
+  applied. Changes remain local and uncommitted.
+
 ## Environment and limits
 
 Local server: http://127.0.0.1:5001. Uses `instance/two-campus-rehearsal.db`,

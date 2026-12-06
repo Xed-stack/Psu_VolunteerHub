@@ -1,5 +1,591 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Publication checkpoint, 6 December 2026
+
+- User requested committing and pushing all accumulated project changes before
+  starting the next end-to-end alignment audit. Destination: existing New-Flow
+  branch and its origin/New-Flow upstream (Xed-stack/Psu_VolunteerHub).
+- Pre-push checks: 38 remade-screen regression tests passed in isolated databases;
+  TypeScript, production Vite build and staged whitespace checks passed.
+- Included all 65 changed/new source, UI, template, regression-test, QA-documentation
+  and Windows setup files. Generated .flowchart-inspect/ files and the one-pixel
+  static/uploads/events/ddfd118974d34f2483d403abbd5b1b5c.png test upload remain local.
+  Ignored databases, environment files, build outputs and temporary artifacts are
+  excluded. No database reset, seeding, merge to main or deployment was requested.
+- Next work remains the cross-screen end-to-end alignment audit, beginning with
+  Coordinator activity readiness through campus report endorsement, then Director
+  return/revision and university package endorsement/submission/receipt.
+
+## Director Reports list accuracy and navigation, 6 December 2026
+
+- Updated the existing list, preserving its layout. Added Reports / Analytics /
+  Consolidation navigation, dynamic quarter/full-year labels, distinct eligible
+  campus coverage, scoped gaps and separate historical campus versions. Private
+  drafts remain excluded. Returned, historical, campus-endorsed, awaiting-review
+  and legacy campus submission states have explicit labels and suitable actions.
+- New app/services/director_reports.py supplies Director/admin-only directory
+  metadata through the existing workspace API; Coordinator payload is unchanged
+  apart from a null director_directory field. Exact saved report IDs or frozen
+  reference/version pairs establish package membership. Availability never implies
+  inclusion. Package labels use real draft/endorsement/submission/receipt state;
+  historical packages are identified. Additional memberships use native disclosure
+  to keep the existing table compact. Current endorsed package is shown separately
+  from any draft. University submission and receipt copy points to the package;
+  existing campus-level submission records are retained and explicitly labeled.
+- Review queue now also recognizes exact frozen reference/version membership and
+  ignores historical endorsed package versions. It stays consistent with the list.
+- Extracted DirectorReportsBoard.tsx and scoped director-list.css. List page and
+  history state stay in URL; saved scroll/table scroll/focus restore on report
+  return. Package links carry a validated same-origin return_to through package
+  tabs/details. The shared inline navigation hook accepts data-inline-scroll=restore
+  to avoid overwriting the list's restored position with the review page position.
+- TypeScript/Vite and whitespace checks passed. 14 distinct list/review/package
+  regression tests passed; the final expanded list assertions also passed (3).
+  Isolated Chromium verified scoped counts, tabs, quarter/full-year labels, history,
+  pagination, report/package return context and empty state. Read-only live checks
+  passed Q4, Q3, full-year, report return and 1440/1100/860px overflow without
+  browser errors. Scripts/screenshots: tmp/check_director_reports_list*.py and
+  tmp/director-list-visual/. No live report/package records changed.
+- Applied existing Frontend Design direction, Headroom scope review, Modern Web
+  Guidance responsive-table guidance, and current Web Interface Guidelines audit.
+  Antislop/Ponytail remain off by the user's earlier choice. Both previews refreshed
+  with existing instance/seed-2026.db. Latest launchers: 5000 PID 17872, 5001 PID
+  17852; verify child processes before restart. Changes remain local/uncommitted.
+
+## University Consolidation Package states A–K, 6 December 2026
+
+- Remade both consolidation source selection and selected-package views using the
+  supplied screenshots: compact PSU header/filters, five workflow steps, campus
+  coverage, eligible source table, unchanged saved totals, exact saved sources,
+  package actions and version history. UI: ui/reports/DirectorConsolidation.tsx,
+  director-consolidation.css, wired through ui/reports/main.tsx.
+- Kept Summary, source details, Detailed Annex, protected Receipt Evidence and
+  printable A4 brief. Existing ConsolidationPackage.tsx supplies the preserved
+  detail/print views and delegates receipt actions to the new inline save flow.
+  Filters, source pagination and selected version are represented in the URL.
+- Added app/services/consolidation_workspace.py metadata. Source candidates use
+  the existing server period/eligibility validators. Invalid saved selections are
+  shown separately and never silently replaced. Historical/endorsed displays use
+  their exact frozen source versions, including sources subsequently returned or
+  superseded. Empty candidate lists do not hide saved packages.
+- Saves create a real draft version. Revising an existing package retains its
+  reference and increments its version, preserving the old row/snapshot. A newer
+  draft does not supersede the current endorsed package; an older draft becomes
+  historical when a newer saved version exists. An older endorsed package becomes
+  historical only after a newer version under that reference is endorsed.
+- Preserved existing backend deduplication and missing-value rules. Source snapshot
+  metadata now includes report ID, campus name, activity count and endorsement
+  date for future packages. Old snapshots remain untouched. Recorded presences,
+  reported volunteers, encounters and unavailable distinct-person counts stay
+  separate. Saving/exports do not imply endorsement, submission or receipt.
+- Real saving, validation, failure/Retry and success states retain selections and
+  entered/file values. Endorsement requires a native confirmation dialog identifying
+  the exact package/version. Submission and receipt use existing endpoints and
+  date/document validation. Receipt evidence review/correction/replacement remain
+  available. Historical mutations are blocked in both UI and backend.
+- Added saved request keys for safe replay of saves, endorsement and workflow
+  actions. SQLite reserves the writer before reading retry state (FOR UPDATE is
+  ignored there); other databases retain row locks. Retries confirm committed
+  actions without duplicate versions/audit entries. Existing HTML behavior remains.
+- TypeScript/Vite and whitespace checks passed. 38 distinct new/existing report
+  tests passed (6 new consolidation cases). Isolated real-HTTP Chromium passed
+  A–K, actual PDF receipt upload, evidence review, lost-save-response Retry,
+  synchronized picker identity, historical locking and 1440/1100/860px overflow.
+  Read-only live checks passed Summary/Sources/Annex/Receipt and empty period.
+  No live package/report records changed. Scripts/screenshots:
+  tmp/check_consolidation_refined*.py and tmp/consolidation-refined-visual/.
+- Applied Frontend Design, Headroom scope review, Modern Web Guidance native-dialog
+  guidance and current Web Interface Guidelines audit. Antislop/Ponytail remain off
+  by user choice. Both previews reloaded with existing instance/seed-2026.db.
+  Latest launchers: 5000 PID 15876, 5001 PID 17136; verify children before restart.
+  Work remains local, uncommitted and unpublished.
+
+## Director campus report review states A–G, 6 December 2026
+
+- Replaced the selected Director report detail with the supplied PSU review layout:
+  frozen identity and notice, findings/prior decisions, consolidation and return
+  actions, evidence table, frozen result cards/narrative, and empty queue. The
+  Reports list remains intact. New UI: ui/reports/DirectorReportReview.tsx and
+  director-review.css; wired through ui/reports/main.tsx.
+- Added Director/admin-only GET /api/v1/workspaces/report-review and presentation
+  helper app/services/director_report_review.py. Drafts remain private. Returned
+  frozen versions stay readable in this review endpoint, without relaxing the
+  existing general report/document visibility rules.
+- The queue uses actual current campus-endorsed versions, active period/campus
+  filters, and saved endorsed package membership. Opening review or consolidation
+  writes no approval state and does not automatically include or endorse a report.
+- Findings use saved snapshot deficiencies. Current attendance/evidence checks are
+  explicitly separate context. A roster greater than recorded presence is not
+  treated as an error. Old snapshots with missing unit, partner-agency count or
+  applicability reasons display missing data; no fictional F1–F5 verification or
+  signature matching was introduced. Presence totals are labeled recorded presences.
+- Real return validation (trimmed 3–2,000 characters), saving/navigation guards,
+  failure with retained reason, safe Retry, saved decision and refreshed queue are
+  implemented. Returned versions show the correct status/history and no repeated
+  return/consolidation form. The exact returned version remains in the URL/reload.
+- Return endpoint uses a conditional status update and confirms an already returned
+  version without overwriting the original reason or duplicating audit/notifications.
+  Frozen data is unchanged. Existing HTML redirects remain supported.
+- TypeScript/Vite and whitespace checks passed. 37 report workflow tests passed,
+  including 5 new review tests. Isolated Chromium passed A–G, lost-response recovery,
+  real return/retry/reload, queue counts, field focus, list entry and desktop overflow.
+  Read-only live checks passed at 1440/1100/860px. No live report records changed.
+  Scripts/screenshots: tmp/check_director_report_review*.py and
+  tmp/director-review-visual/. Modern Web Guidance forms/validation and the current
+  Web Interface Guidelines were applied; Frontend Design and Headroom scope review
+  were used. Antislop/Ponytail remain off by the existing user choice.
+- Both previews reloaded with their existing instance/seed-2026.db environment.
+  Work remains local, uncommitted and unpublished.
+
+## Coordinator Analytics states A–F, 6 December 2026
+
+- Matched the supplied desktop Analytics layout with scoped Coordinator styling:
+  shared Reports/Analytics identity, applied/pending filter scope, metric cards,
+  trend/funnel and live breakdown panels, annual source records, operational
+  signals, coverage, and inline metric drill-down. Files:
+  ui/analytics/CoordinatorAnalytics.tsx and coordinator.css. Existing functional
+  Comparisons, Needs attention and Executive brief content remains available;
+  Director interface was not redesigned.
+- Added actual loading, empty, missing-target/incomplete and failed-load/Retry
+  states. Year/quarter labels stay synchronized; pending filter values do not
+  relabel already applied data. Failure keeps the requested filters and Retry
+  repeats the real request. Request cancellation/timeout is handled. Switching
+  Reports/Analytics preserves reporting year and period.
+- Corrected Confirmed proposals to match its actual source; processing and
+  proposal stages explicitly identify their annual scope. Category scope is
+  described as live activity filtering, separate from endorsed totals, readiness,
+  annual commitments and full-year trends. No new metric formulas were invented.
+- Replaced Coordinator's misleading overlaid chart with three compact charts,
+  each with its own labeled scale/source and shared exact-value table. Missing
+  points stay gaps; an unavailable series displays an explicit missing state.
+  Funnel percentages retain previous-stage denominators and overall conversion.
+- Added app/services/coordinator_analytics.py records metadata only for the
+  authorized Coordinator campus. Frozen drill-down matches the selected report
+  year/quarter and metric total. Repeated activities contribute once across
+  overlapping reports. Current live activity context is separately labeled and
+  never substituted for frozen values. Links target exact report versions,
+  proposal revisions, activity attendance or evidence sections. No blanket F1–F5
+  requirement or approval claim was imported from the prototypes.
+- Annual source records label annual scope separately from selected-period report
+  coverage. Coverage no longer claims membership in a university package merely
+  because a report is endorsed. Missing/zero targets retain no percentage.
+- TypeScript/Vite, whitespace checks and 21 distinct new/existing Analytics tests
+  passed. Isolated Chromium passed A–F, scope-correct drill-down/return focus,
+  pending year labels, real loading/error/Retry, functioning subviews and desktop
+  overflow. Read-only live checks passed at 1440/1100px; screenshots are in
+  tmp/coordinator-analytics-visual/. No live records changed.
+- Verified both local previews use instance/seed-2026.db, then reloaded their
+  existing environment. Work remains local, uncommitted and unpublished. Applied
+  CodeGraph, Frontend Design, Headroom scope review, Modern Web Guidance and Web
+  Interface Guidelines audit. Antislop/Ponytail remain off by user instruction.
+
+## Coordinator Reports states A–I, 5 December 2026
+
+- Replaced the old Coordinator Reports board with the supplied desktop layout:
+  report-type choices, scoped filters/metrics, selected and earlier quarters,
+  separate annual/project tables, scoped history, and inline selected report.
+  Implementation is ui/reports/CoordinatorReports.tsx and coordinator.css;
+  Director Reports and Analytics screens retain their existing interfaces.
+- Retained actual report preparation fields in an expandable section instead of
+  importing the prototype's invented mandatory correction-summary field. Existing
+  form decisions/documents, expected/actual results, indicators, exclusions and
+  additional eligible activities remain available. Readiness uses the same server
+  validators and quarterly eligibility as endorsement; Not applicable is respected.
+- Added real inline save/validation/failure/Retry/success behavior. Requests retain
+  field/file values on failure. Saving one section refreshes readiness and tables
+  without losing unsaved values in other sections. Dirty guards cover navigation,
+  refresh and Back; endorsement is separate and blocked while edits remain unsaved.
+- Returned versions retain their notes. Revision reuses an existing revised draft
+  instead of creating duplicates on Retry. Re-endorsement supersedes the original
+  version while retaining history. Frozen rows use saved figures/evidence; links
+  to current activity records are labeled explicitly. Missing snapshot units are
+  displayed as missing rather than inferred from current records.
+- Annual metric counts distinct activities from current endorsed quarterly
+  versions, excluding annual/project copies; target is the campus call commitment,
+  with an explicit missing state. Earlier-quarter and history lists respect the
+  selected year. Deadline displays include actual reference and overdue state;
+  selected report deadlines use that report's own period, not the list filter.
+- Added app/services/coordinator_reports.py presentation helpers and API metadata.
+  Existing mutation endpoints return JSON to inline callers; HTML redirects and
+  role/campus authorization remain in place. No schema migration or new approval
+  rules were introduced. Shared inline navigation now honors managed dirty forms.
+- TypeScript/Vite, whitespace checks, 16 existing/new report tests plus the added
+  datetime-deadline regression passed (17 distinct tests). Isolated Chromium
+  replay passed A–I, real revision/save/endorsement, linked validation/focus,
+  held saving response, failure/Retry, retained independent edits, read-only history,
+  year scope and desktop overflow. Read-only live browser checks passed at
+  1440/1100px. Preview screenshots: tmp/coordinator-reports-visual/.
+- Both local previews restarted with existing seed-2026.db settings. No live
+  report records changed. Work remains local, uncommitted and unpublished.
+  Applied Frontend Design, CodeGraph, Headroom scope review, Modern Web Guidance
+  and Web Interface Guidelines review; Antislop/Ponytail remain off by user choice.
+
+## Edit scheduled activity states A–G, 5 December 2026
+
+- Cloned the supplied desktop edit section inside the existing inline Coordinator
+  detail panel: activity/status header, grouped information, two-column schedule,
+  capacity fields, cover replacement, compact SDG/skills/AOP disclosures and footer.
+  List controls and Director editing remain unchanged. Implementation lives in
+  ui/activities/CoordinatorActivityEdit.tsx with scoped coordinator.css styles.
+- Added real dirty/reset, validation/focus, saving, success, failure/Retry and
+  read-only states. Failed requests retain values and the File input. Retry uses
+  the existing server endpoint. Successful saves reload fresh record/list data,
+  reopen the editor with feedback, and retain filters; moving schedule to another
+  year updates the year filter. No prototype timer or in-memory fake save remains.
+- Corrected reference inconsistencies: end strictly follows start; department,
+  location and target remain optional; no invented target-versus-slots rule;
+  existing registration capacity floor and server validation remain authoritative.
+  Only upcoming published activities are editable. Started/cancelled snapshots
+  show real saved values with disabled controls and no upload/save actions.
+- API exposes read-only snapshots and actual registration count only in the
+  authorized Coordinator summary. Mutation permission checks are unchanged.
+  Navigation guard respects the editor's comparison against saved values; reverting
+  values or checkbox selections clears dirty state. Collapsing preserves edits.
+- TypeScript/Vite and five focused pytest cases passed. Isolated Chromium covers
+  A–G, exact time validation focus, dirty/reset/navigation, held saving response,
+  retained valid cover on failed save then real Retry success, fresh record values,
+  read-only dates and desktop overflow. Existing six-state Activities replay passed.
+  Read-only live verification passed at 1440/1100px; screenshot is in
+  tmp/activities-refined-visual/live-edit-scheduled.png. No live records changed.
+- Local previews on 5000/5001 restarted with their existing seed-2026.db settings.
+  Work remains uncommitted/unpublished. Used Frontend Design, CodeGraph, scoped
+  Headroom review, Modern Web Guidance and Web Interface Guidelines review.
+  Antislop/Ponytail remain off per user instructions.
+
+## Inline Coordinator activity detail reference, 5 December 2026
+
+- Applied the supplied activity-detail reference only to the selected panel below
+  the Activities table and pagination. Existing list controls, filters, search,
+  queues and pagination remain unchanged. Closing restores the selection prompt.
+- Scoped Coordinator styles match the workflow strip, Summary tabs with real
+  counts, metrics, next-action callout, three-column record facts, disclosures,
+  report handoff and confirmed proposal. Director styling is unchanged.
+- Save feedback follows actual successful attendance, evidence or activity saves
+  and reads refreshed server counts. No prototype completion or fake save logic
+  was imported. Report preparation is server-gated by actual readiness and opens
+  the authenticated campus workspace with the activity year and quarter.
+- TypeScript, Vite build, four workflow tests, isolated six-state browser replay,
+  and read-only live browser verification passed. List contents and controls are
+  asserted unchanged after selection. Checked desktop overflow at 1440/1100px,
+  keyboard/guard behavior, failed upload retention and disabled handoff states.
+- Live Flask previews restarted with the existing seed-2026.db environment;
+  no live activity records were changed. All work remains local, uncommitted and
+  unpublished. Real counts and permitted actions intentionally follow server data.
+- Used CodeGraph, Frontend Design, Modern Web Guidance save-announcement guidance,
+  Web Interface Guidelines audit and Headroom scope review. Antislop and Ponytail
+  remain off per the user's conversation instructions.
+
+## Masterlists states A–H screenshot match, 5 December 2026
+
+- Matched the eight follow-up Masterlists references: compact endorsement
+  reference/status, unsaved badges and readiness warning, error/success banners
+  with Retry save/Dismiss, returned frozen version, revised response panel above
+  workflow, endorsed/confirmed frozen cards, and true no-eligible draft state.
+  Required correction response has a character count, linked inline errors,
+  interaction-timed invalid state, focus on failed submission, and recovery when
+  corrected. Historical correction requests stop requesting action after
+  re-endorsement; the saved response remains visible.
+- Blocked-proposal metadata is available for any selected Coordinator masterlist,
+  scoped to its campus/call. It is labeled separately from frozen membership.
+  Frozen readiness describes retained revision data and policy, not eligibility
+  of the current proposal pool. Unit verification remains informational. No
+  approval stages, missing actors, or evidence transfers were invented.
+- Confirmed Readiness includes exact activity shortcuts. Prepare activity invokes
+  the existing membership card's guarded form; it does not create a second
+  submission path. Resume/Open reuse exact supplied activity URLs. Frozen cards
+  retain private PDFs and read-only verification indicators.
+- TypeScript/Vite, whitespace review, four focused workflow regressions, isolated
+  full-state Chromium replay, and read-only live verification pass. Replay now
+  covers a failed save retaining all selections, Retry success, zero-membership
+  retry/dismiss, response validation focus/ARIA, frozen rows, confirmed shortcut
+  form dispatch, and a real empty masterlist. No browser errors or page overflow
+  at 1440/1100px. Artifacts: tmp/masterlists-refined-visual.
+- Modern Web Guidance required-field feedback and interaction-timed validation,
+  plus current Web Interface Guidelines, informed review. Antislop/Ponytail
+  remain off. Both previews were reloaded preserving seed-2026.db; all changes
+  remain local, uncommitted, and unpublished.
+
+## Activities states B–F screenshot match, 5 December 2026
+
+- Applied the five follow-up state screenshots. No-match/empty-cycle views now
+  omit table headers and the unrelated select-record placeholder, show the
+  calendar empty icon and recovery action, retain accurate campus totals, and
+  place the footer at the viewport bottom. Existing explicit selected records
+  remain protected by the unsaved-edit guard.
+- Documents now show compact requirement rows with actual verified/uploaded,
+  missing, not-applicable, or decision-needed states. Native Upload/Replace
+  disclosures reveal the existing file form and Save file action. N/A reasons,
+  verification preview, versions, supporting photos, and reporting context stay
+  available. Secondary context uses native disclosures instead of the sidebar.
+- Ready results retain their task panel, View readiness focuses the checklist,
+  and Open campus report links only to an actual supplied report version.
+  Retained four real readiness rules; no fifth requirement was invented from
+  the mockup. Cancelled details use a read-only inset, retained preparation
+  status, non-applicable delivery stages, cancellation reason/time, and no writes.
+- TypeScript/Vite, whitespace review, isolated six-state replay, and read-only
+  live verification pass. Replay covers disclosure opening, file error retention,
+  valid upload, unsaved edits/Escape/refresh, attendance save, readiness focus,
+  cancellation, empty recovery, filter/Back state, and 1440/1100px overflow.
+  Artifacts remain in tmp/activities-refined-visual. Modern Web Guidance native
+  accordion/search-hidden-content and current Web Interface Guidelines applied.
+  Antislop/Ponytail remain off. Changes are local, uncommitted, and unpublished.
+
+## Activities screenshot match, 5 December 2026
+
+- Matched Coordinator Activities to the latest screenshot: compact left-aligned
+  header/toolbar, queue counts, filter/search layout, table headers and rows,
+  rectangular status badges, action buttons, connected footer, five colored
+  lifecycle stages, selected detail, four metrics, and prominent next-task panel.
+  Coordinator list pages now hold ten records so seven records fit on one page;
+  Director pagination remains five. Existing real filters and links are retained.
+- Publication checks and the existing publish form now sit inside Record details.
+  Checks derive from actual schedule/location/slots/unit and the existing server
+  publication eligibility; no safety confirmation or approval evidence is invented.
+  Review & publish focuses this section. Secondary preparation/edit/cancellation
+  controls remain available as compact disclosures. Dates retain Philippine time
+  with one timezone suffix per schedule range. No action due is shown as status.
+- TypeScript/Vite and isolated Chromium replay pass: six UI states, upload errors
+  retaining files, successful upload, unsaved Escape/refresh/navigation, real
+  attendance save, Back/filter preservation, report readiness, and 1440/1100px
+  overflow. Live verification also passes without changing activity records.
+  Captures/scripts: tmp/activities-refined-visual, tmp/check_activities_refined.py,
+  and tmp/check_activities_live.py. Modern Web Guidance responsive-table and current
+  Web Interface Guidelines applied; Antislop/Ponytail remain off per user choice.
+  Changes remain local, uncommitted, and unpublished.
+
+## Masterlists screenshot match, 5 December 2026
+
+- Matched the supplied Masterlists screenshot more closely: left-aligned cycle
+  controls, compact type and spacing, full-width table inside its card, uppercase
+  table headings, rectangular status badges, selected rows, green/orange workflow
+  stages, endorsement divider/facts, compact readiness badge, and version history.
+  Saved proposal cards precede other eligible revisions; checked cards are white
+  and unchecked cards lavender, with verification badges at the upper right.
+  Blocked cards now use the reference layout and specific navigation labels.
+- Added the Masterlists breadcrumb and its Annual Proposals shell title. Scoped
+  CSS specificity prevents shared Proposals styles from overriding this design.
+  Real counts, workflow eligibility, version freezing, private files, correction
+  responses, and action destinations remain backed by the existing records.
+- TypeScript, Vite, whitespace checks, isolated browser replay (including blocked
+  cards), and read-only live checks pass. Verified 1440/1100px overflow, native
+  dialogs, unsaved edits, save/endorse/re-endorse, confirmed activity destinations,
+  and empty states. Captures: tmp/masterlists-refined-visual. Both previews were
+  reloaded using their existing seed-2026.db environment.
+- Modern Web Guidance responsive-table/css-layout guidance and the current Web
+  Interface Guidelines informed the review. Antislop/Ponytail remain off. Changes
+  remain local, uncommitted, and unpublished.
+
+## Coordinator Masterlists states and corrections, 5 December 2026
+
+- Implemented the eight Coordinator Masterlist references in the existing React
+  Annual Proposals workspace. Added actual status counts, selected records,
+  cycle controls, editable membership, blocked proposals, saved readiness,
+  frozen returned/endorsed/confirmed versions, correction responses, real actor
+  and version history, private proposal PDFs, and exact activity links.
+- Edited membership stays separate from saved membership. Endorsement requires
+  saving changes first, opens a native confirmation dialog, and verifies the
+  saved proposal/version snapshot on the server. Existing unit verification is
+  informational; it is not an invented endorsement gate. Returned versions stay
+  frozen and link to their revised draft. Re-endorsement requires the existing
+  correction response. Confirmed records expose prepare/resume/open actions only
+  when their exact proposal and linked activity support them.
+- Native dialogs protect unsaved membership and correction-response edits on
+  navigation, with refresh/close protection. Pending mutations prevent duplicate
+  requests; validation and server errors retain edits. Create/save/endorse use
+  JSON feedback while preserving native server callers and existing role rules.
+- TypeScript, Vite build, whitespace checks, nine focused workflow regressions,
+  isolated Chromium workflow replay, and the existing Submissions browser replay
+  pass. Artifacts: tmp/masterlists-refined-visual; scripts:
+  tmp/check_masterlists_refined.py and tmp/check_masterlists_live.py. Browser
+  coverage includes draft creation, saved/edited membership, errors, native
+  confirmation/Escape, unsaved refresh, returned/revised responses, endorsement,
+  confirmed activity links, empty cycle/no eligible proposals, and 1440/1100px
+  overflow. Live verification is read-only for workflow records.
+- CodeGraph, Frontend Design, Headroom scope, Modern Web Guidance dialog search
+  and guidance, and Web Interface Guidelines applied. Reviewed semantics, labels,
+  focus, keyboard use, errors, frozen/empty states, and contained table overflow.
+  Antislop/Ponytail remain off per the user's instruction. No schema changes.
+- Local preview environment was preserved from the existing Flask process:
+  instance/seed-2026.db (the currently running environment, not the older
+  rehearsal database). Both local ports are reloaded. All changes remain local,
+  uncommitted, and unpublished; preserve the other existing worktree changes.
+
+## Coordinator Activities states and corrections, 5 December 2026
+
+- Applied the six Activities references in the existing Coordinator workspace:
+  four queues, cycle/schedule/category filtering, reference/unit search, selected
+  row, task destinations, compact detail, and distinct empty states. Reuses the
+  existing participant roster, attendance window, evidence decisions/uploads,
+  publication prerequisites, and report links. No participant approval workflow
+  was invented; registration status now remains visible beside its date.
+- Added shared API readiness metadata using the same end-time, publication,
+  attendance-gap, and evidence-gap checks as campus reporting. Missing end times
+  cannot become ready; zero present with recorded outcomes is valid. Cancelled
+  delivery views are read-only and reporting is not applicable. Reporting links
+  identify actual report versions. Preparation choices are cycle-scoped and
+  resume the exact proposal draft or saved unpublished activity.
+- URL state retains queues/search/filters/record/detail; Back restores history.
+  A native dialog protects edits on record/tab/navigation changes, with a native
+  refresh/close warning. Failed uploads retain the selected file. Uploads now
+  have explicit save controls, validation, and error feedback. Attendance saves
+  return JSON for the React form and preserve the current URL while reloading;
+  the existing ongoing-only write rule remains enforced on the server.
+- TypeScript, Vite build, whitespace checks, 27 focused regressions, and a final
+  four-test readiness/API run pass (28 distinct tests across the two runs).
+  Isolated Chromium replay passes all six states, upload failure and success,
+  unsaved dialog/Escape/refresh, attendance save, scoped navigation/Back, and
+  1440/1100px overflow. Artifacts: tmp/activities-refined-visual; replay script:
+  tmp/check_activities_refined.py. The live preview was checked without changing
+  activity records; both local previews use the preserved rehearsal environment.
+- CodeGraph, Frontend Design, Headroom scope, Modern Web Guidance, and Web
+  Interface Guidelines applied. Antislop/Ponytail remain off per user instruction.
+  Changes remain local, uncommitted, and unpublished; preserve other edits.
+
+## Coordinator Submissions UI, 5 December 2026
+
+- Implemented the seven approved Stitch review states in the existing proposal
+  workspace, retaining the PSU sidebar and private PDF.js viewer. Separate state
+  filters, selected-row styling, a document/review split, collapsed alternative
+  decisions, saved feedback, and explicit read-only stages use actual API data.
+- Previous/Next, Review next, Back to list, and newer-revision links preserve
+  the active queue. Save findings keeps the current review available. Returned
+  revisions retain API-authorized actions; accepted revisions retain findings
+  editing. Endorsed/confirmed/superseded revisions expose permitted steps only.
+- Unsaved review edits are guarded on links, browser Back, refresh, and close.
+  Native dialog supplies focus containment, Escape, and Keep editing. Correction
+  deadlines use the current UTC date (matching backend validation) and cycle
+  bounds. Unit verification is distinct from document findings. The API now
+  supplies stored proponent/email/planning alignment for the information panel.
+- TypeScript, Vite build, and diff whitespace checks pass. Isolated Chromium
+  replay covers scoped navigation, modal focus/Escape, refresh protection,
+  findings/accept/return, date constraints, read-only stages, and 1440/1100px
+  contained overflow. Screenshots/scripts are under tmp/submissions-visual and
+  tmp/check_submissions_ui.py. Live 2026 queue is empty; no rehearsal data seeded
+  or changed. Both preview servers were reloaded with the existing environment.
+- Broader proposal/workspace regressions: 22 passed, 9 failed. Failures are
+  older HTML/template-text assertions against routes already redirected to
+  React workspaces (and the previous Home heading), outside this change.
+- Headroom scope checked; CodeGraph, Frontend Design, Modern Web Guidance, and
+  Web Interface Guidelines used. Antislop and Ponytail remain disabled by user
+  instruction. All changes remain local and uncommitted/unpublished.
+
+## Coordinator annual Calls UI, 5 December 2026
+
+- Implemented the approved ready/open Calls reference in the existing React
+  CoordinatorCallBoard. Includes saved-state workflow cue, labeled proposal
+  counts, one Review submissions action, disabled unavailable state, and inline
+  save validation/status. No backend call-opening policy changed.
+- Opening/closing timestamps are treated as UTC from the call API and formatted
+  in Asia/Manila. Optional reset days stay blank after save; the existing backend
+  preserves the deadline for blank values and calculates resets from save time.
+- Copy link uses the absolute public URL, native commands with a click fallback,
+  visible success/failure feedback, and selectable manual-copy fallback.
+- TypeScript and React build pass. Isolated browser replay covers opening,
+  preserved/reset deadlines, saved commitment, unchanged zero submission count,
+  clipboard success/failure, unavailable state, and 1440/1100px contained layout.
+  Live port 5001 renders the rebuilt Calls page without modifying rehearsal
+  settings. Its current 2026 data has no released call, so setup is disabled.
+- Modern Web Guidance and Web Interface Guidelines applied. Antislop remains
+  disabled by user instruction. Changes remain uncommitted/unpublished.
+
+## Coordinator and Director Home refinements, 4 December 2026
+
+- Applied approved desktop references to role-specific Home templates, with live
+  next actions, scoped metrics, explicit reporting periods, and retained PSU shell.
+  Director campus summaries use native disclosures with actual figures and links.
+  Private campus drafts are excluded from Director cards and action records.
+- Director queue follows campus endorsement, consolidation, onward submission,
+  and receipt state. Annual call/masterlist tasks are labeled as annual. Coverage
+  counts campuses rather than report versions and uses the selected campus scope.
+- Five focused Home regressions pass. Isolated headless browser checks pass at
+  1440/1100px, including keyboard disclosure, filter submission and destinations.
+  External fonts were blocked in the isolated visual capture; authenticated live
+  port 5001 render was then checked with fonts/icons loaded. Modern Web Guidance and Web Interface
+  Guidelines applied; antislop disabled by explicit session instruction.
+- Local servers on 5000/5001 reloaded with their preserved rehearsal environment.
+  Changes remain uncommitted/unpublished. No seed/reset/migration was run.
+
+## Three-path browser verification completed, 4 December 2026
+
+- Python Playwright headless Chromium works. All three requested paths passed:
+  Director return -> accepted replacement -> correction response -> re-endorse;
+  participant/attendance five-row pagination, reload and combined filters; and
+  confirmed proposal progress. The correction replay used an isolated SQLite
+  copy; existing demo data was unchanged. Details and limits are in
+  `docs/qa/DEMO_REHEARSAL_2026-12-04.md`.
+- Fixed two issues discovered by the browser: React omitted roster filter
+  parameters from API requests, and Coordinator masterlist detail did not
+  recognize Confirmed status, showing stale readiness/timeline/action labels.
+- Ten focused regression cases pass; TypeScript/build/diff checks pass. No
+  browser page errors in the replay. Local demo remains on port 5001; rebuilt
+  frontend assets load on refresh. Changes remain uncommitted/unpublished.
+- Next: commit/push local follow-ups when requested, then policy disclosure.
+
+## Proposal progress P1 completed locally, 4 December 2026
+
+- Proposal progress now reads the latest masterlist containing the exact proposal
+  ID/version in the same campus and call. Endorsed and confirmed steps include
+  recorded dates; returned/revised drafts show correction and re-endorsement.
+  A raw proposal status alone cannot fabricate completion. Director DTOs exclude
+  draft/returned membership, and other campuses cannot access the proposal.
+- Campus review distinguishes pending, blocked and completed states. The ordered
+  timeline retains visible state text, native list semantics and aria-current.
+  Existing PSU typography, spacing and colors are reused.
+- Five focused regression cases pass. TypeScript, React build and diff checks
+  pass. Modern Web Guidance accessibility and current Web Interface Guidelines
+  applied; no fresh visual browser check is available. Changes remain local.
+- Next: verify/publish local follow-ups, then policy disclosure per audit ledger.
+
+## F16 legacy roster context completed locally, 4 December 2026
+
+- Legacy internal attendance and activity-registration GET links now map scoped
+  search/attendance/registration filters, external roster choice and page ordinal
+  to the current workspace. Unsupported query keys cannot override event/campus.
+  Legacy page 2 becomes workspace detail page 2 with five rows; original row
+  offsets/order from 15/25-row legacy pages are not claimed to be identical.
+- Added visible registration filter and clear-filter handling. Roster API clamps
+  out-of-range pages, including empty results, rather than returning 404. Private
+  named-roster filters remain Coordinator-only; ownership checks precede redirect.
+- Two focused route/API tests pass for translated filters, seven names across
+  pages, empty results, invalid values and cross-campus denial. TypeScript, build
+  and diff checks pass. Modern Web Guidance forms workflow and current Web
+  Interface Guidelines applied; no new browser verification is available.
+- Audit ledger now records 12 fixed and 4 policy-resolved original findings;
+  membership and F16 follow-ups remain local/uncommitted. Next code fix is the
+  hardcoded Upcoming proposal progress indicators.
+
+## Audit checklist reconciliation, 4 December 2026
+
+- Added a current remediation ledger above the original evidence in
+  docs/qa/FLOWCHART_AUDIT_2026-12-03.md: 11 fixed, 4 resolved by explicit user
+  policy, and F16 partly open. Preserved the original dated findings/test counts.
+- F16 remains open for legacy roster redirects that drop search/filter/page
+  context, despite working filters in the current workspace. Next code fix is
+  redirect context, then the rehearsal finding of hardcoded Upcoming proposal
+  progress. Policy disclosure and browser verification/publication of local
+  membership changes remain follow-ups. No new business rule was introduced.
+- Clarified that the 3 expected failures cover retired cancellation-request
+  paths, not 3 active demo defects. This documentation-only reconciliation ran
+  no new tests and did not publish the local membership changes.
+
+## Revised masterlist membership, 4 December 2026
+
+- Selected draft membership options now include carried endorsed revisions as
+  well as the latest accepted revisions from that call. Global creation choices
+  remain accepted-only. Superseded carried revisions stay visible with replacement
+  guidance and cannot be selected; endorsement UI asks to save corrected membership.
+- Membership POST permits endorsed revisions only when already in that draft,
+  rejects invalid mixed selections atomically, and still requires global newest
+  revisions and at least one member. Original version membership and Director
+  return notes remain intact; correction response remains required on re-endorsement.
+- Three focused membership/correction/stale-revision tests passed; the new full
+  retain/replace regression passed again after selected-option scoping. TypeScript,
+  React build and whitespace checks pass. Modern Web Guidance native checkbox
+  workflow and current Web Interface Guidelines reviewed. Browser access remains
+  unavailable, so this change has no new browser visual verification.
+- Local SQLite rehearsal server on 5001 restarted with the change. This follow-up
+  remains uncommitted; previous release 13786c6 is on both remotes.
+
 ## Demo flow fixes and release checks, 4 December 2026
 
 - Completed the local two-campus rehearsal through Director consolidation,

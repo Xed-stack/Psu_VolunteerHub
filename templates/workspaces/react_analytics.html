@@ -5,7 +5,7 @@
 {% endfor %}{% endblock %}
 {% block content %}
 <div id="analytics-root" data-api="{{ url_for('api_v1_reports.workspace_analytics') }}"
-     data-year="{{ year }}" data-quarter="{{ quarter }}">
+     data-role="{{ current_user.role }}" data-campus="{{ current_user.campus.name if current_user.campus else 'Campus' }}" data-year="{{ year }}" data-quarter="{{ quarter }}">
   <p role="status">Loading Analytics…</p>
 </div>
 {% endblock %}

@@ -1,0 +1,60 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Home · PSU Volunteer Hub{% endblock %}
+{% block content %}
+{% set home = coordinator_home %}
+{% set period = ('Q' ~ quarter ~ ' ' ~ year) if quarter else (year ~ ' annual cycle') %}
+{% set reports_url = url_for('workspaces.reports', year=year, quarter=quarter) %}
+{% set commitment = comparison.commitments|selectattr('campus_id', 'equalto', campus_id)|first %}
+<div class="compact-home coordinator-home">
+  <header class="ch-pagehead">
+    <div><p class="ch-eyebrow">{{ campus_name }} · {{ period }}</p>
+      <h1>Coordinator overview</h1>
+      <p class="ch-lede">How {{ campus_name }} is performing in {{ period }} and which records need attention.</p>
+    </div>
+    <form class="ch-filter" method="get" aria-label="Overview reporting period">
+      <label>Year<select name="year">{% for value in ([year-1, year, year+1]) %}<option value="{{ value }}"{% if value == year %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+      <label>Quarter / Period<select name="quarter">{% for value in [4,3,2,1,0] %}<option value="{{ value }}"{% if quarter == value %} selected{% endif %}>{{ ('Q' ~ value ~ ' ' ~ year) if value else (year ~ ' annual cycle') }}</option>{% endfor %}</select></label>
+      <button type="submit">Filter</button>
+    </form>
+  </header>
+
+  <section class="ch-section" aria-labelledby="coordinator-attention">
+    <div class="ch-section-head"><div><div class="co-home-title"><h2 id="coordinator-attention">Needs Attention</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div>
+      <p class="ch-hint">Your campus work that needs attention. Proposal and masterlist tasks cover the {{ year }} annual cycle.</p></div></div>
+    <div class="co-home-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="coordinator-attention">
+    {% if home.queue %}
+      <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">Next step</th><th scope="col">Status</th><th scope="col" class="actions">Action</th></tr></thead><tbody>
+      {% for item in home.queue %}<tr>
+        <th scope="row"><span class="co-home-ref">{{ item.reference }}</span><span class="ch-row-title">{{ item.title }}</span></th>
+        <td><strong>{{ item.task }}</strong><span class="ch-row-meta">{{ item.note }}</span></td>
+        <td><span class="ch-badge {{ 'badge-warning' if item.status in ['Ended incomplete', 'Returned by Director', 'Returned for correction'] else 'badge-info' }}">{{ item.status }}</span></td>
+        <td class="actions"><a class="{{ 'co-home-primary' if loop.first else '' }}" href="{{ item.url }}" aria-label="{{ item.label }}: {{ item.title }}">{{ item.label }}</a></td>
+      </tr>{% endfor %}</tbody></table>
+    {% else %}<div class="ch-empty"><strong>No pending Coordinator actions in this scope.</strong><p>No activity, proposal, masterlist or report tasks are waiting on you.</p><div class="ch-actions"><a href="{{ url_for('workspaces.annual', year=year) }}">Open Annual Proposals</a><a href="{{ url_for('workspaces.activities', year=year) }}">View Activities</a></div></div>{% endif %}
+    </div>
+  </section>
+
+  <section class="ch-section" aria-labelledby="coordinator-summary">
+    <div class="ch-section-head"><h2 id="coordinator-summary">Campus summary</h2><p class="ch-hint">Select a measure to inspect its contributing records.</p></div>
+    <div class="ch-metrics">
+      <a class="ch-metric" href="{{ reports_url }}"><span class="ch-metric-label">{{ period }} endorsed accomplishments</span><strong class="ch-metric-value">{{ comparison.accomplishment.value if comparison.accomplishment.value is not none else 'Not recorded' }}</strong><span class="ch-metric-src">{{ comparison.accomplishment.note if home.has_endorsed else ('No endorsed report for ' ~ period ~ ' yet.') }}</span></a>
+      <a class="ch-metric" href="{{ url_for('workspaces.reports', year=year, quarter=0) }}"><span class="ch-badge badge-success">Endorsed</span><span class="ch-metric-label">Endorsed {{ year }} quarterly reports</span><strong class="ch-metric-value">{{ home.endorsed_quarters }} / 4</strong><span class="ch-metric-src">Distinct quarters with a current endorsed report.</span></a>
+      <a class="ch-metric" href="#coordinator-ready"><span class="ch-badge badge-info">Live records</span><span class="ch-metric-label">Report-ready source records</span><strong class="ch-metric-value">{{ home.sources|length }}</strong><span class="ch-metric-src">{{ period }} · Complete attendance and evidence</span></a>
+      <a class="ch-metric" href="{{ url_for('workspaces.annual', year=year, tab='call') }}"><span class="ch-badge badge-gold">{{ year }} annual</span><span class="ch-metric-label">Campus activity commitment</span><strong class="ch-metric-value">{{ commitment.value if commitment and commitment.value is not none else 'Not recorded' }}</strong><span class="ch-metric-src">{{ commitment.note if commitment else 'Campus commitment not submitted.' }}</span></a>
+    </div>
+  </section>
+
+  <section class="ch-section" aria-labelledby="coordinator-ready">
+    <div class="ch-section-head"><div><h2 id="coordinator-ready">Report-ready source records ({{ period }})</h2><p class="ch-hint">Ended activities with complete attendance and evidence. Report inclusion is shown separately.</p></div><a href="{{ reports_url }}">Open Reports &amp; Analytics</a></div>
+    <div class="co-home-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="coordinator-ready">
+      <table class="ch-table"><thead><tr><th scope="col">Source record</th><th scope="col">Verification status</th><th scope="col">Report inclusion</th><th scope="col">Action</th></tr></thead><tbody>
+      {% for source in home.sources %}<tr><th scope="row"><span class="co-home-ref">{{ source.reference }}</span><span class="ch-row-title">{{ source.title }}</span></th><td><span class="ch-badge badge-success">Report-ready</span></td><td>{% for report in source.reports %}<a href="{{ url_for('workspaces.reports', year=year, quarter=quarter, record=report.id) }}">{{ report.reference }} v{{ report.version }} ({{ report.status|title }})</a>{% if not loop.last %}<br>{% endif %}{% else %}Not included in a current report{% endfor %}</td><td><a href="{{ source.url }}">Open evidence<span class="visually-hidden"> for {{ source.title }}</span></a></td></tr>
+      {% else %}<tr><td colspan="4">No report-ready activities in {{ period }}. Complete attendance and evidence in Activities.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+
+  <details class="co-home-disclosure"><summary>Ended incomplete activities ({{ home.incomplete|length }})</summary><p class="ch-hint">These activities are not ready for reporting. This does not indicate an explicit exclusion from a saved report.</p><ul class="ch-rows">{% for row in home.incomplete %}<li class="ch-row"><div><strong>{{ row.event.title }}</strong><p class="ch-row-meta">{{ row.reasons|join('; ') }}</p></div><a href="{{ home.activity_url(row.event, 'summary') }}">Review activity</a></li>{% else %}<li>No ended activities need attendance or evidence corrections.</li>{% endfor %}</ul></details>
+  <details class="co-home-disclosure"><summary>Other endorsed quarterly reports in {{ year }} ({{ home.historical|length }})</summary><ul class="ch-rows">{% for report in home.historical %}<li class="ch-row"><div><strong>{{ report.title }}</strong><span class="ch-row-meta">Q{{ report.quarter }} {{ report.year }} · {{ report.reference }} v{{ report.version }}</span></div><a href="{{ url_for('workspaces.reports', year=year, quarter=quarter, record=report.id) }}">View endorsed version</a></li>{% else %}<li>No other endorsed quarterly reports in this year.</li>{% endfor %}</ul></details>
+</div>
+{% endblock %}

@@ -19,7 +19,8 @@ function Table({ title, headings, rows }: { title: string; headings: string[]; r
   </table>{!rows.length && <p>No records in this selection.</p>}</div>;
 }
 
-export function ConsolidationPackage({ pack, csrf, campuses }: { pack: SavedPackage; csrf: string; campuses: { id: number; name: string }[] }) {
+export function ConsolidationPackage({ pack, csrf, campuses, renderPost }: { pack: SavedPackage; csrf: string; campuses: { id: number; name: string }[];
+  renderPost?: (action: string, label: string, children?: React.ReactNode, disabled?: boolean) => React.ReactNode }) {
   const f = pack.frozen;
   const params = new URLSearchParams(location.search);
   const tab = params.get('ctab') || 'summary';
@@ -33,7 +34,7 @@ export function ConsolidationPackage({ pack, csrf, campuses }: { pack: SavedPack
     key === 'source_campus' ? setCampus(selection) : setCategory(selection);
   }
   const period = `${pack.quarter ? `Q${pack.quarter} ` : 'Full year '}${pack.year}`;
-  const base = `/workspaces/reports?tab=consolidation&year=${pack.year}&quarter=${pack.quarter || 0}&consolidation_id=${pack.id}`;
+  const base = `/workspaces/reports?tab=consolidation&year=${pack.year}&quarter=${pack.quarter || 0}&consolidation_id=${pack.id}${params.get('return_to') ? `&return_to=${encodeURIComponent(params.get('return_to')!)}` : ''}`;
   const sources = pack.sources || [];
   const included = new Set(sources.map(s => s.campus_id));
   const excluded = campuses.filter(c => !included.has(c.id));
@@ -48,7 +49,7 @@ export function ConsolidationPackage({ pack, csrf, campuses }: { pack: SavedPack
   const steps = ['Select sources', 'Consolidate', 'Director endorsement', 'Submission to OVPREI', 'Receipt recorded'];
   const stage = receipt ? 5 : submission ? 4 : endorsed ? 3 : 2;
   const metric = (label: string, n: unknown, note: string) => <div className="cons-metric"><span>{label}</span><strong>{value(n)}</strong><small>{note}</small></div>;
-  const post = (action: string, label: string, children?: React.ReactNode, disabled = false) => <fieldset className="cons-form" disabled={disabled || !pack.workflow_url}>
+  const post = (action: string, label: string, children?: React.ReactNode, disabled = false) => renderPost ? renderPost(action, label, children, disabled) : <fieldset className="cons-form" disabled={disabled || !pack.workflow_url}>
     <ActionForm action={pack.workflow_url || ''} csrf={csrf} label={label}><input type="hidden" name="action" value={action} />{children}</ActionForm>
   </fieldset>;
   const sourceTable = <Table title="Campus source versions and reporting coverage" headings={['Campus', 'Source version', 'Period', 'Source report activities']} rows={sources.map(s => [s.campus,

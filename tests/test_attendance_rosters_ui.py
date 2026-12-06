@@ -63,6 +63,43 @@ def test_workspace_roster_search_and_attendance_status_are_scoped(client, actors
     assert client.get(url + '&roster=external&attendance_status=unmarked').json['selected']['detail_data']['total'] == 1
 
 
+def test_legacy_redirects_preserve_filters_and_reach_five_row_rosters(client, app, actors, ongoing, monkeypatch):
+    monkeypatch.setattr('app.ui.vite_entry', lambda source: {'file': 'fixture.js'})
+    sign_in(client, actors)
+    client.post('/workspace/activities/1/external/new', data={
+        'roster': '\n'.join(f'Filtered Person {i}' for i in range(7))})
+    response = client.get('/attendance', query_string={'event_id': 1,
+        'volunteer_search': 'Filtered', 'attendance_status': 'unmarked',
+        'roster': 'external', 'page': 2, 'record': 999, 'campus_id': 2})
+    assert response.status_code == 302
+    params = parse_qs(urlsplit(response.location).query)
+    assert params['roster_q'] == ['Filtered'] and params['attendance_status'] == ['unmarked']
+    assert params['detail_page'] == ['2'] and params['roster'] == ['external']
+    assert params['record'] == ['1'] and 'campus_id' not in params and 'page' not in params
+    data = client.get('/api/v1/workspaces/activities?' + urlsplit(response.location).query).json['selected']['detail_data']
+    assert data['total'] == 7 and data['page'] == 2 and len(data['registrations']) == 2
+    assert all('Filtered' in row['name'] for row in data['registrations'])
+    response = client.get('/workspace/activities/1/registrations', query_string={
+        'q': 'Filtered', 'status': 'confirmed', 'attendance_status': 'unmarked', 'page': 2})
+    params = parse_qs(urlsplit(response.location).query)
+    assert params['detail'] == ['participants'] and params['registration_status'] == ['confirmed']
+    assert params['roster_q'] == ['Filtered'] and params['detail_page'] == ['2']
+    data = client.get('/api/v1/workspaces/activities?' + urlsplit(response.location).query).json['selected']['detail_data']
+    assert data['total'] == 7 and data['page'] == 2 and len(data['registrations']) == 2
+    response = client.get('/workspace/activities/1/registrations', query_string={
+        'q': 'Filtered', 'status': 'cancelled', 'page': 500})
+    data = client.get('/api/v1/workspaces/activities?' + urlsplit(response.location).query).json['selected']['detail_data']
+    assert data['total'] == 0 and data['page'] == 1 and data['registration_filter'] == 'cancelled'
+    response = client.get('/attendance', query_string={'event_id': 1, 'page': '-4',
+        'attendance_status': 'bad', 'roster': 'bad'})
+    params = parse_qs(urlsplit(response.location).query)
+    assert params['detail_page'] == ['1'] and 'attendance_status' not in params and 'roster' not in params
+    assert client.get('/attendance?event_id=999999').status_code == 403
+    sign_in(client, actors, 'other')
+    assert client.get('/workspace/activities/1/registrations?q=Filtered').status_code == 404
+    assert client.get('/attendance?event_id=1&volunteer_search=Filtered').status_code == 403
+
+
 def test_connected_entry_and_preserved_filter_context(client,actors,ongoing):
     sign_in(client,actors)
     response=client.get('/workspace/activities/1/external?q=Person&attendance_status=unmarked&page=2&return_to=/workspace/activities?state=ongoing')

@@ -226,6 +226,22 @@ def newer_proposal_revision(proposal):
     ).order_by(DepartmentProposal.version.desc()).first()
 
 
+def masterlist_readiness(masterlist):
+    """Saved membership checks shared by the Coordinator UI and endorsement."""
+    items = list(masterlist.items)
+    scope_ok = bool(items) and all(item.proposal and
+        item.proposal.campus_id == masterlist.campus_id and
+        item.proposal.call_id == masterlist.call_id for item in items)
+    revisions_ok = bool(items) and all(item.proposal and
+        item.proposal.status in ('accepted', 'endorsed') and
+        item.proposal.version == item.proposal_version and
+        newer_proposal_revision(item.proposal) is None for item in items)
+    checks = [dict(key='membership', label='At least one eligible revision included', ok=bool(items)),
+              dict(key='scope', label='Included revisions belong to this campus and call', ok=scope_ok),
+              dict(key='revisions', label='Exact revisions remain valid for endorsement', ok=revisions_ok)]
+    return dict(checks=checks, can_endorse=masterlist.status == 'draft' and all(row['ok'] for row in checks))
+
+
 def next_reference(model, prefix, year=None):
     """Choose a reference while holding a lock until the caller commits its insert."""
     from app.models.user import SystemSetting

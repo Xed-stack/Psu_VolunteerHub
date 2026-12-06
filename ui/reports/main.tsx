@@ -2,15 +2,21 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionForm } from '../shared/ActionForm';
 import './reports.css';
-import { ConsolidationPackage, type SavedPackage } from './ConsolidationPackage';
+import type { SavedPackage } from './ConsolidationPackage';
+import { DirectorConsolidation, type ConsolidationUI } from './DirectorConsolidation';
 import { useInlineNavigation } from '../shared/useInlineNavigation';
+import { CoordinatorReports } from './CoordinatorReports';
+import './coordinator.css';
+import { DirectorReportReview } from './DirectorReportReview';
+import { DirectorReportsBoard, type DirectorDirectory } from './DirectorReportsBoard';
 
-type Report = { id: number; reference: string; version: number; title: string;
+export type Report = { id: number; reference: string; version: number; title: string;
   campus: string; scope: string; year: number; quarter: number | null; status: string;
   saved_on: string | null; endorsed_on: string | null; submitted_on: string | null;
   receipt_recorded: boolean; url: string; selection_url: string;
-  item_count: number; exclusion_count: number };
-type ReportSelection = Report & { results: Record<string, string | number | null> | null;
+  item_count: number; exclusion_count: number; return_reason?: string | null; replaces_version?: number | null; revise_url?: string | null; revised_draft?: {id: number; version: number} | null };
+export type ReportSelection = Report & {
+  readiness_checks: Array<{label: string; ok: boolean; section: string}>; results: Record<string, string | number | null> | null;
   include_url: string | null; eligible_activities: Array<{ id: number; reference: string; title: string }>;
   evidence_complete: boolean | null; endorsed_by: string | null;
   export_urls: Partial<Record<'pdf' | 'xlsx', string>>;
@@ -21,14 +27,14 @@ type ReportSelection = Report & { results: Record<string, string | number | null
   frozen: Record<string, any>; exclusions: Array<{ activity_id: number; reason: string }>;
   items: Array<{ id: number; activity_id: number; reference: string; title: string; category: string;
     conducted: boolean; participated: boolean; beneficiary_encounters: number | null;
-    distinct_person_supported: boolean; category_codes: string[]; save_url: string }>;
+    distinct_person_supported: boolean; category_codes: string[]; save_url: string; unit?: string | null; readiness_note?: string | null; activity_url?: string; evidence_versions?: Record<string, {name?: string; version?: number}> }>;
   category_groups: Array<{ code: string; label: string; items: Array<{ code: string; label: string }> }>;
   actions: Partial<Record<'forms' | 'results' | 'exclusions' | 'endorse' | 'return_report' |
     'ovprei' | 'receipt' | 'revise', string>>;
   timeline: Array<{ id: number; action: string; actor: string; recorded_at: string | null }>;
   receipt: { reference: string; received_at: string } | null;
   deadline: { configured: boolean; label: string; reference?: string | null } };
-type Workspace = {
+export type Workspace = {
   role: string; year: number; quarter: number; campus_id: number | null; campus_name: string | null;
   reports: Report[];
   selected: ReportSelection | null;
@@ -37,229 +43,25 @@ type Workspace = {
   consolidation_candidates: Array<{ id: number; reference: string; version: number; title: string;
     campus: string; quarter: number | null; scope: string; status: string; selected: boolean }>;
   selected_consolidation: SavedPackage | null;
+  consolidation_ui: ConsolidationUI | null;
   consolidate_url: string | null;
   consolidation_save_url: string | null;
   deadline_url: string | null;
   templates_url: string | null;
-  deadline: { configured: boolean; label: string; reference?: string | null };
+  deadline: { configured: boolean; label: string; reference?: string | null; overdue?: boolean };
   preparation: null | { quarterly_url: string; project_url: string; annual_url: string;
     activities: Array<{ id: number; title: string }>;
     reports: Array<{ id: number; title: string; reference: string; version: number }> };
   campuses: Array<{ id: number; name: string }>;
   analytics_url: string;
-  annual_progress: null | { target: number; actual: number };
+  annual_progress: null | { target: number | null; actual: number; endorsed_reports?: number };
   history: Report[];
   directory: Report[];
+  director_directory: DirectorDirectory | null;
 };
 type Failure = { message: string; signIn?: string };
 const root = document.getElementById('reports-root');
 
-function DirectorReportsBoard({ data, filters, apply }: {
-  data: Workspace; filters: ReturnType<typeof stateFromUrl>;
-  apply: (event: React.FormEvent<HTMLFormElement>) => void;
-}) {
-  const reports = data.reports || [];
-  const forwarded = (status: string) => ['endorsed', 'submitted']
-    .some(state => status.toLowerCase().includes(state));
-  const endorsed = reports.filter(report => forwarded(report.status)).length;
-  const consolidation = data.selected_consolidation || data.consolidations[0];
-  const period = filters.quarter === '0' ? 'annual' : `Q${filters.quarter}`;
-  const scopeCampuses = data.campus_id ? 1 : data.campuses.length;
-  const deadlineLabel = data.deadline.configured ? data.deadline.label : 'Reporting deadline not configured';
-  const analytics = new URL(location.href);
-  analytics.searchParams.set('tab', 'analytics');
-  return <div className="rp-board">
-    <header className="rp-head">
-      <div><p className="rp-eyebrow">
-        <span>{data.campus_id ? (data.campuses.find(c => c.id === data.campus_id)?.name || 'Campus') : 'University-Wide'} · {filters.year} reporting year</span></p>
-        <h1>Reports &amp; analytics</h1>
-        <p>Review endorsed campus reports, consolidate the university package, and separate live operational information from official accomplishments.</p></div>
-      <a className="rp-primary" href={data.consolidate_url || `/workspaces/reports?tab=consolidation&year=${filters.year}&quarter=${filters.quarter}`}>Open consolidation</a>
-    </header>
-    <nav className="rp-tabs" aria-label="Report sections">
-      <a href={`${location.pathname}?${new URLSearchParams({ year: filters.year, quarter: filters.quarter, tab: 'reports' })}`} aria-current="page">Reports</a>
-      <a href={data.analytics_url || analytics.toString()}>Analytics</a>
-    </nav>
-    <form className="rp-filters" onSubmit={apply} aria-label="Report filters">
-      <label>Year<input name="year" type="number" min="2000" max="9999" defaultValue={filters.year} /></label>
-      <label>Period<select name="quarter" defaultValue={filters.quarter}>
-        <option value="0">Full year</option>{[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q} ({['', 'Jan–Mar', 'Apr–Jun', 'Jul–Sep', 'Oct–Dec'][q]})</option>)}
-      </select></label>
-      <label>Campus<select name="campus_id" defaultValue={filters.campus}>
-        <option value="">All campuses</option>{data.campuses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select></label>
-      <span className="rp-badge rp-badge--warning">{deadlineLabel}</span>
-      <button type="submit" className="rp-primary">Apply filters</button>
-    </form>
-    <div className="rp-metrics">
-      <div className="rp-metric"><span className="rp-metric-top"><span>Endorsed {period} reports</span><span className="rp-badge rp-badge--success">Endorsed</span></span>
-        <strong>{endorsed} / {scopeCampuses}</strong><span className="rp-metric-src">{period} · Source: campus report directory</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Consolidation package</span><span className="rp-badge rp-badge--gold">Saved version</span></span>
-        <strong>{consolidation ? `${consolidation.reference} v${consolidation.version}` : 'Not recorded'}</strong>
-        <span className="rp-metric-src">{period} · {consolidation ? `${consolidation.status}` : 'No saved package'}</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Campuses without an endorsed report</span><span className="rp-badge rp-badge--warning">Coverage gap</span></span>
-        <strong>{Math.max(0, scopeCampuses - endorsed)}</strong><span className="rp-metric-src">{period} · Campus-private drafts are excluded until endorsed.</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Reporting deadline</span><span className={`rp-badge rp-badge--${data.deadline.configured ? 'success' : 'warning'}`}>{data.deadline.configured ? 'Configured' : 'Unconfigured'}</span></span>
-        <strong>{data.deadline.configured ? data.deadline.label : 'Not configured'}</strong>
-        <span className="rp-metric-src">{data.deadline.reference ? `Reference ${data.deadline.reference}` : 'Campus endorsement and submission dates not supplied'}</span></div>
-    </div>
-    <section className="rp-section" aria-labelledby="rp-directory-title">
-      <div className="rp-section-head"><div><h2 id="rp-directory-title">Campus report directory</h2>
-        <p>Endorsed versions are frozen and exportable. Drafts remain campus-private.</p></div></div>
-      <div className="rp-table-wrap" tabIndex={0} role="region" aria-label="Campus report directory">
-        <table><thead><tr><th scope="col">Campus</th><th scope="col">Q4 report</th><th scope="col">State</th>
-          <th scope="col">Coverage</th><th scope="col">Action</th></tr></thead><tbody>
-          {reports.length ? reports.map(report => <tr key={report.id}>
-            <th scope="row">{report.campus}</th>
-            <td className="rp-mono">{report.reference} v{report.version}</td>
-            <td><span className={`rp-badge rp-badge--${forwarded(report.status) ? 'success' : report.status.toLowerCase().includes('draft') ? 'warning' : 'danger'}`}>{report.status}</span></td>
-            <td>{forwarded(report.status) ? 'Endorsed report in scope' : report.status.toLowerCase().includes('draft') ? 'Campus-private draft' : 'Not created'}</td>
-            <td><a className="rp-action" href={report.url}>{forwarded(report.status) ? 'Open frozen report' : 'Inspect'}</a></td>
-          </tr>) : <tr><td colSpan={5}>No report versions are available for this period.</td></tr>}
-        </tbody></table>
-      </div>
-      <div className="rp-table-foot"><span>Director access begins after campus endorsement.</span>
-        <span className="rp-badge rp-badge--warning">{deadlineLabel}</span></div>
-    </section>
-    <section className="rp-section rp-consolidation" aria-labelledby="rp-consolidation-title">
-      <div className="rp-section-head"><div><h2 id="rp-consolidation-title">University consolidation</h2>
-        <p>{endorsed} endorsed campus {endorsed === 1 ? 'version is' : 'versions are'} available; {data.campuses.length - endorsed} campuses are excluded.</p></div>
-        <a className="rp-primary" href={data.consolidate_url || `/workspaces/reports?tab=consolidation&year=${filters.year}&quarter=${filters.quarter}`}>Open consolidation package</a></div>
-      <div className="rp-notice"><strong>Exporting is not submission</strong>
-        <p>Exporting the saved package does not mark onward submission complete. OVPREI submission and receipt are recorded on each endorsed campus report, not on this consolidated package.</p></div>
-    </section>
-  </div>;
-}
-
-function CoordinatorReportsBoard({ data, filters, apply, csrf }: {
-  data: Workspace; filters: ReturnType<typeof stateFromUrl>;
-  apply: (event: React.FormEvent<HTMLFormElement>) => void; csrf: string;
-}) {
-  const reports = data.reports || [];
-  const directory = data.directory || [];
-  const history = data.history || [];
-  const year = Number(filters.year);
-  const quarter = Number(filters.quarter);
-  const period = quarter ? `Q${quarter}` : 'Annual';
-  const campus = data.campus_name || directory[0]?.campus || 'Campus';
-  const drafts = reports.filter(row => row.status.toLowerCase().includes('draft'));
-  const endorsedQuarterly = directory.filter(row => ['Endorsed', 'Submitted'].includes(row.status)
-    && row.year === year && (row.scope === 'quarterly' || row.quarter !== null));
-  const endorsedPeriods = Array.from(new Set(endorsedQuarterly.map(row => row.quarter).filter(Boolean))).sort();
-  const prior = directory.filter(row => ['Endorsed', 'Submitted'].includes(row.status)
-    && row.year === year && row.quarter !== null && row.quarter !== quarter);
-  const annual = directory.filter(row => row.scope === 'annual' || row.quarter === null);
-  const progress = data.annual_progress;
-
-  function periodText(row: Report) {
-    return `${row.quarter ? `Q${row.quarter}` : 'Annual'} ${row.year} · ${row.campus}`;
-  }
-  function actionText(row: Report) {
-    if (row.status.toLowerCase().includes('draft')) return 'Resume draft';
-    if (row.status.toLowerCase().includes('returned')) return 'Open report';
-    return 'View endorsed version';
-  }
-  function coverage(row: Report) {
-    const parts = [`${row.item_count} included`];
-    if (row.exclusion_count) parts.push(`${row.exclusion_count} excluded`);
-    return parts.join(' · ');
-  }
-  function reportTable(label: string, rows: Report[], headYear: string) {
-    return <div className="rp-table-wrap" tabIndex={0} role="region" aria-label={label}>
-      <table><thead><tr><th scope="col">Report reference</th>
-        <th scope="col">{headYear === 'annual' ? 'Annual cycle & campus' : 'Period & campus'}</th>
-        <th scope="col">Version</th><th scope="col">Status</th><th scope="col">Coverage</th>
-        <th scope="col">{headYear === 'selected' ? 'Next action' : 'Action'}</th></tr></thead>
-        <tbody>{rows.length ? rows.map(row => <tr key={row.id}>
-          <th scope="row" className="rp-mono">{row.reference}</th>
-          <td>{periodText(row)}</td><td className="rp-mono">v{row.version}</td>
-          <td><span className={`rp-badge rp-badge--${row.status.toLowerCase().includes('endorsed') ? 'success'
-            : row.status.toLowerCase().includes('draft') ? 'warning' : 'danger'}`}>{row.status}</span></td>
-          <td>{coverage(row)}</td>
-          <td><a className="rp-action" href={row.selection_url}>{actionText(row)}</a></td>
-        </tr>) : <tr><td colSpan={6}>No report versions match this section.</td></tr>}</tbody>
-      </table>
-    </div>;
-  }
-
-  return <div className="rp-board">
-    <header className="rp-head">
-      <div><p className="rp-eyebrow"><span>{campus} · {year} reporting year</span></p>
-        <h1>Reports &amp; analytics</h1>
-        <p>Manage {campus} accomplishment reports, endorse versions, and inspect annual report history separately.</p></div>
-      {data.preparation && <details className="rp-create"><summary>Create campus report</summary>
-        <ActionForm action={data.preparation.quarterly_url} csrf={csrf} label="Create quarterly draft"
-          className="rp-create-form">
-          <input type="hidden" name="year" value={year} />
-          <p>Includes ended campus activities that meet attendance and evidence requirements.</p>
-          <label>Quarter<select name="quarter" required defaultValue={quarter || 4}>
-            {[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q} ({['', 'Jan–Mar', 'Apr–Jun', 'Jul–Sep', 'Oct–Dec'][q]})</option>)}
-          </select></label>
-        </ActionForm>
-      </details>}
-    </header>
-    <nav className="rp-tabs" aria-label="Report sections">
-      <a href={`${location.pathname}?${new URLSearchParams({ tab: 'reports', year: filters.year, quarter: filters.quarter })}`} aria-current="page">Reports</a>
-      <a href={data.analytics_url}>Analytics</a>
-    </nav>
-    <form className="rp-filters" onSubmit={apply} aria-label="Report filters">
-      <label>Year<select name="year" defaultValue={filters.year} onChange={event => {
-        const quarter = event.currentTarget.form?.elements.namedItem('quarter') as HTMLSelectElement | null;
-        if (quarter) quarter.value = '0';
-      }}>
-        {Array.from(new Set([2027, year, year - 1])).sort((a, b) => b - a).map(value => <option key={value} value={value}>{value}</option>)}
-      </select></label>
-      <label>Period<select name="quarter" defaultValue={filters.quarter}>
-        {[[4, 'Q4 (Oct–Dec)'], [3, 'Q3 (Jul–Sep)'], [2, 'Q2 (Apr–Jun)'], [1, 'Q1 (Jan–Mar)'], [0, 'Annual']]
-          .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
-      <span className="rp-badge rp-badge--warning">{data.deadline.configured ? data.deadline.label : 'Reporting deadline not configured'}</span>
-      <button type="submit" className="rp-primary">Apply filters</button>
-    </form>
-    <div className="rp-metrics">
-      <div className="rp-metric"><span className="rp-metric-top"><span>Selected quarter drafts</span><span className="rp-badge rp-badge--warning">Draft</span></span>
-        <strong>{drafts.length}</strong><span className="rp-metric-src">Campus-private · not visible to the Director</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Endorsed versions ({year})</span><span className="rp-badge rp-badge--success">Endorsed</span></span>
-        <strong>{endorsedQuarterly.length}</strong>
-        <span className="rp-metric-src">{endorsedPeriods.length
-          ? `${endorsedPeriods.map(q => `Q${q}`).join('–')} ${year} quarterly reports`
-          : `No endorsed quarterly reports for ${year}`}</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Annual accomplishments</span><span className="rp-badge rp-badge--gold">{year} annual</span></span>
-        <strong>{progress ? `${progress.actual} / ${progress.target}` : 'Not configured'}</strong>
-        <span className="rp-metric-src">Endorsed quarterly accomplishments vs. campus call</span></div>
-      <div className="rp-metric"><span className="rp-metric-top"><span>Deadline status</span><span className={`rp-badge rp-badge--${data.deadline.configured ? 'success' : 'warning'}`}>{data.deadline.configured ? 'Configured' : 'Unconfigured'}</span></span>
-        <strong>{data.deadline.configured ? data.deadline.label : 'Not configured'}</strong>
-        <span className="rp-metric-src">{data.deadline.reference ? `Reference ${data.deadline.reference}` : 'Campus endorsement and submission dates not supplied'}</span></div>
-    </div>
-
-    <section className="rp-section" aria-labelledby="rp-selected-title">
-      <div className="rp-section-head"><h2 id="rp-selected-title">Selected period: {period} {year} campus accomplishment report</h2>
-        <p>Matches the selected quarter and year. A draft is not an official accomplishment.</p></div>
-      {reportTable('Selected period reports', reports, 'selected')}
-      <div className="rp-table-foot"><span>Drafts stay campus-private until endorsed.</span>
-        <span>Version-freezing applies at endorsement.</span></div>
-    </section>
-
-    <section className="rp-section" aria-labelledby="rp-prior-title">
-      <div className="rp-section-head"><h2 id="rp-prior-title">Prior quarterly accomplishment reports — {year}</h2>
-        <p>Endorsed Q1–Q3 {year} quarterly reports.</p></div>
-      {reportTable('Prior quarterly reports', prior, 'quarter')}
-    </section>
-
-    <section className="rp-section" aria-labelledby="rp-annual-title">
-      <div className="rp-section-head"><h2 id="rp-annual-title">Annual accomplishment reports</h2>
-        <p>Distinct from quarterly accomplishment reports.</p></div>
-      {reportTable('Annual accomplishment reports', annual, 'annual')}
-      <details className="rp-disclose"><summary>Superseded report versions (history · {history.length})</summary>
-        <div className="rp-disclose-body">{history.length ? history.map(row => <div key={row.id} className="rp-history-row">
-          <div><span className="rp-mono">{row.reference} · v{row.version}</span>
-            <p>Superseded · {row.status}</p><small>The endorsed version remains the official record; this version is retained for history.</small></div>
-          <a className="rp-action" href={row.selection_url}>View historical version</a>
-        </div>) : <p>No superseded versions are recorded.</p>}</div>
-      </details>
-    </section>
-  </div>;
-}
 
 function stateFromUrl() {
   const params = new URL(location.href).searchParams;
@@ -271,7 +73,8 @@ function stateFromUrl() {
 function ReportsApp() {
   const filters = stateFromUrl();
   const [data, setData] = useState<Workspace | null>(null);
-  useInlineNavigation(root, ['record', 'rtab', 'consolidation_id', 'ctab', 'source_page', 'saved_page'], data);
+  const [refresh, setRefresh] = useState(0);
+  const navigationRevision = useInlineNavigation(root, ['record', 'rtab', 'review', 'report_page', 'report_history', 'history_page', 'consolidation_id', 'ctab', 'source_page', 'saved_page', 'return_to'], data);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(true);
   const [csrf, setCsrf] = useState('');
@@ -290,7 +93,7 @@ function ReportsApp() {
         setCsrf(session.csrf_token || '');
         const query = new URLSearchParams({ year: filters.year, quarter: filters.quarter });
         if (filters.campus) query.set('campus_id', filters.campus);
-        if (filters.record) query.set('record', filters.record);
+        if (filters.record && root!.dataset.role === 'coordinator') query.set('record', filters.record);
         const consolidationId = new URL(location.href).searchParams.get('consolidation_id');
         if (consolidationId) query.set('consolidation_id', consolidationId);
         const response = await fetch(`${root!.dataset.apiUrl}?${query}`, { credentials: 'same-origin',
@@ -306,7 +109,7 @@ function ReportsApp() {
       } finally { if (!controller.signal.aborted) setBusy(false); }
     }
     void load(); return () => controller.abort();
-  }, [filters.year, filters.quarter, filters.campus, filters.record, new URLSearchParams(location.search).get('consolidation_id')]);
+  }, [refresh, filters.year, filters.quarter, filters.campus, filters.record, new URLSearchParams(location.search).get('consolidation_id')]);
 
   function apply(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); const values = new FormData(event.currentTarget); const next = new URL(location.href);
@@ -314,7 +117,7 @@ function ReportsApp() {
     next.searchParams.set('quarter', String(values.get('quarter')));
     const campus = String(values.get('campus_id') || '');
     campus ? next.searchParams.set('campus_id', campus) : next.searchParams.delete('campus_id');
-    next.searchParams.delete('record'); next.searchParams.delete('rtab'); location.assign(next.toString());
+    for (const key of ['record','rtab','report_page','history_page','report_history','review','return_to']) next.searchParams.delete(key); location.assign(next.toString());
   }
   function detailUrl(tab: string) {
     const next = new URL(location.href);
@@ -325,6 +128,7 @@ function ReportsApp() {
   function backToReports() {
     const next = new URL(location.href);
     next.searchParams.delete('record'); next.searchParams.delete('rtab');
+    next.searchParams.delete('review');
     next.searchParams.set('tab', 'reports'); next.searchParams.set('view', 'react');
     return next.toString();
   }
@@ -336,21 +140,27 @@ function ReportsApp() {
   const role = data?.role || root?.dataset.role;
   const quarterLabel = filters.quarter === '0' ? 'Full year' : `Q${filters.quarter}`;
   const selected = data?.selected;
+  if (screen === 'reports' && ['director', 'admin'].includes(role || '') &&
+    (filters.record || new URLSearchParams(location.search).get('review') === 'awaiting')) {
+    return <DirectorReportReview key={`${filters.year}-${filters.quarter}-${filters.campus}-${filters.record}-${navigationRevision}`}
+      filters={filters} csrf={csrf} backUrl={backToReports()} />;
+  }
   if (screen === 'reports' && data) {
+    if (role === 'coordinator') return <CoordinatorReports data={data} filters={filters} apply={apply} csrf={csrf} backUrl={backToReports()} onRefresh={() => setRefresh(value => value + 1)} editor={selected?.status === 'Draft' ? <ReportEditor key={selected.id} report={selected} csrf={csrf} /> : null} />;
     return <div className="reports-workspace" aria-busy={busy}>
-      {role === 'coordinator'
-        ? <CoordinatorReportsBoard data={data} filters={filters} apply={apply} csrf={csrf} />
-        : <DirectorReportsBoard data={data} filters={filters} apply={apply} />}
+      <DirectorReportsBoard data={data} filters={filters} apply={apply} />
       {selected && <section className="reports-inline-detail" aria-label="Selected campus report">
         <ReportDetailScreen key={selected.id} report={selected} csrf={csrf} rtab={filters.rtab}
           tabUrl={detailUrl} backUrl={backToReports()} role={role || ''} />
       </section>}
     </div>;
   }
-  if (screen === 'consolidation') return <div className="reports-workspace">
-    <ReportsNav screen="consolidation" year={filters.year} quarter={filters.quarter} canConsolidate />
-    {busy && !data ? <p role="status">Loading consolidation…</p> : <div aria-busy={busy}><ConsolidationWorkspace data={data} csrf={csrf} year={filters.year} quarter={filters.quarter} /></div>}
-  </div>;
+  if (screen === 'consolidation') {
+    const requested = new URLSearchParams(location.search).get('consolidation_id');
+    const loaded = data && (requested ? String(data.selected_consolidation?.id) === requested : !data.selected_consolidation);
+    return busy || !loaded ? <p className="reports-loading" role="status">Loading consolidation package…</p>
+      : <ConsolidationWorkspace key={navigationRevision} data={data} csrf={csrf} year={filters.year} quarter={filters.quarter} />;
+  }
   return <div className="reports-workspace">
     <ReportsNav screen="reports" year={filters.year} quarter={filters.quarter}
       canConsolidate={role === 'director' || role === 'admin'} />
@@ -476,71 +286,8 @@ function ReportsNav({ screen, year, quarter, canConsolidate }: {
 
 function ConsolidationWorkspace({ data, csrf, year, quarter }: { data: Workspace | null; csrf: string;
   year: string; quarter: string }) {
-  const pageFromUrl = (key: string, total: number) => Math.min(Math.max(1, Math.ceil(total / 5)),
-    Math.max(1, Number.parseInt(new URLSearchParams(location.search).get(key) || '1', 10) || 1));
-  const [sourcePage, setSourcePage] = useState(() => pageFromUrl('source_page', data?.consolidation_candidates.length || 0));
-  const [savedPage, setSavedPage] = useState(() => pageFromUrl('saved_page', data?.consolidations.length || 0));
-  const [selectedIds, setSelectedIds] = useState(() => new Set(
-    (data?.consolidation_candidates || []).filter(row => row.selected).map(row => row.id)));
-  const candidates = data?.consolidation_candidates || [];
-  const saved = data?.consolidations || [];
-  function pagination(label: string, page: number, total: number, change: (page: number) => void) {
-    const pages = Math.max(1, Math.ceil(total / 5));
-    function go(nextPage: number) {
-      const url = new URL(location.href);
-      url.searchParams.set(label === 'Source reports' ? 'source_page' : 'saved_page', String(nextPage));
-      history.replaceState(null, '', url);
-      change(nextPage);
-    }
-    return <nav className="consolidation-pagination" aria-label={`${label} pagination`}>
-      <span role="status" aria-live="polite">{total ? `${(page - 1) * 5 + 1}–${Math.min(page * 5, total)} of ${total}` : '0 records'} · Page {page} of {pages}</span>
-      <div><button type="button" disabled={page === 1} onClick={() => go(page - 1)} aria-label={`Previous ${label.toLowerCase()} page`}>Previous</button>
-        <button type="button" disabled={page === pages} onClick={() => go(page + 1)} aria-label={`Next ${label.toLowerCase()} page`}>Next</button></div>
-    </nav>;
-  }
-  const selected = data?.selected_consolidation;
-  if (selected && data) return <ConsolidationPackage pack={selected} csrf={csrf} campuses={data.campuses} />;
-  return <div className="consolidation-selection">
-    <header className="reports-header"><div><p className="reports-kicker">University reporting · {year}</p>
-      <h1>Director consolidation &amp; executive package</h1>
-      <p>Select current endorsed campus reports for a saved university package.</p>
-    </div></header>
-    <form className="reports-filters" method="get" aria-label="Consolidation period">
-      <input type="hidden" name="tab" value="consolidation" />
-      <label>Year<input name="year" type="number" min="2000" max="9998" defaultValue={year} required /></label>
-      <label>Quarter<select name="quarter" defaultValue={quarter}><option value="0">Full year</option>{[1,2,3,4].map(q => <option key={q} value={q}>Q{q}</option>)}</select></label>
-      <button className="reports-button" type="submit">Choose period</button>
-    </form>
-      {(data?.role === 'director') && data.consolidation_save_url && <form className="reports-panel" method="post" action={data.consolidation_save_url}>
-        <input type="hidden" name="csrf_token" value={csrf} />
-        <div className="reports-panel-heading"><div><h2>Current endorsed reports</h2>
-          <p>Choose source versions for the selected period. Drafts are excluded.</p><span className="consolidation-selection-count">{selectedIds.size} selected across all pages</span></div>
-          <button className="reports-button" type="submit" disabled={!selectedIds.size}>Save consolidation</button></div>
-        <input type="hidden" name="year" value={year} />
-        <input type="hidden" name="quarter" value={quarter === '0' ? '' : quarter} />
-        {Array.from(selectedIds).map(id => <input type="hidden" key={id} name="report_id" value={id} />)}
-        {data.consolidation_candidates.length ? <div className="reports-table-wrap" role="region" aria-label="Reports available for consolidation" tabIndex={0}>
-          <table><thead><tr><th scope="col">Select</th><th scope="col">Report</th><th scope="col">Campus</th><th scope="col">Scope</th><th scope="col">Status</th></tr></thead>
-            <tbody>{candidates.slice((sourcePage - 1) * 5, sourcePage * 5).map(row => <tr key={row.id}>
-              <td><label className="consolidation-checkbox"><input type="checkbox" checked={selectedIds.has(row.id)} onChange={event => {
-                const next = new Set(selectedIds); event.target.checked ? next.add(row.id) : next.delete(row.id); setSelectedIds(next);
-              }} aria-label={`Select ${row.reference} version ${row.version}`} /></label></td>
-              <th scope="row">{row.reference} · v{row.version}<span className="reports-subtext">{row.title}</span></th>
-              <td>{row.campus}</td><td>{row.scope === 'quarterly' ? `Quarterly · Q${row.quarter || 'Not recorded'}` : row.scope}</td><td>{row.status}</td>
-            </tr>)}</tbody></table>
-        </div> : <p className="reports-empty">No current endorsed report versions are available for this period.</p>}
-        {pagination('Source reports', sourcePage, candidates.length, setSourcePage)}
-      </form>}
-      <section className="reports-panel"><div className="reports-panel-heading"><h2>Saved consolidation versions</h2></div>
-        <ul className="reports-consolidations">{saved.slice((savedPage - 1) * 5, savedPage * 5).map(row => <li key={row.id}>
-          <a href={`/workspaces/reports?tab=consolidation&year=${row.year}&quarter=${row.quarter || 0}&consolidation_id=${row.id}`}>
-            {row.reference} · v{row.version}</a><span>{row.year} · {row.quarter ? `Q${row.quarter}` : 'Annual'} · {row.status}</span>
-          <time>{date(row.saved_on)}</time></li>)}</ul>
-        {!data?.consolidations.length && <p className="reports-empty">No saved consolidation versions for this period.</p>}
-        {pagination('Saved versions', savedPage, saved.length, setSavedPage)}
-      </section>
-
-  </div>;
+  return data ? <DirectorConsolidation key={`${year}-${quarter}-${data.selected_consolidation?.id || 'new'}`}
+    initial={data} csrf={csrf} /> : <p role="status">Loading consolidation package…</p>;
 }
 
 function ReportDetailScreen({ report, csrf, rtab, tabUrl, backUrl, role }: {
