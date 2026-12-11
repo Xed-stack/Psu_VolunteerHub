@@ -1,5 +1,73 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Current handoff, 12 December 2026
+
+This checkpoint supersedes older local/publication and OVPREI workflow notes below.
+
+- Published commit: `1246f82` on `origin/New-Flow`
+  (`Xed-stack/Psu_VolunteerHub`). It contains the Director/Coordinator enhancements
+  and system documentation version 1.1. No deployment was performed.
+- Implemented: ended activities lock event changes, attendance, announcements,
+  evidence decisions and verification. Older activities without an end time lock
+  at their start. Coordinators may upload missing required evidence after the end,
+  but cannot replace existing evidence or upload unrelated supporting files.
+- Director consolidation exports CSV from the selected frozen package, with one
+  row per included activity. New OVPREI submission/receipt actions are removed and
+  their write routes return 410. Earlier recorded entries remain readable.
+  Directors prepare the OVPREI report outside the system using exported data.
+- Coordinator attention tabs filter and highlight the selected queue; Inspect
+  opens the activity detail. Unpublished campus-call controls are disabled.
+  Director Analytics keeps Overview, Comparisons, Needs Attention and Executive
+  Brief under Analytics, with Open Reports only in Overview. Mobile tab wrapping
+  and the Executive Brief selected state were fixed after Playwright checks.
+- Documentation: `docs/plans/director-coordinator-enhancements.md` records the
+  implemented scope. `docs/PSU_Volunteer_Hub_System_Documentation.docx` is version
+  1.1 dated 12 December 2026 and describes the implemented workflow. Its content
+  and Word structure were checked; final page rendering was blocked because the
+  bundled LibreOffice executable is unavailable. Visual pagination is unverified.
+- Verification: TypeScript and React production build passed before publication.
+  Playwright checked Director/Coordinator screens at desktop and 390px mobile
+  widths, selected Analytics views, CSV download (18 activity rows), unpublished
+  calls and an Inspect destination without page errors or horizontal overflow.
+  Latest focused runs passed 22 consolidation tests before reaching an obsolete
+  queue assertion, then all 5 updated queue tests passed. The remaining run had
+  37 passes and 5 failures; the lifecycle expectation was corrected and both
+  ended-activity tests passed. Four legacy document-screen tests still expect the
+  old rendered page instead of its existing redirect to React Activities. The
+  full suite is not green. Staged whitespace checks passed.
+- Local preview was launched on `http://127.0.0.1:5000` using an isolated copy,
+  `instance/codex-local-20261211.db`. Verify the live process before reusing it;
+  do not run a setup/seeding command against the user's existing database.
+- Preserved unrelated local work: `skills-lock.json`, generated `.flowchart-inspect/`,
+  `docs/diagrams/`, and the test upload under `static/uploads/events/`.
+
+### Next plan: simplify the full Coordinator and Director process
+
+Planning is complete enough for review, but implementation has not been approved.
+The request to push the latest fix authorized publication of the earlier work.
+
+- Agreed: retain every existing approval point; use each role's Home task list
+  with direct links into existing workspaces; show one primary task per record,
+  with a short checklist and warnings inside the record.
+- Agreed: keep attendance locked after an event ends, include activities with
+  missing attendance in reports, show a warning, and allow Coordinator endorsement
+  and Director review/return/consolidation. This is planned behavior; the current
+  eligibility rule still blocks activities with missing attendance.
+- Proposed for review: carry incomplete attendance coverage through frozen
+  reports, consolidation, CSV and Analytics; label known presence counts partial
+  rather than implying a complete total. Preserve historical frozen records.
+  Apply the same ended-event boundary to reporting for records without end times.
+- Implementation should first align eligibility and attendance coverage, then
+  task selection/direct links and record checklists, and verify the full role
+  paths, locked writes, approval boundaries and CSV data with browser checks.
+- Canonical planning Page:
+  https://chatgpt.com/space/page_c44bbb02c1e4819193e401a68471d43b
+  The last connection returned `page_read_forbidden`; the final detailed steps
+  are in chat and pending reconciliation into that same Page when access returns.
+- User preferences: apply antislop during implementation; ponytail was explicitly
+  turned off. Headroom was reviewed and no compression integration was applicable.
+
+
 ## Publication checkpoint, 6 December 2026
 
 - User requested committing and pushing all accumulated project changes before
