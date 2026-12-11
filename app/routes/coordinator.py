@@ -460,6 +460,9 @@ def publish_announcement(event_id):
         abort(404)
     if event.campus_id != current_user.campus_id:
         abort(403)
+    from app.services.activity_workflow import activity_ended
+    if activity_ended(event):
+        abort(409, description='Activity announcements are locked after the activity ends.')
     from app.services.activity_documents import form_context,form_failure,consume_draft,form_success
     form_context(event,'announcement')
     announcement_type = request.form.get('announcement_type', '').strip()
@@ -691,6 +694,18 @@ def upload_milestone(event_id):
         abort(404)
     if event.campus_id != current_user.campus_id:
         abort(403)
+    from app.services.activity_workflow import activity_ended
+    from app.models.simple_hub import ActivityEvidenceDecision
+    from app.services.hub_reports import FORM_KINDS
+    evidence_kind = request.form.get('evidence_kind', '').strip()
+    if activity_ended(event):
+        if evidence_kind not in FORM_KINDS:
+            abort(409, description='Choose a missing evidence requirement for an ended activity.')
+        existing = ActivityEvidenceDecision.query.filter_by(
+            activity_id=event.id, kind=evidence_kind).first()
+        if (existing and (existing.document or existing.status != 'required') or
+                existing is None and evidence_kind != 'terminal_report'):
+            abort(409, description='Only a missing required document can be uploaded after the activity ends.')
     from app.services.activity_documents import form_context,form_failure,consume_draft,form_success
     form_context(event,'upload')
     if 'file' not in request.files:
@@ -699,6 +714,8 @@ def upload_milestone(event_id):
     if file.filename == '':
         return form_failure(event,'upload',{'file':'Select a supporting evidence file.'})
     category = request.form.get('category', 'photo')
+    if activity_ended(event) and category != evidence_kind:
+        abort(409, description='The upload must match the missing evidence requirement.')
     try:
         ext = _validate_milestone(file)
     except ValueError as exc:
@@ -717,7 +734,6 @@ def upload_milestone(event_id):
         os.makedirs(upload_dir, exist_ok=True)
         file.save(filepath)
         db.session.add(milestone)
-        evidence_kind = request.form.get('evidence_kind', '').strip()
         if evidence_kind in ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey'):
             from app.models.simple_hub import ActivityEvidenceDecision
             decision = ActivityEvidenceDecision.query.filter_by(

@@ -1,4 +1,4 @@
-"""Coordinator Needs Attention desktop queue mirrors the Director composition."""
+"""Coordinator and Director Needs Attention queues keep their actions in scope."""
 from datetime import timedelta
 
 from app.models import db
@@ -23,32 +23,31 @@ def findings(count=6):
     db.session.commit()
 
 
-def desktop(page):
+def reviewed_desktop(page):
     return page.one('div', **{'class': 'needs-desktop'})
 
 
-def test_coordinator_generated_queue_matches_director_composition(client, app, actors):
+def active_board(page):
+    return page.one('div', **{'class': 'na-board'})
+
+
+def test_coordinator_generated_queue_opens_scoped_activity_records(client, app, actors):
     findings()
     sign_in(client, actors)
     response, data = screen(client, app, '/workspace/follow-up?period=all')
     page = parse_html(response.text)
-    surface = desktop(page)
-    assert page.one('div', **{'class': 'needs-original'})
-    assert surface.one('nav', **{'aria-label': 'Coordinator Finding Views'})
-    assert surface.one('nav', **{'aria-label': 'Review Categories'})
-    assert surface.one('aside', **{'class': 'needs-policy'}).text.startswith('Campus evidence.')
-    assert 'Campus Coordinator' in surface.text
-    assert len(surface.one('ul', **{'class': 'needs-queue'}).all('li')) == 5
+    surface = active_board(page)
+    assert surface.one('nav', **{'aria-label': 'Queue views'})
+    assert surface.one('aside', **{'class': 'na-policy'})
+    assert 'Coordinator' in surface.text
+    assert len(surface.all('a', **{'class': 'na-action'})) == 5
     assert len(data['items']) == 5 and data['total'] >= 6
     assert sum(data['category_counts'].values()) == data['total']
-    assert not surface.all('select', **{'id': 'needs-sort'})
     assert 'Export CSV' not in surface.text and 'Remind Coordinator' not in surface.text
-    for row in surface.one('ul', **{'class': 'needs-queue'}).all('li'):
-        status = [text for text in row.all('p') if 'needs-status' in text.attrs.get('class', '')]
-        assert len(status) == 1 and status[0].text in ('Current', 'Past', 'Annual Plan')
-        assert row.one('details') and row.one('a', **{'class': 'btn btn--primary'}).text
-    assert not page.one('div', **{'class': 'needs-original'}).all('a', **{'href': '#past-findings'})
-    assert 'Annual Plans' in page.one('div', **{'class': 'needs-original'}).text
+    assert all('/workspaces/activities?' in action.attrs['href']
+               for action in surface.all('a', **{'class': 'na-action'}))
+    assert all('record=' in action.attrs['href'] and 'detail=' in action.attrs['href']
+               for action in surface.all('a', **{'class': 'na-action'}))
 
 
 def test_coordinator_category_links_keep_scope_and_counts(client, app, actors):
@@ -59,11 +58,23 @@ def test_coordinator_category_links_keep_scope_and_counts(client, app, actors):
     assert scoped['category_counts'] == all_data['category_counts']
     assert all_data['total'] >= 6 and scoped['total'] < all_data['total']
     response, _ = screen(client, app, '/workspace/follow-up?period=all&review_group=attendance')
-    page = parse_html(response.text)
-    chips = desktop(page).one('nav', **{'aria-label': 'Review Categories'}).all('a')
-    assert any('aria-current' in chip.attrs for chip in chips)
-    assert '?period=all&review_group=attendance' in chips[1].attrs['href'].replace('&amp;', '&')
+    assert active_board(parse_html(response.text)).one('nav', **{'aria-label': 'Queue views'})
     assert client.get('/workspace/follow-up?period=all&review_group=invalid').status_code == 400
+
+
+def test_coordinator_action_tabs_filter_and_highlight(client, app, actors):
+    findings(3)
+    sign_in(client, actors)
+    response, data = screen(client, app, '/workspace/follow-up?period=all&queue_tab=your_action')
+    tabs = parse_html(response.text).one('nav', **{'class': 'na-tabs'}).all('a')
+    assert len(tabs) == 4
+    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('Your Action')
+    assert data['total'] == data['queue_counts']['your_action']
+    response, data = screen(client, app, '/workspace/follow-up?period=all&queue_tab=waiting')
+    tabs = parse_html(response.text).one('nav', **{'class': 'na-tabs'}).all('a')
+    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('Waiting for Another Role')
+    assert data['total'] == data['queue_counts']['waiting'] == 0
+    assert client.get('/workspace/follow-up?queue_tab=invalid').status_code == 400
 
 
 def test_coordinator_reviewed_queue_uses_five_rows_and_read_only_actions(client, app, actors, review_case):
@@ -75,7 +86,7 @@ def test_coordinator_reviewed_queue_uses_five_rows_and_read_only_actions(client,
     expected = len(cases)
     sign_in(client, actors)
     response, data = screen(client, app, '/workspace/follow-up?period=all&review_tab=reviewed')
-    surface = desktop(parse_html(response.text))
+    surface = reviewed_desktop(parse_html(response.text))
     assert data['page_size'] == 5 and data['total'] == expected
     assert data['pages'] == max(1, (expected + 4) // 5)
     assert data['tab_counts']['reviewed'] == expected and sum(data['category_counts'].values()) == expected
@@ -89,9 +100,9 @@ def test_coordinator_reviewed_queue_uses_five_rows_and_read_only_actions(client,
                for current in surface.all('a', **{'aria-current': 'page'}))
 
 
-def test_director_queue_composition_is_unchanged(client, app, review_case):
+def test_director_review_queue_keeps_director_actions(client, app, review_case):
     response, data = screen(client, app, '/workspace/follow-up?period=all')
-    surface = desktop(parse_html(response.text))
+    surface = reviewed_desktop(parse_html(response.text))
     assert surface.one('nav', **{'aria-label': 'Director Review Views'})
     assert surface.one('form', **{'class': 'needs-sort'})
     assert 'Export CSV' in surface.text and data['page_size'] == 5

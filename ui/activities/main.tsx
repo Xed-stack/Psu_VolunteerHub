@@ -1217,7 +1217,9 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const previewDialogRef = useRef<HTMLDialogElement>(null);
   if (!data) return <p className="activities-empty" role="status">Loading activity details…</p>;
 
-  const canEdit = role === 'coordinator' && selected.status !== 'cancelled';
+  const ended = Boolean(selected.readiness?.ended);
+  const canEdit = role === 'coordinator' && selected.status !== 'cancelled' && !ended;
+  const canUpload = role === 'coordinator' && selected.status !== 'cancelled';
   const canReview = (role === 'director' || role === 'admin') && selected.status !== 'cancelled';
   const EvidenceContext = role === 'coordinator' ? 'details' : 'div';
   const UploadSection = role === 'coordinator' ? 'details' : 'section';
@@ -1272,7 +1274,10 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                         verifiedAt: row.document!.verified_at});
                       previewDialogRef.current?.showModal();
                     }}>View Document</button> : null}
-                  {canEdit && row.status !== 'not_applicable' && data.upload_url && <details className="ev-upload-choice"><summary>{uploaded ? 'Replace file' : 'Upload file'}</summary><ActionForm className="ev-mov-upload-form"
+                  {canUpload && (!ended || !uploaded && (row.status === 'required' || row.kind === 'terminal_report')) && row.status !== 'not_applicable' && data.upload_url && <details className="ev-upload-choice"><summary onClick={event=>{
+                    const disclosure=event.currentTarget.parentElement as HTMLDetailsElement;
+                    if (!disclosure.open) { event.preventDefault(); disclosure.open=true; disclosure.querySelector<HTMLInputElement>('input[type=file]')?.click(); }
+                  }}>{uploaded ? 'Replace file' : 'Upload evidence'}</summary><ActionForm className="ev-mov-upload-form"
                     action={data.upload_url} csrf={csrf} label="Save file" onSaved={onSaved}>
                     <input type="hidden" name="category" value={row.kind} />
                     <input type="hidden" name="evidence_kind" value={row.kind} />
@@ -1313,7 +1318,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             <p>Recorded presence is physical attendance only; impact, satisfaction and service hours are not inferred from it.</p>
           </ResultsSection>
 
-          {data.upload_url && <UploadSection id="ev-upload" className="ev-upload" aria-labelledby="ev-upload-title">
+          {data.upload_url && !ended && <UploadSection id="ev-upload" className="ev-upload" aria-labelledby="ev-upload-title">
             {role === 'coordinator' && <summary>Supporting photos &amp; other evidence</summary>}
             <h3 id="ev-upload-title">{uploadKind === 'report' ? 'Photo evidence' : `Upload ${evidenceLabel(uploadKind)}`}</h3>
             <p>{uploadKind === 'report' ? 'Take a photo or choose one for activity documentation.' : 'Choose the completed form or a photo of it.'}</p>
@@ -1347,7 +1352,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             </div>}
             <footer>{previewDocument && <>
               <a className="ev-small-button" href={previewDocument.url} target="_blank" rel="noopener noreferrer">Open in Full</a>
-              {!previewDocument.verifiedAt && <form method="post" action={previewDocument.verifyUrl}>
+              {!ended && !previewDocument.verifiedAt && <form method="post" action={previewDocument.verifyUrl}>
                 <input type="hidden" name="csrf_token" value={csrf} />
                 <input type="hidden" name="kind" value={previewDocument.kind} />
                 <input type="hidden" name="milestone_id" value={previewDocument.milestoneId} />

@@ -683,8 +683,8 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
     </section>
     <nav className="pc-tabs" aria-label="Proposal sections">
       <a href={tabUrl('call')} aria-current="page">Calls</a>
-      <a href={tabUrl('submissions')}>Submissions {summary.total ? <span className="pc-count">{summary.total}</span> : null}</a>
-      <a href={tabUrl('masterlist')}>Masterlists {masterlists.length ? <span className="pc-count">{masterlists.length}</span> : null}</a>
+      {call ? <a href={tabUrl('submissions')}>Submissions {summary.total ? <span className="pc-count">{summary.total}</span> : null}</a> : <span aria-disabled="true">Submissions</span>}
+      {call ? <a href={tabUrl('masterlist')}>Masterlists {masterlists.length ? <span className="pc-count">{masterlists.length}</span> : null}</a> : <span aria-disabled="true">Masterlists</span>}
     </nav>
     <p className="pc-save-feedback" role="status">{feedback}</p>
     {isOpen && <div className="pc-call-open"><strong>Campus call opened on {dateTime(period?.opens_at)}</strong><p>Closes {dateTime(period?.deadline_at)}. Public submission link is active for implementing units.</p></div>}
@@ -701,14 +701,15 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
         {summary.rejected > 0 && <span className="pc-metric-src">{summary.rejected} rejected</span>}</div>
     </div>
     <div className="pc-call-grid">
-      <section className="pc-card" aria-labelledby="pc-campus-setup">
+      <section className={`pc-card${call ? '' : ' pc-card--unpublished'}`} aria-labelledby="pc-campus-setup">
         <div className="pc-card-head"><div><h2 id="pc-campus-setup">Campus call setup</h2>
           <p><strong>{call?.title || `No university annual call has been published for ${data.year}.`}</strong></p>
           {call && <p>Reference: {call.reference} · Released by Director</p>}
-          {!call && <p>Waiting for the Director to release the {data.year} annual call.</p>}</div>
+          {!call && <p>The Director has not published the {data.year} annual call. Campus call setup is unavailable until then.</p>}</div>
           <span className={`pc-badge ${call ? 'pc-badge--success' : 'pc-badge--warning'}`}>University call: {call ? 'Released' : 'Not published'}</span></div>
         {Object.keys(errors).length > 0 && <div className="pc-call-error" role="alert">{Object.entries(errors).map(([key, message]) => <p key={key}>{message}</p>)}</div>}
         <form key={`${call?.id}-${period?.deadline_at}-${period?.commitment}`} className="pc-form-grid" method="post" action={openAction || undefined} onSubmit={save}>
+          <fieldset disabled={!call} className="pc-call-fields">
           {openAction && <input type="hidden" name="csrf_token" value={csrf} />}
           <div className="pc-readonly-field"><span>Opening date</span><p className="pc-input pc-saved-value">{period?.opens_at ? dateTime(period.opens_at) : call ? 'Opens when saved' : 'University call not released'}</p></div>
           {period?.deadline_at && <div className="pc-readonly-field"><span>Closing date and time</span><p className="pc-input pc-saved-value">{dateTime(period.deadline_at)}</p></div>}
@@ -723,6 +724,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
             {saving ? 'Saving…' : isOpen ? 'Update call settings' : period?.opens_at ? 'Save and reopen campus call' : 'Save and open campus call'}
           </button>
         </div>
+          </fieldset>
         </form>
       </section>
       <section className="pc-card" aria-labelledby="pc-public-link">

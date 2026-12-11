@@ -4,6 +4,7 @@ Uses only freshly created in-memory SQLite databases. No configured, preview,
 production or throwaway on-disk database is opened here.
 """
 import io
+import csv
 import itertools
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -74,41 +75,59 @@ def pdf(name='proposal.pdf'):
     return (io.BytesIO(b'%PDF-1.4 sample'), name)
 
 
-def test_consolidation_onward_workflow_and_receipt_privacy(app):
+def test_consolidation_onward_workflow_is_closed_and_history_is_readable(app):
     with app.app_context():
         package = ConsolidatedReport(reference='CR-WORKFLOW', version=1, year=2026,
             quarter=4, status='draft', selected_report_ids=[],
-            frozen={'overall_count': 3, 'sources': [], 'activities': []})
+            frozen={'overall_count': 3, 'sources': [], 'activities': [],
+                    'onward_submission': {'reference': 'OLD-SUB', 'date': '2026-11-01'},
+                    'package_receipt': {'reference': 'OLD-RECEIPT', 'date': '2026-11-02'}})
         db.session.add(package)
         db.session.commit()
         client = login(app.test_client(), app, 'director')
         url = f'/hub/reports/consolidation/{package.id}/workflow'
         submission = dict(action='submission', submission_reference='TX-2026-01', submitted_at='2026-12-01')
-        assert client.post(url, data=submission).status_code == 409
+        assert client.post(url, data=submission).status_code == 410
         package.status = 'endorsed'
         db.session.commit()
-        assert client.post(url, data=dict(action='receipt', receipt_reference='R-1', received_at='2026-12-02')).status_code == 409
-        assert client.post(url, data=submission).status_code == 302
-        assert client.post(url, data=submission).status_code == 409
-        assert client.post(url, data=dict(action='receipt', receipt_reference='R-1', received_at='2026-11-30')).status_code == 400
-        assert client.post(url, data=dict(action='receipt', receipt_reference='R-1', received_at='2026-12-02', receipt_document=pdf('receipt.pdf'))).status_code == 302
-        assert client.post(url, data={'action': 'review'}).status_code == 302
+        assert client.post(url, data=dict(action='receipt', receipt_reference='R-1', received_at='2026-12-02')).status_code == 410
+        assert client.post(url, data={'action': 'review'}).status_code == 410
         db.session.refresh(package)
-        assert package.frozen['overall_count'] == 3
-        assert package.frozen['package_receipt']['reviewed_by'] == app.extra['users']['director']
-        assert client.post(url, data={'action': 'correction', 'reason': 'Receipt scan is unclear.'}).status_code == 302
-        db.session.refresh(package)
-        assert 'reviewed_at' not in package.frozen['package_receipt']
-        assert package.frozen['package_receipt']['correction_reason'] == 'Receipt scan is unclear.'
-        assert client.post(url, data={'action': 'receipt_evidence', 'receipt_document': pdf('clear-receipt.pdf')}).status_code == 302
-        db.session.refresh(package)
-        assert 'correction_reason' not in package.frozen['package_receipt']
+        assert package.frozen['package_receipt']['reference'] == 'OLD-RECEIPT'
         payload = client.get(f'/api/v1/workspaces/reports?year=2026&quarter=4&consolidation_id={package.id}').get_json()['selected_consolidation']
-        assert 'document' not in payload['frozen']['package_receipt']
-        assert client.get(payload['receipt_urls']['file']).status_code == 200
+        assert payload['frozen']['onward_submission']['reference'] == 'OLD-SUB'
+        assert payload['workflow_url'] is None
+        assert payload['csv_url']
         client = login(app.test_client(), app, 'coordinator_a')
         assert client.post(url, data=submission).status_code == 403
-        assert client.get(payload['receipt_urls']['file']).status_code == 403
+        assert client.get(payload['csv_url']).status_code == 403
+
+
+def test_consolidation_csv_uses_selected_frozen_activities(app):
+    with app.app_context():
+        package = ConsolidatedReport(reference='CR-CSV', version=2, year=2026,
+            quarter=4, status='endorsed', selected_report_ids=[], frozen={
+                'reference': 'CR-CSV', 'version': 2, 'period': '2026 Q4', 'activities': [
+                    {'campus': 'Campus A', 'reference': 'A-1', 'title': 'Outreach',
+                     'start': '2026-10-01T09:00:00', 'category': 'Service',
+                     'categories': ['69-1'], 'conducted': True, 'participated': True,
+                     'recorded_present': 12, 'beneficiary_encounters': 25},
+                    {'campus': 'Campus B', 'reference': 'B-2', 'title': '=SUM(1,1)',
+                     'start': '2026-11-02T09:00:00', 'category': 'Training',
+                     'categories': [], 'conducted': True, 'participated': False,
+                     'recorded_present': 4, 'beneficiary_encounters': 9}]})
+        db.session.add(package)
+        db.session.commit()
+        director = login(app.test_client(), app, 'director')
+        response = director.get(f'/hub/reports/consolidation/{package.id}/export/csv')
+        assert response.status_code == 200
+        rows = list(csv.DictReader(io.StringIO(response.data.decode('utf-8-sig'))))
+        assert len(rows) == 2
+        assert [(row['campus'], row['activity_reference'], row['period']) for row in rows] == [
+            ('Campus A', 'A-1', '2026 Q4'), ('Campus B', 'B-2', '2026 Q4')]
+        assert rows[0]['recorded_present'] == '12'
+        assert rows[0]['package_reference'] == 'CR-CSV' and rows[0]['package_version'] == '2'
+        assert rows[1]['activity_title'] == "'=SUM(1,1)"
 
 
 def make_call(app, campus_id=None):
@@ -426,22 +445,19 @@ def test_consolidation_only_current_endorsed_versions(app):
         assert director.post(endorsement).status_code == 409
 
 
-def test_ovprei_submission_and_receipt_are_separate(app):
+def test_ovprei_submission_and_receipt_are_closed(app):
     with app.app_context():
         report = make_report(app, status='endorsed')
         director = login(app.test_client(), app, 'director')
         assert director.post(f'/hub/reports/{report.id}/ovprei', data={
             'submission_reference': 'OVPREI-2026-01',
-            'submitted_at': '2026-11-26'}).status_code == 302
-        assert report.status == 'submitted'
+            'submitted_at': '2026-11-26'}).status_code == 410
+        assert report.status == 'endorsed'
         assert OvpreiReceipt.query.count() == 0
         assert director.post(f'/hub/reports/{report.id}/receipt', data={
             'receipt_reference': 'RECEIPT-2026-01',
-            'received_at': '2026-11-27'}).status_code == 302
-        receipt = OvpreiReceipt.query.filter_by(submission_id=report.id).first()
-        assert receipt is not None and receipt.reference == 'RECEIPT-2026-01'
-        assert report.ovprei_receipt_reference == 'RECEIPT-2026-01'
-        assert report.ovprei_reference == 'OVPREI-2026-01'
+            'received_at': '2026-11-27'}).status_code == 410
+        assert OvpreiReceipt.query.count() == 0
 
 
 def test_annual_report_reuses_underlying_records(app):

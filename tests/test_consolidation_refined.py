@@ -60,7 +60,7 @@ def test_current_eligibility_does_not_replace_frozen_sources(app):
     assert client.post(f'/hub/reports/consolidation/{package.id}/endorse', headers=HEADERS).status_code == 409
 
 
-def test_endorse_submission_receipt_retry_and_frozen_figures(app):
+def test_endorse_retry_and_frozen_figures_without_submission_workflow(app):
     report = make_report(app, status='endorsed')
     client = login(app.test_client(), app, 'director')
     package = db.session.get(ConsolidatedReport, save(client, [report], 'workflow-save').json['package_id'])
@@ -72,19 +72,19 @@ def test_endorse_submission_receipt_retry_and_frozen_figures(app):
     path = f'/hub/reports/consolidation/{package.id}/workflow'
     data = dict(action='submission', submission_reference='TX-1', submitted_at='2026-12-10', request_key='submit-once')
     for _ in range(2):
-        assert client.post(path, headers=HEADERS, data=data).status_code == 200
+        assert client.post(path, headers=HEADERS, data=data).status_code == 410
     invalid = dict(action='receipt', receipt_reference='R-1', received_at='2026-12-09')
-    assert client.post(path, headers=HEADERS, data=invalid).status_code == 400
+    assert client.post(path, headers=HEADERS, data=invalid).status_code == 410
     data = dict(action='receipt', receipt_reference='R-1', received_at='2026-12-11', request_key='receipt-once')
-    assert client.post(path, headers=HEADERS, data=dict(data, receipt_document=pdf())).status_code == 200
-    assert client.post(path, headers=HEADERS, data=data).status_code == 200
-    assert WorkflowAction.query.filter_by(reference=package.reference, stage='report_submitted').count() == 2
+    assert client.post(path, headers=HEADERS, data=dict(data, receipt_document=pdf())).status_code == 410
+    assert client.post(path, headers=HEADERS, data=data).status_code == 410
+    assert WorkflowAction.query.filter_by(reference=package.reference, stage='report_submitted').count() == 0
     db.session.refresh(package)
     assert package.frozen['overall_count'] == count
     current = workspace(client, package)
-    assert current['consolidation_ui']['stage'] == 'Receipt recorded'
-    assert 'document' not in current['selected_consolidation']['frozen']['package_receipt']
-    assert current['selected_consolidation']['receipt_urls']['file']
+    assert current['consolidation_ui']['stage'] == 'Endorsed'
+    assert current['selected_consolidation']['workflow_url'] is None
+    assert current['selected_consolidation']['csv_url']
 
 
 def test_new_draft_preserves_current_endorsed_version_until_reendorsed(app):
@@ -97,7 +97,7 @@ def test_new_draft_preserves_current_endorsed_version_until_reendorsed(app):
     assert client.post(f'/hub/reports/consolidation/{revised.id}/endorse', headers=HEADERS).status_code == 200
     assert workspace(client, base)['consolidation_ui']['historical']
     assert client.post(f'/hub/reports/consolidation/{base.id}/workflow', headers=HEADERS,
-        data=dict(action='submission', submission_reference='TX-OLD', submitted_at='2026-12-01')).status_code == 409
+        data=dict(action='submission', submission_reference='TX-OLD', submitted_at='2026-12-01')).status_code == 410
 
 
 def test_empty_eligibility_keeps_saved_packages_and_period_truthful(app):

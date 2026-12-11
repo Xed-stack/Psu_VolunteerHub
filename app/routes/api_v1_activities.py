@@ -90,7 +90,7 @@ def workspace_activities():
     if selected is not None:
         link = HubActivityLink.query.filter_by(event_id=selected.id).first()
         status = selected.lifecycle_status
-        ended = bool(selected.end_date and selected.end_date <= now)
+        ended = bool((selected.end_date or selected.date) <= now)
         requirements = []
         publish_blockers = []
         attendance_missing = 0
@@ -569,7 +569,7 @@ def activity_readiness(event, now):
     """Use the same publication, end-time and gap checks as campus reporting."""
     cancelled = event.lifecycle_status == 'cancelled'
     published = event.lifecycle_status == 'approved'
-    ended = bool(event.end_date and event.end_date <= now)
+    ended = bool((event.end_date or event.date) <= now)
     attendance = hub_reports.attendance_gaps(event.id)
     evidence = hub_reports.evidence_gaps(event.id)
     ready = published and ended and not attendance and not evidence

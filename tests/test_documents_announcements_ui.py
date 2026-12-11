@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 from app.models import db
 from app.models.event import Event,Milestone,EventAnnouncement,Registration,ExternalParticipant
+from app.models.simple_hub import ActivityEvidenceDecision
 from app.models.notification import Notification
 from app.models.workspace import FormDraft
 from tests.test_app import app,client,_create_user
@@ -75,6 +76,32 @@ def test_upload_private_storage_download_permissions_and_anchor(app,client,actor
     sign_in(client,actors,'other');assert client.get(download).status_code==403
     sign_in(client,actors,'director');assert client.get(download).data==PDF
     sign_in(client,actors,'volunteer');assert client.get(download).status_code==403
+
+
+def test_ended_activity_accepts_missing_evidence_only(app,client,actors):
+    sign_in(client,actors)
+    event=db.session.get(Event,1)
+    event.date=datetime(2020,1,1,9)
+    event.end_date=datetime(2020,1,1,17)
+    db.session.add(ActivityEvidenceDecision(activity_id=1,kind='post_evaluation',status='required'))
+    db.session.commit()
+    def upload(kind, category=None):
+        return client.post('/events/1/milestones',data={
+            'file':(io.BytesIO(PDF),'evidence.pdf'),
+            'category':category or kind,'evidence_kind':kind})
+    assert upload('terminal_report').status_code==302
+    saved=ActivityEvidenceDecision.query.filter_by(activity_id=1,kind='terminal_report').one()
+    original=saved.document['milestone_id']
+    assert upload('terminal_report').status_code==409
+    assert upload('post_evaluation','photo').status_code==409
+    assert upload('post_evaluation').status_code==302
+    assert client.post('/events/1/milestones',data={
+        'file':(io.BytesIO(PDF),'photo.pdf'),'category':'photo'}).status_code==409
+    assert client.post('/coordinator/events/1/announcements',data={
+        'announcement_type':'event_update','message':'Late change'}).status_code==409
+    db.session.refresh(saved)
+    assert saved.document['milestone_id']==original
+    assert Milestone.query.filter_by(event_id=1).count()==2
 
 
 @pytest.mark.parametrize('legacy',[False,True])
@@ -187,15 +214,15 @@ def test_draft_resume_mismatches_campus_and_forged_return(client,app,actors):
     assert '//outside.example' not in tree.one('form').attrs['action']
 
 
-def test_csrf_file_size_and_no_lifecycle_restriction(app,client,actors):
+def test_csrf_file_size_and_ended_lifecycle_restrictions(app,client,actors):
     sign_in(client,actors)
     app.config['MILESTONE_MAX_BYTES']=10
     assert client.post(UPLOAD,data={'file':(io.BytesIO(PDF),'large.pdf')}).status_code==400
     assert stage(client,'form:'+UPLOAD).status_code==400
     app.config['MILESTONE_MAX_BYTES']=10*1024*1024
     event=db.session.get(Event,1);event.date=datetime(2020,1,1);event.end_date=datetime(2020,1,2);event.lifecycle_status='cancelled';db.session.commit()
-    assert client.post(UPLOAD,data={'file':(io.BytesIO(PDF),'old-activity.pdf')}).status_code==302
-    assert client.post(COMPOSE,data={'message':'Historical update','announcement_type':'event_update'}).status_code==302
+    assert client.post(UPLOAD,data={'file':(io.BytesIO(PDF),'old-activity.pdf')}).status_code==409
+    assert client.post(COMPOSE,data={'message':'Historical update','announcement_type':'event_update'}).status_code==409
     app.config['WTF_CSRF_ENABLED']=True
     assert client.post(COMPOSE,data={'message':'Blocked','announcement_type':'event_update'}).status_code==400
     assert client.post(UPLOAD,data={'file':(io.BytesIO(PDF),'blocked.pdf')}).status_code==400

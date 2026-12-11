@@ -14,6 +14,11 @@ def local_now():
     return datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None)
 
 
+def activity_ended(event, now=None):
+    """Older activities without an end time close at their scheduled start."""
+    return (now or local_now()) >= (event.end_date or event.date)
+
+
 def attendance_open(event, now=None):
     now = now or local_now()
     return (event.lifecycle_status == 'approved' and event.end_date is not None

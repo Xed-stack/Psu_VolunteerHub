@@ -61,7 +61,7 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
   const outside = data.campuses.filter(row=>!includedIds.has(row.id));
   const record = meta.packages.find(row=>row.id===pack?.id);
   const state = historical ? `Historical version · ${meta.stage}` : revise ? 'Preparing revised draft' : sourceDirty ? 'Draft · Unsaved source changes' : meta.stage;
-  const done = !pack ? 0 : receipt ? 5 : submission ? 4 : pack.status === 'endorsed' ? 3 : 2;
+  const done = !pack ? 0 : pack.status === 'endorsed' ? 3 : 2;
   const currentStep = !pack ? selection.length ? 1 : 0 : sourceDirty || revise ? 1 : done;
   const pages = Math.max(1,Math.ceil(meta.candidates.length/10));
   const currentPage = Math.min(sourcePage,pages);
@@ -151,19 +151,6 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
     if(pack) form.set('base_id',String(pack.id));selection.forEach(id=>form.append('report_id',String(id)));
     void mutate(data.consolidation_save_url,form,'Saving package');
   }
-  function workflowForm(action:string,label:string,children?:React.ReactNode,disabled=false) {
-    return <form className="uc-workflow-form" method="post" action={pack?.workflow_url || ''} data-managed-dirty="true" onSubmit={event=>{
-      event.preventDefault(); if(!pack?.workflow_url || disabled || busy) return;
-      const form=event.currentTarget;
-      const text=form.querySelector<HTMLInputElement|HTMLTextAreaElement>('input[type=text],input:not([type]),textarea');
-      if(text && text.required && !text.value.trim()) {text.setCustomValidity('Enter a reference or explanation with visible characters.');text.reportValidity();return;}
-      void mutate(pack.workflow_url,new FormData(form),label,form);
-    }}><fieldset disabled={disabled || Boolean(busy) || !pack?.workflow_url || !isDirector || historical}>
-      <legend className="uc-sr">{label}</legend>
-      <input type="hidden" name="csrf_token" value={csrf}/><input type="hidden" name="action" value={action}/>
-      {children}<div className="uc-form-actions"><button className="uc-button" type="submit" disabled={!csrf}>{label}</button></div>
-    </fieldset></form>;
-  }
   if(params.get('brief')==='1' && pack) return <ConsolidationPackage pack={pack} csrf={csrf} campuses={data.campuses}/>;
   return <div className="uc" aria-busy={Boolean(busy)} onInputCapture={event=>{
     if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) event.target.setCustomValidity('');
@@ -178,15 +165,15 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       {dirty&&<Badge tone="warning">Unsaved changes</Badge>}</div>
     <nav className="uc-main-tabs" aria-label="Reports sections"><a href={back}>Reports</a><a href={`/workspaces/reports?tab=analytics&year=${meta.year}&quarter=${meta.quarter}`}>Analytics</a><a href={url(pack?.id)} aria-current="page">Consolidation</a></nav>
     <section className="uc-panel"><div className="uc-heading"><div><h1>University Consolidation Package</h1>
-      <p>Select current campus-endorsed report versions, save a university consolidation draft, and endorse that saved package. Onward submission to OVPREI and receipt recording are separate actions.</p></div><Badge tone={sourceDirty?'warning':historical?'':pack?.status==='endorsed'?'success':''}>{state}</Badge></div>
+      <p>Select campus-endorsed report versions, save a university consolidation, then export its activity data to prepare the OVPREI report outside this system.</p></div><Badge tone={sourceDirty?'warning':historical?'':pack?.status==='endorsed'?'success':''}>{state}</Badge></div>
       <div className="uc-filters"><form aria-label="Consolidation period" onSubmit={event=>{event.preventDefault();navigate(`/workspaces/reports?tab=consolidation&year=${year}&quarter=${quarter}`);}}>
         <label>Year<input type="number" name="year" min="2000" max="9998" value={year} onChange={event=>setYear(event.target.value)} required disabled={Boolean(busy)}/></label>
         <label>Reporting period<select name="quarter" value={quarter} onChange={event=>setQuarter(event.target.value)} disabled={Boolean(busy)}>
           <option value="0">Full year</option>{[1,2,3,4].map(q=><option key={q} value={q}>Q{q} ({['Jan–Mar','Apr–Jun','Jul–Sep','Oct–Dec'][q-1]})</option>)}</select></label><button className="uc-button" disabled={Boolean(busy)}>Apply</button></form>
         <div className="uc-package-filter"><label htmlFor="uc-saved-package">Saved package</label><select id="uc-saved-package" value={pack?.id||''} disabled={Boolean(busy)} onChange={event=>navigate(url(Number(event.target.value)||undefined))}>
           <option value="">New package — no saved version selected</option>{meta.packages.map(row=><option key={row.id} value={row.id}>{row.reference} · v{row.version} · {period(row.year,row.quarter)} · {row.historical?'Historical · ':''}{row.status}</option>)}</select></div></div>
-      <ol className="uc-steps" aria-label="Package workflow">{['Select sources','Save package','Director endorsement','OVPREI submission','Receipt recorded'].map((label,index)=>{
-        const recorded=index<done && !(index===0 && !pack);const current=!historical && index===currentStep && currentStep<5;
+      <ol className="uc-steps" aria-label="Package workflow">{['Select sources','Save package','Director endorsement'].map((label,index)=>{
+        const recorded=index<done && !(index===0 && !pack);const current=!historical && index===currentStep && currentStep<3;
         return <li key={label} className={current?'is-current':recorded?'is-done':''} aria-current={current?'step':undefined}><span aria-hidden="true">{recorded?'✓':index+1}</span><div>{index+1}. {label}<small>{current?'Current step':recorded?'Recorded':historical?'Not recorded':'Upcoming'}</small></div></li>;
       })}</ol></section>
     {(feedback || sourceDirty || revise) && <div className={`uc-banner is-${feedback?.tone||'warning'}`} ref={notice} tabIndex={-1} role={feedback?.tone==='error'?'alert':'status'}>
@@ -210,27 +197,24 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       : <div className="uc-empty"><span aria-hidden="true">ⓘ</span><h3>No eligible campus-endorsed reports for this period</h3><p>No current eligible source versions are available for {period(meta.year,meta.quarter)}. Existing saved packages remain available below.</p><a className="uc-button" href={back}>Open campus reports</a></div>}</section>
     {pack && <section className="uc-panel"><div className="uc-tags"><span className="uc-ref">{pack.reference}</span><Badge>v{pack.version}</Badge><Badge>{period(pack.year,pack.quarter)}</Badge><Badge tone={pack.status==='endorsed'?'success':''}>{historical?'Historical · ':''}{meta.stage}</Badge></div>
       <h2>{historical?'Historical saved package & university totals':'Last saved package & university totals'}</h2><p>Saved by {record?.actor||'Not recorded'} on {date(frozen.saved_on||record?.saved_on||null)}. These figures belong to this exact saved version; current selections and activity edits do not recalculate them.</p>
-      <div className="uc-actions">{pack.pdf_url&&<a className="uc-button is-quiet" href={pack.pdf_url}>Export PDF ({pack.reference} v{pack.version})</a>}{pack.xlsx_url&&<a className="uc-button is-quiet" href={pack.xlsx_url}>Export Excel ({pack.reference} v{pack.version})</a>}<a className="uc-button is-quiet" href={`${url(pack.id)}&brief=1`}>Printable A4 brief</a></div>
-      <p className="uc-export-note">Downloading an export does not record OVPREI submission.</p>
+      <div className="uc-actions">{pack.csv_url&&<a className="uc-button" href={pack.csv_url}>Download activity CSV</a>}{pack.pdf_url&&<a className="uc-button is-quiet" href={pack.pdf_url}>Export PDF ({pack.reference} v{pack.version})</a>}{pack.xlsx_url&&<a className="uc-button is-quiet" href={pack.xlsx_url}>Export Excel ({pack.reference} v{pack.version})</a>}<a className="uc-button is-quiet" href={`${url(pack.id)}&brief=1`}>Printable A4 brief</a></div>
+      <p className="uc-export-note">One row per included activity from this saved version. Use the CSV to prepare the OVPREI report outside this system.</p>
       <dl className="uc-metrics">{[['Included activities',frozen.overall_count,'Repeated activities counted once','activities'],['Recorded physical presence',frozen.attendance_verified,'Separate from distinct people','recorded presences'],['Reported volunteers',frozen.reported_volunteers,'Saved source reports; separate from presence','volunteers'],['Beneficiary encounters',frozen.beneficiary_encounters,'Individuals may repeat','encounters'],['Distinct people reached',frozen.distinct_people,'Not inferred from presence or encounters','people']].map(([label,value,note,unit])=><div key={String(label)}><dt>{label}</dt><dd>{shown(value)}{value!=null&&value!==''?` ${unit}`:''}</dd><small>{note}</small></div>)}</dl>
       <div className="uc-saved-sources"><div className="uc-section-head"><h3>Saved source versions in this package</h3><small>{pack.sources.length} saved sources</small></div><ul>{pack.sources.map(source=><li key={`${source.reference}-${source.version}`}><div>{source.campus}<small className="uc-ref">{source.reference} · v{source.version}</small></div>{source.url&&<a href={source.url}>View frozen source</a>}</li>)}</ul></div>
-      <nav className="uc-detail-tabs" aria-label="Package details">{[['summary','Summary'],['sources','Source details'],['annex','Detailed annex'],['receipt','Receipt evidence']].map(([key,label])=><a key={key} href={url(pack.id,key)} aria-current={activeTab===key?'page':undefined}>{label}</a>)}</nav>
-      {activeTab!=='summary'&&<div className="uc-legacy"><ConsolidationPackage pack={pack} csrf={csrf} campuses={data.campuses} renderPost={workflowForm}/></div>}
+      <nav className="uc-detail-tabs" aria-label="Package details">{[['summary','Summary'],['sources','Source details'],['annex','Detailed annex'],...(receipt ? [['receipt','Historical receipt']] : [])].map(([key,label])=><a key={key} href={url(pack.id,key)} aria-current={activeTab===key?'page':undefined}>{label}</a>)}</nav>
+      {activeTab!=='summary'&&<div className="uc-legacy"><ConsolidationPackage pack={pack} csrf={csrf} campuses={data.campuses}/></div>}
       {activeTab==='summary'&&(frozen.category_totals||[]).length>0&&<details className="uc-categories"><summary>Saved indicator category breakdown</summary><p>Categories can overlap. Each value comes from this saved package.</p><dl>{frozen.category_totals.map((row:{code:string;label:string;count:number})=><div key={row.code}><dt>{row.code} · {row.label}</dt><dd>{shown(row.count)} activities</dd></div>)}</dl></details>}
     </section>}
     {(pack || meta.candidates.length>0) && <section className="uc-panel"><div className="uc-section-head"><h2>Package actions</h2><Badge tone={locked?'success':''}>{historical?'Historical · Read-only':locked?meta.stage:'Draft workflow'}</Badge></div>
-      <p>{historical?'This historical version is read-only. Open the current package to continue the workflow.':locked?'Source membership and totals are frozen. Onward submission and receipt recording remain separate actions.':'Save the selected eligible sources as a draft before endorsing. Endorsement freezes the package and its exact source versions.'}</p>
+      <p>{historical?'This historical version is read-only.':locked?'Source membership and totals are frozen. Download the activity CSV for external reporting.':'Save the selected eligible sources as a draft before endorsing. Endorsement freezes the package and its exact source versions.'}</p>
       <div className="uc-decision-grid"><section className="uc-subpanel"><h3>A. Save package &amp; B. Endorse package</h3><p>Saving creates a saved draft version without endorsing or submitting it.</p>
         <div className="uc-actions"><button className="uc-button" disabled={!canSave||!csrf} onClick={save}>{busy==='Saving package'?'Saving package…':revise?'Save revised draft':'Save package'}</button><button className="uc-button is-quiet" disabled={!canEndorse||!csrf} onClick={()=>dialog.current?.showModal()}>Endorse package</button></div>
         {sourceDirty&&<p>Save source changes before endorsement.</p>}{locked&&!historical&&isDirector&&<a className="uc-revise" href={`${url(pack?.id)}&revise=1`}>Prepare a revised package draft</a>}
         {pack?.status==='endorsed'&&<p>Endorsed by {shown(frozen.endorsed_by)} · {date(frozen.endorsed_at||null)}</p>}</section>
-        <section className="uc-subpanel"><h3>C. Record OVPREI submission</h3><p>Record the official reference and date after actual submission. Downloading a file does not submit the package.</p>
-          {submission?<div className="uc-record"><strong>Submission recorded</strong><p>{submission.reference} · {date(submission.date)}</p></div>:workflowForm('submission','Record OVPREI submission',<div className="uc-fields"><label>Submission reference<input name="submission_reference" autoComplete="off" required maxLength={120} placeholder="e.g. OVPREI-SUB-2026-0412…"/></label><label>Submission date<input name="submitted_at" type="date" required/></label></div>,!pack||pack.status!=='endorsed'||revise||historical)}
-          {!submission&&pack?.status!=='endorsed'&&<small>Endorse the saved package before recording submission.</small>}</section>
-        <section className="uc-subpanel uc-receipt"><h3>D. Record receipt</h3><p>After submission is recorded, capture the official receipt reference, date received, and optional supporting document.</p>
-          {receipt?<div className="uc-record"><strong>Receipt recorded</strong><p>{receipt.reference} · {date(receipt.date)}</p><p>{receipt.reviewed_at?`Evidence review recorded ${date(receipt.reviewed_at)}`:receipt.correction_reason?`Correction requested: ${receipt.correction_reason}`:'Receipt recording does not imply evidence verification.'}</p><a href={url(pack!.id,'receipt')}>Open receipt evidence &amp; review</a></div>
-            :workflowForm('receipt','Record receipt',<div className="uc-fields uc-receipt-fields"><label>Receipt reference<input name="receipt_reference" autoComplete="off" required maxLength={120} placeholder="e.g. OVPREI-RCPT-2026-0891…"/></label><label>Date received<input name="received_at" type="date" min={submission?.date?.slice(0,10)} required/></label><label>Supporting document (optional)<input type="file" name="receipt_document" accept=".pdf,.docx"/></label></div>,!submission||revise||historical)}
-          {!receipt&&!submission&&<small>Record OVPREI submission before recording receipt.</small>}</section></div>
+        {(submission || receipt) && <section className="uc-subpanel"><h3>Historical OVPREI records</h3>
+          {submission && <p>Submission {submission.reference} · {date(submission.date)}</p>}
+          {receipt && <p>Receipt {receipt.reference} · {date(receipt.date)}</p>}
+          <small>These prior records are read-only.</small></section>}</div>
     </section>}
     {(pack || meta.packages.length>0 || meta.candidates.length>0) && <section className="uc-panel"><h2>Package &amp; source version history (Read-only)</h2><p>Saved package versions for {period(meta.year,meta.quarter)}. A newer draft does not supersede an endorsed package. Source details retain the versions saved in each package.</p>
       <div className="uc-table" tabIndex={0} role="region" aria-label="Saved package versions"><table><thead><tr>{['Package reference','Version','Period','Status','Saved by / date','Action'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{meta.packages.map(row=><tr key={row.id} className={row.id===pack?.id?'is-selected':''}>

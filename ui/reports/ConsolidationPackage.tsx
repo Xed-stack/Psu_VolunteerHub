@@ -5,13 +5,10 @@ import './consolidation.css';
 type Source = { reference: string; version: number; campus: string; campus_id: number; period: string; activity_count: number | null; url: string | null };
 export type SavedPackage = { id: number; reference: string; version: number; year: number;
   quarter: number | null; status: string; frozen: Record<string, any>; sources: Source[];
-  endorse_url: string | null; workflow_url: string | null; pdf_url: string | null; xlsx_url: string | null;
+  endorse_url: string | null; workflow_url: string | null; pdf_url: string | null; xlsx_url: string | null; csv_url: string | null;
   receipt_urls: null | { name: string; file: string; view: string; download: string } };
 const value = (n: unknown) => n === null || n === undefined || n === '' ? 'Not recorded' : typeof n === 'number' ? n.toLocaleString() : String(n);
 const date = (s: string) => s ? new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(s)) : 'Not recorded';
-function Help({ children }: { children: React.ReactNode }) {
-  return <details className="cons-help"><summary>ⓘ What to do</summary><p>{children}</p></details>;
-}
 function Table({ title, headings, rows }: { title: string; headings: string[]; rows: React.ReactNode[][] }) {
   return <div className="cons-table" role="region" aria-label={title} tabIndex={0}><table>
     <caption className="cons-sr">{title}</caption><thead><tr>{headings.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
@@ -19,8 +16,7 @@ function Table({ title, headings, rows }: { title: string; headings: string[]; r
   </table>{!rows.length && <p>No records in this selection.</p>}</div>;
 }
 
-export function ConsolidationPackage({ pack, csrf, campuses, renderPost }: { pack: SavedPackage; csrf: string; campuses: { id: number; name: string }[];
-  renderPost?: (action: string, label: string, children?: React.ReactNode, disabled?: boolean) => React.ReactNode }) {
+export function ConsolidationPackage({ pack, csrf, campuses }: { pack: SavedPackage; csrf: string; campuses: { id: number; name: string }[] }) {
   const f = pack.frozen;
   const params = new URLSearchParams(location.search);
   const tab = params.get('ctab') || 'summary';
@@ -46,12 +42,9 @@ export function ConsolidationPackage({ pack, csrf, campuses, renderPost }: { pac
   const submission = f.onward_submission;
   const receipt = f.package_receipt;
   const endorsed = pack.status === 'endorsed';
-  const steps = ['Select sources', 'Consolidate', 'Director endorsement', 'Submission to OVPREI', 'Receipt recorded'];
-  const stage = receipt ? 5 : submission ? 4 : endorsed ? 3 : 2;
+  const steps = ['Select sources', 'Consolidate', 'Director endorsement'];
+  const stage = endorsed ? 3 : 2;
   const metric = (label: string, n: unknown, note: string) => <div className="cons-metric"><span>{label}</span><strong>{value(n)}</strong><small>{note}</small></div>;
-  const post = (action: string, label: string, children?: React.ReactNode, disabled = false) => renderPost ? renderPost(action, label, children, disabled) : <fieldset className="cons-form" disabled={disabled || !pack.workflow_url}>
-    <ActionForm action={pack.workflow_url || ''} csrf={csrf} label={label}><input type="hidden" name="action" value={action} />{children}</ActionForm>
-  </fieldset>;
   const sourceTable = <Table title="Campus source versions and reporting coverage" headings={['Campus', 'Source version', 'Period', 'Source report activities']} rows={sources.map(s => [s.campus,
     <span>{s.reference} · v{s.version}</span>, s.period, value(s.activity_count)])} />;
   const activityTable = (rows: Record<string, any>[], printing = false) => <Table title="Contributing activities" headings={['Activity reference', 'Title & campus', 'Classification', 'Recorded present', 'Beneficiaries']} rows={rows.map(a => [a.reference,
@@ -83,7 +76,7 @@ export function ConsolidationPackage({ pack, csrf, campuses, renderPost }: { pac
   </div>;
 
   return <div className="cons">
-    <header className="cons-head"><div><h1>Director consolidation &amp; executive package</h1><p>{period} · {included.size} campus sources included. Exporting does not record onward submission.</p></div>
+    <header className="cons-head"><div><h1>Director consolidation &amp; executive package</h1><p>{period} · {included.size} campus sources included. Prepare the OVPREI report outside this system.</p></div>
       <div className="cons-actions"><a href={`/workspaces/reports?year=${pack.year}&quarter=${pack.quarter || 0}`}>← Back to reports</a><a href={`${base}&brief=1`}>Printable brief</a></div></header>
     <ol className="cons-timeline" aria-label="Package progress">{steps.map((s, i) => <li key={s} className={i < stage ? 'done' : i === stage ? 'current' : ''} aria-current={i === stage ? 'step' : undefined}><span>{i < stage ? '✓' : i + 1}</span><div>{s}<small>{i < stage ? 'Recorded' : i === stage ? 'Current step' : 'Upcoming'}</small></div></li>)}</ol>
     <div className="cons-filters"><label>Year<select defaultValue={pack.year} disabled><option>{pack.year}</option></select></label>
@@ -93,28 +86,20 @@ export function ConsolidationPackage({ pack, csrf, campuses, renderPost }: { pac
       <label>Figure basis<select defaultValue="snapshot"><option value="snapshot">Endorsed source figures (snapshot)</option></select></label>
       <a href={`/workspaces/reports?tab=consolidation&year=${pack.year}&quarter=${pack.quarter || 0}`}>Choose another period / package</a></div>
     <aside className="cons-notice"><strong>ⓘ Figure basis</strong><p>Campus-private drafts are excluded. This saved version is a frozen snapshot. Campus and category filters narrow the on-screen activity view; printable brief, PDF and Excel use the full saved package. Demographic, SDG and annual target figures are not stored in this snapshot.</p></aside>
-    <nav className="cons-tabs" aria-label="Consolidation sections">{[['summary', 'Summary & Brief'], ['receipt', 'Receipt Evidence'], ['annex', 'Detailed Annex'], ['sources', 'Source Versions']].map(([id, label]) => <a key={id} href={`${base}&ctab=${id}&source_campus=${encodeURIComponent(campus)}&source_category=${encodeURIComponent(category)}`} aria-current={tab === id ? 'page' : undefined}>{label}</a>)}</nav>
+    <nav className="cons-tabs" aria-label="Consolidation sections">{[['summary', 'Summary & Brief'], ...(receipt ? [['receipt', 'Historical receipt']] : []), ['annex', 'Detailed Annex'], ['sources', 'Source Versions']].map(([id, label]) => <a key={id} href={`${base}&ctab=${id}&source_campus=${encodeURIComponent(campus)}&source_category=${encodeURIComponent(category)}`} aria-current={tab === id ? 'page' : undefined}>{label}</a>)}</nav>
     {tab === 'summary' && <>
       <section className="cons-hero"><div><small>{pack.reference} · v{pack.version} · {pack.status}</small><h2>{period} endorsed source accomplishments</h2><p>{isFiltered ? `${campus || 'All included campuses'} · ${category || 'All categories'}` : 'Saved university package'} · Saved {date(f.saved_on)}</p></div></section>
       {summaryMetrics}<div className="cons-category">{categories.filter(c => !category || c.code === category).map(c => <section className="cons-card" key={c.code}><small>{c.code}</small><h3>{c.label}</h3><strong>{campus ? filtered.filter(a => (a.categories || []).includes(c.code)).length : c.count} activities</strong></section>)}</div>
-      <div className="cons-grid"><section className="cons-card"><h2>Executive brief preview</h2><p>Printable A4 brief and Excel workbook from this saved version.</p><p>{included.size} campus sources are included. {excluded.length} campuses are outside this package. Missing values remain “Not recorded”.</p><div className="cons-actions"><a href={`${base}&brief=1`}>Open printable A4 brief</a>{pack.pdf_url && <a href={pack.pdf_url}>Export PDF</a>}{pack.xlsx_url && <a href={pack.xlsx_url}>Export Excel</a>}</div><small>Named rosters and private document binaries are excluded.</small></section>
+      <div className="cons-grid"><section className="cons-card"><h2>Executive brief preview</h2><p>Printable A4 brief, activity CSV, and Excel workbook from this saved version.</p><p>{included.size} campus sources are included. {excluded.length} campuses are outside this package. Missing values remain “Not recorded”.</p><div className="cons-actions"><a href={`${base}&brief=1`}>Open printable A4 brief</a>{pack.csv_url && <a href={pack.csv_url}>Download activity CSV</a>}{pack.pdf_url && <a href={pack.pdf_url}>Export PDF</a>}{pack.xlsx_url && <a href={pack.xlsx_url}>Export Excel</a>}</div><small>Named rosters and private document binaries are excluded.</small></section>
         <section className="cons-card"><h2>Source versions</h2><p>{sources.length} saved report versions · {included.size} campuses</p><p className="cons-source-summary">{sources.map(s => `${s.campus} · ${s.reference} v${s.version}`).join(' • ')}</p><a href={`${base}&ctab=sources`}>Review source coverage</a></section></div>
     </>}
     {tab === 'sources' && <div className="cons-grid"><section className="cons-card"><h2>Included endorsed versions</h2><p>Exact source versions saved in this package. Later revisions do not replace them.</p><ul className="cons-list">{sources.map(s => <li key={`${s.reference}-${s.version}`}><span>{s.campus}<small>{s.reference} · v{s.version} · {s.period}</small></span>{s.url && <a href={s.url}>Open report</a>}</li>)}</ul></section><section className="cons-card"><h2>Campuses outside this package</h2><p>Compared with the current campus directory. Exclusion may reflect source selection; it does not imply the campus has no endorsed report.</p><ul className="cons-list">{excluded.map(c => <li key={c.id}>{c.name}<span className="cons-pill">Excluded</span></li>)}</ul>{!excluded.length && <p>All current campuses are represented.</p>}<small>Campus-private draft contents are never exposed.</small></section></div>}
     {tab === 'annex' && <><section className="cons-card"><h2>Campus source versions &amp; reporting coverage</h2>{sourceTable}</section><section className="cons-card"><h2>All contributing activities ({filtered.length} shown)</h2>{activityTable(filtered)}<p>Sum of reported beneficiary encounters. Individuals may repeat across activities.</p></section><section className="cons-card"><h2>Means of Verification (MOVs) index &amp; exclusions</h2>{evidenceTable}{exclusionNote}<p>Excel sheets: Summary, Activities, Means of Verification, Campus Comparison, Categories, Exclusions.</p></section></>}
-    {tab === 'receipt' && <section className="cons-card"><div className="cons-card-head"><h2>Receipt evidence review</h2><span className="cons-pill">{receipt?.correction_reason ? 'Correction requested' : receipt?.reviewed_at ? 'Review recorded' : pack.receipt_urls ? 'Uploaded — awaiting review' : 'Not uploaded'}</span></div><p>{pack.reference} · v{pack.version}</p>
-      {pack.receipt_urls ? <><div className="cons-document"><header>{pack.receipt_urls.name}<a href={pack.receipt_urls.download}>Download</a></header>{/\.(pdf|png|jpe?g|webp)$/i.test(pack.receipt_urls.name) ? <iframe title="Package receipt evidence preview" src={pack.receipt_urls.file} /> : <p>This file format is available through the protected download link.</p>}<footer><span>Protected document preview</span><a href={pack.receipt_urls.view} target="_blank" rel="noopener">Open full width</a></footer></div><p>Opening this document does not verify it. Review the reference, date and issuing office against the actual receipt.</p>{receipt?.reviewed_at ? <p>Director review recorded on {date(receipt.reviewed_at)}.</p> : post('review', 'Verify uploaded evidence')}</> : <p>No package receipt evidence is attached. Record a submission, then attach the receipt in Step 3 below.</p>}{receipt && <div className="cons-receipt-actions">
-        {receipt.correction_reason && <p role="status">Correction requested: {receipt.correction_reason}</p>}
-        <details className="cons-help"><summary>{pack.receipt_urls ? 'Replace receipt evidence' : 'Attach receipt evidence'}</summary>{post('receipt_evidence', 'Save receipt evidence', <label>Receipt file (PDF or DOCX)<input type="file" name="receipt_document" accept=".pdf,.docx" required /></label>)}</details>
-        {pack.receipt_urls && <details className="cons-help"><summary>Request correction</summary>{post('correction', 'Record correction request', <label>Correction reason (required)<textarea name="reason" required maxLength={1000} rows={3} /></label>)}<small>Records the request here. Contact the issuing office separately.</small></details>}
-      </div>}</section>}
-    {(tab === 'summary' || tab === 'receipt') && <div className="cons-grid cons-workflow"><section className="cons-card"><h2>Step 1 — Director endorsement</h2><Help>Review the saved figures, included source versions and coverage. Record endorsement only after the package is ready. This locks the saved version; source corrections require a new package.</Help>
+    {tab === 'receipt' && receipt && <section className="cons-card"><h2>Historical receipt</h2><p>{receipt.reference} · {date(receipt.date)}</p>
+      {pack.receipt_urls && <a href={pack.receipt_urls.download}>Download saved receipt evidence</a>}
+      {receipt.correction_reason && <p>Correction requested: {receipt.correction_reason}</p>}<p>This record is read-only.</p></section>}
+    {tab === 'summary' && <section className="cons-card"><h2>Director endorsement</h2>
       {pack.endorse_url ? <ActionForm action={pack.endorse_url} csrf={csrf} label="Record Director endorsement" confirm="Endorse this saved package? Later corrections require a new package.">{null}</ActionForm> : <p>{endorsed ? `Endorsed ${date(f.endorsed_at)}` : 'Endorsement is unavailable for this account.'}</p>}
-      <h3>Step 2 — Submission to OVPREI</h3><Help>After endorsement and actual submission, enter the official transmittal or submission reference and submission date. Exporting a PDF or workbook does not submit it to OVPREI.</Help>
-      {submission ? <p>Submission {submission.reference} · {date(submission.date)}</p> : post('submission', 'Record submission to OVPREI', <div className="cons-fields"><label>Submission reference (required)<input name="submission_reference" autoComplete="off" spellCheck={false} required maxLength={120} disabled={!endorsed} /></label><label>Submission date (required)<input type="date" name="submitted_at" required disabled={!endorsed} /></label></div>, !endorsed)}
-      {!endorsed && <small>Record Director endorsement before recording submission.</small>}</section>
-      <section className="cons-card"><h2>Step 3 — Receipt recorded</h2><Help>Once OVPREI acknowledges receipt, enter its receipt reference and received date. Attach the issued receipt if available. Receipt recording is separate from submission; a later review records a human check of the evidence.</Help>
-      {receipt ? <p>Receipt {receipt.reference} · {date(receipt.date)}. {pack.receipt_urls ? <a href={`${base}&ctab=receipt`}>Review receipt evidence</a> : 'No evidence attached.'}</p> : post('receipt', 'Record receipt', <><div className="cons-fields"><label>Receipt reference (required)<input name="receipt_reference" autoComplete="off" spellCheck={false} required maxLength={120} disabled={!submission} /></label><label>Receipt date (required)<input name="received_at" type="date" min={submission?.date?.slice(0, 10)} required disabled={!submission} /></label></div><label>Supporting receipt evidence (PDF or DOCX, optional)<input name="receipt_document" type="file" accept=".pdf,.docx" disabled={!submission} /></label></>, !submission)}
-      {!submission && <small>Record submission to OVPREI before recording receipt.</small>}</section></div>}
+      {(submission || receipt) && <><h3>Historical OVPREI records</h3>{submission && <p>Submission {submission.reference} · {date(submission.date)}</p>}{receipt && <p>Receipt {receipt.reference} · {date(receipt.date)}</p>}<small>These prior records are read-only.</small></>}</section>}
   </div>;
 }

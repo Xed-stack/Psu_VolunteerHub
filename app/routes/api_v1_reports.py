@@ -205,10 +205,8 @@ def workspace_reports():
                 endorse=url_for('hub_reports.endorse', report_id=selected.id) if editable else None,
                 return_report=(url_for('hub_reports.return_report', report_id=selected.id)
                     if current_user.role == 'director' and selected.status == 'endorsed' else None),
-                ovprei=(url_for('hub_reports.ovprei', report_id=selected.id)
-                    if current_user.role == 'director' and selected.status == 'endorsed' else None),
-                receipt=(url_for('hub_reports.receipt', report_id=selected.id)
-                    if current_user.role == 'director' and selected.status == 'submitted' and not receipt else None),
+                ovprei=None,
+                receipt=None,
                 revise=(url_for('hub_reports.revise', report_id=selected.id)
                     if current_user.role == 'coordinator' and selected.status == 'returned' else None)))
 
@@ -270,15 +268,16 @@ def workspace_reports():
                 year=consolidation.year, quarter=consolidation.quarter,
                 status=consolidation.status, frozen=saved_package, sources=source_rows,
                 receipt_urls=receipt_urls,
-                workflow_url=(url_for('hub_reports.consolidation_workflow',
-                    consolidation_id=consolidation.id) if current_user.role == 'director' else None),
+                workflow_url=None,
                 endorse_url=(url_for('hub_reports.consolidation_endorse',
                     consolidation_id=consolidation.id) if current_user.role == 'director' and
                     consolidation.status == 'draft' and consolidation.frozen else None),
                 pdf_url=(url_for('hub_reports.consolidation_export',
                     consolidation_id=consolidation.id, format='pdf') if current_user.role == 'director' else None),
                 xlsx_url=(url_for('hub_reports.consolidation_export',
-                    consolidation_id=consolidation.id, format='xlsx') if current_user.role == 'director' else None))
+                    consolidation_id=consolidation.id, format='xlsx') if current_user.role == 'director' else None),
+                csv_url=(url_for('hub_reports.consolidation_export',
+                    consolidation_id=consolidation.id, format='csv') if current_user.role == 'director' else None))
 
     consolidation_ui = None
     if current_user.role in ('director', 'admin'):

@@ -294,11 +294,9 @@ def test_director_exports_frozen_version_and_ovprei(app):
         assert ReportExport.query.filter_by(report_id=report.id).count() == 2
         response = director.post(f'/hub/reports/{report.id}/ovprei', data={
             'submission_reference': 'OVPREI-2026-01', 'submitted_at': '2026-11-26'})
-        assert response.status_code == 302
-        assert report.ovprei_reference == 'OVPREI-2026-01'
-        assert report.status == 'submitted'
-        assert any(row.action == 'Recorded onward submission to OVPREI'
-                   for row in tracking.timeline(report.reference))
+        assert response.status_code == 410
+        assert report.ovprei_reference is None
+        assert report.status == 'endorsed'
 
 
 def test_unendorsed_evidence_hidden_from_director(app):

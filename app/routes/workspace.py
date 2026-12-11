@@ -429,7 +429,8 @@ def activity(event_id):
 def cancel_activity(event_id):
     event = owned_event(event_id, lock=True)
     reason = request.form.get('reason', '').strip()
-    if not 3 <= len(reason) <= 2000 or event.lifecycle_status != 'approved' or (event.end_date and event.end_date <= local_now()):
+    from app.services.activity_workflow import activity_ended
+    if not 3 <= len(reason) <= 2000 or event.lifecycle_status != 'approved' or activity_ended(event):
         abort(400, description='Provide a reason for cancelling an upcoming or ongoing approved activity.')
     event.lifecycle_status = 'cancelled'
     event.cancellation_reason = reason
@@ -1146,6 +1147,9 @@ def follow_up():
     review_group=request.args.get('review_group','')
     if len(request.args.getlist('review_group'))>1 or review_group not in ('',*finding_reviews.GROUPS):
         abort(400,description='Choose a listed review category.')
+    queue_tab = request.args.get('queue_tab', 'active')
+    if queue_tab not in ('active', 'your_action', 'waiting'):
+        abort(400, description='Choose a listed queue view.')
     data = report_data()
     reviewed_count = (finding_reviews.history_query(finding_reviews.canonical(request.args)).count()
                       if finding_reviews.available() and current_user.role=='coordinator' else None)
@@ -1172,10 +1176,16 @@ def follow_up():
         else:
             item['phase'] = 'current'
     category_counts = {key: sum(item['code'] in codes for item in items) for key, (_, codes) in finding_reviews.GROUPS.items()}
+    queue_counts = dict(active=len(items), your_action=sum(bool(item['has_coordinator']) for item in items),
+                        waiting=sum(not item['has_coordinator'] for item in items))
     if finding_type:
         items = [item for item in items if item['code'] == finding_type]
     if review_group:
         items = [item for item in items if item['code'] in finding_reviews.GROUPS[review_group][1]]
+    if queue_tab == 'your_action':
+        items = [item for item in items if item['has_coordinator']]
+    elif queue_tab == 'waiting':
+        items = [item for item in items if not item['has_coordinator']]
     # The queue is bounded in the UI even when the report scope spans many years.
     page = request.args.get('page',1,type=int)
     if page is None or page < 1:
@@ -1194,6 +1204,7 @@ def follow_up():
                            reviewed_count=reviewed_count,
                            review_group=review_group,groups=finding_reviews.GROUPS,finding_labels=FINDING_LABELS,
                            category_counts=category_counts,
+                           queue_tab=queue_tab, queue_counts=queue_counts,
                            total=len(items), page=page, pages=pages, phases=phases,
                            first_row=first_row, last_row=last_row)
 
@@ -1646,6 +1657,9 @@ def document_decision(event_id):
     from app.models.simple_hub import ActivityEvidenceDecision
     from app.services.hub_reports import FORM_KINDS
     event = owned_event(event_id)
+    from app.services.activity_workflow import activity_ended
+    if activity_ended(event):
+        abort(409, description='Evidence decisions are locked after the activity ends. Upload missing evidence instead.')
     kind = request.form.get('kind', '').strip()
     status = request.form.get('status', '').strip()
     reason = request.form.get('reason', '').strip()[:2000]
@@ -1674,6 +1688,9 @@ def verify_activity_document(event_id):
     from app.models.simple_hub import ActivityEvidenceDecision
     from app.services.hub_reports import FORM_KINDS
     event = owned_event(event_id)
+    from app.services.activity_workflow import activity_ended
+    if activity_ended(event):
+        abort(409, description='Document verification is locked after the activity ends.')
     kind = request.form.get('kind', '').strip()
     milestone_id = request.form.get('milestone_id', type=int)
     if kind not in FORM_KINDS or not milestone_id:

@@ -209,13 +209,13 @@ function ReportsApp() {
     <div className="reports-table-wrap" role="region" aria-label="Campus report versions" tabIndex={0}>
       <table><thead><tr><th scope="col">Reference</th>{(role === 'director' || role === 'admin') && <th scope="col">Campus</th>}
         <th scope="col">Report</th><th scope="col">Scope</th><th scope="col">Status</th><th scope="col">Saved on</th><th scope="col">Endorsed on</th>
-        {role === 'director' && <><th scope="col">OVPREI submission</th><th scope="col">Receipt</th></>}</tr></thead>
+        {role === 'director' && <><th scope="col">Historical submission</th><th scope="col">Historical receipt</th></>}</tr></thead>
         <tbody>{(data?.reports || []).map(row => <tr key={row.id}><th scope="row"><a href={row.selection_url}
           aria-current={row.id === selected?.id ? 'true' : undefined}>{row.reference} · v{row.version}</a></th>
           {(role === 'director' || role === 'admin') && <td>{row.campus}</td>}<td>{row.title}</td>
           <td>{row.scope === 'quarterly' ? `Quarterly · Q${row.quarter}` : row.scope}</td><td><span className="reports-status">{row.status}</span></td>
-          <td>{date(row.saved_on)}</td><td>{date(row.endorsed_on)}</td>{role === 'director' && <><td>{row.submitted_on ? `Submitted · ${date(row.submitted_on)}` : 'Not submitted'}</td>
-            <td>{row.receipt_recorded ? 'Recorded' : 'Not recorded'}</td></>}</tr>)}</tbody></table>
+          <td>{date(row.saved_on)}</td><td>{date(row.endorsed_on)}</td>{role === 'director' && <><td>{row.submitted_on ? `Submitted · ${date(row.submitted_on)}` : '—'}</td>
+            <td>{row.receipt_recorded ? 'Recorded' : '—'}</td></>}</tr>)}</tbody></table>
       {busy && <p className="reports-empty">Loading report versions…</p>}
       {!busy && !data?.reports.length && <p className="reports-empty">No report versions match this period.</p>}
     </div></section>
@@ -229,7 +229,7 @@ function ReportsApp() {
         <time>{date(row.saved_on)}</time></li>)}</ul>
       {!busy && !data?.consolidations.length && <p className="reports-empty">No consolidation versions for this period.</p>}
     </section>}
-    <p className="reports-note">Report preparation, endorsement, OVPREI submission, and receipt are recorded as separate stages.</p>
+    <p className="reports-note">Prepare the OVPREI report outside this system using a saved university consolidation CSV. Earlier submission records remain available as history.</p>
   </div>;
 }
 
@@ -329,10 +329,10 @@ function ReportDetailScreen({ report, csrf, rtab, tabUrl, backUrl, role }: {
     { label: 'Extension Services Director review', ok: report.status.toLowerCase() === 'submitted',
       note: report.status.toLowerCase() === 'submitted' ? 'Under university review'
         : endorsed ? 'Frozen version' : 'Upcoming' },
-    { label: 'Submission to OVPREI', ok: !!report.submitted_on,
-      note: report.submitted_on ? `Submitted ${date(report.submitted_on)}` : 'Via university package' },
-    { label: 'Receipt recorded', ok: !!report.receipt,
-      note: report.receipt ? `Received ${date(report.receipt.received_at)}` : 'Upcoming' },
+    ...(report.submitted_on ? [{ label: 'Historical OVPREI submission', ok: true,
+      note: `Submitted ${date(report.submitted_on)}` }] : []),
+    ...(report.receipt ? [{ label: 'Historical receipt', ok: true,
+      note: `Received ${date(report.receipt.received_at)}` }] : []),
   ];
   const tabs: Array<[string, string]> = [['summary', 'Summary'],
     ['activities', 'Activities & evidence'], ['history', 'History']];
@@ -398,20 +398,8 @@ function ReportDetailScreen({ report, csrf, rtab, tabUrl, backUrl, role }: {
             <p>Endorsement freezes this version and makes it read-only.</p></PostForm>}
           {report.actions.return_report && <PostForm action={report.actions.return_report} csrf={csrf}
             title="Return for correction" fields={[{ name: 'note', label: 'Return reason', required: true, minLength: 3, maxLength: 2000 }]} />}
-          {report.actions.ovprei && <PostForm action={report.actions.ovprei} csrf={csrf} title="Record OVPREI submission"
-            fields={[{ name: 'submission_reference', label: 'Submission reference', required: true, maxLength: 120 },
-              { name: 'submitted_at', label: 'Submission date', type: 'date', required: true }]} />}
-          {(report.actions.receipt || report.receipt) && <section className="rd-card">
-            <h3>OVPREI receipt</h3>{report.receipt
-              ? <p role="status">Receipt {report.receipt.reference} received {date(report.receipt.received_at)}.</p>
-              : <form method="post" action={report.actions.receipt} encType="multipart/form-data">
-                <input type="hidden" name="csrf_token" value={csrf} />
-                <label>Receipt reference<input name="receipt_reference" required maxLength={120} /></label>
-                <label>Date received<input type="date" name="received_at" required /></label>
-                <label>Receipt document, if supplied<input type="file" name="receipt_document" accept=".pdf,.docx" /></label>
-                <button className="rd-button" type="submit">Record receipt</button>
-              </form>}
-          </section>}
+          {report.receipt && <section className="rd-card"><h3>Historical OVPREI receipt</h3>
+            <p>Receipt {report.receipt.reference} received {date(report.receipt.received_at)}.</p></section>}
           {report.actions.revise && <PostForm action={report.actions.revise} csrf={csrf} title="Create corrected version"
             confirm="Create a corrected version? The endorsed version remains preserved." />}
         </section>
@@ -431,7 +419,7 @@ function ReportDetailScreen({ report, csrf, rtab, tabUrl, backUrl, role }: {
               <div><dt>Role</dt><dd>Campus Extension Coordinator</dd></div>
               <div><dt>Date</dt><dd>{date(report.endorsed_on || endorsementEntry?.recorded_at || null)}</dd></div>
             </dl> : <p>No endorsement recorded. Drafts do not count as official accomplishments.</p>}
-            <p>Endorsement is a campus action. University submission and receipt are recorded separately.</p>
+            <p>Endorsement is a campus action. The Director prepares the OVPREI report outside this system from the saved consolidation CSV.</p>
           </section>
         </div>
       </div>
@@ -555,19 +543,8 @@ function ReportDetail({ report, csrf }: { report: ReportSelection; csrf: string 
       title="Endorse to Director" confirm="Endorse this report version? It will become read-only."><p>This version becomes read-only after endorsement.</p></PostForm>}
     {report.actions.return_report && <PostForm action={report.actions.return_report} csrf={csrf}
       title="Return for correction" fields={[{ name: 'note', label: 'Return reason', required: true, minLength: 3, maxLength: 2000 }]} />}
-    {report.actions.ovprei && <PostForm action={report.actions.ovprei} csrf={csrf} title="Record OVPREI submission"
-      fields={[{ name: 'submission_reference', label: 'Submission reference', required: true, maxLength: 120 },
-        { name: 'submitted_at', label: 'Submission date', type: 'date', required: true }]} />}
-    {(report.actions.receipt || report.receipt) && <section className="reports-panel"><h3>OVPREI receipt</h3>
-      {report.receipt ? <p role="status">Receipt {report.receipt.reference} received {date(report.receipt.received_at)}.</p> :
-        <form method="post" action={report.actions.receipt} encType="multipart/form-data">
-          <input type="hidden" name="csrf_token" value={csrf} />
-          <label>Receipt reference<input name="receipt_reference" required maxLength={120} /></label>
-          <label>Date received<input type="date" name="received_at" required /></label>
-          <label>Receipt document, if supplied<input type="file" name="receipt_document" accept=".pdf,.docx" /></label>
-          <button className="reports-button" type="submit">Record receipt</button>
-        </form>}
-    </section>}
+    {report.receipt && <section className="reports-panel"><h3>Historical OVPREI receipt</h3>
+      <p>Receipt {report.receipt.reference} received {date(report.receipt.received_at)}.</p></section>}
     {report.actions.revise && <PostForm action={report.actions.revise} csrf={csrf} title="Create corrected version"
       confirm="Create a corrected version? The endorsed version remains preserved." />}
     {report.timeline.length > 0 && <section className="reports-version-results" aria-labelledby="report-history-title">

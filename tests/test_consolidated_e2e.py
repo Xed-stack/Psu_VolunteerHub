@@ -626,17 +626,17 @@ def test_full_two_campus_journey(hub):
             assert exported.data[:4] == (b'%PDF' if path.endswith('pdf') else b'PK\x03\x04')
         assert ReportExport.query.filter_by(report_id=corrected.id).count() == 2
 
-        # OVPREI submission and separate receipt, plus annual reuse.
+        # OVPREI reporting now happens outside the system; annual reuse remains available.
         assert director.post(f'/hub/reports/{corrected.id}/ovprei', data={
             'submission_reference': 'OVPREI-E2E-01',
-            'submitted_at': '2026-11-25'}).status_code == 302
+            'submitted_at': '2026-11-25'}).status_code == 410
         assert director.post(f'/hub/reports/{corrected.id}/receipt', data={
             'receipt_reference': 'RECEIPT-E2E-01', 'received_at': '2026-11-26',
             'receipt_document': pdf('receipt.pdf')},
-            content_type='multipart/form-data').status_code == 302
+            content_type='multipart/form-data').status_code == 410
         receipt = OvpreiReceipt.query.filter_by(submission_id=corrected.id).first()
-        assert receipt is not None and receipt.reference == 'RECEIPT-E2E-01'
-        assert corrected.ovprei_reference == 'OVPREI-E2E-01'
+        assert receipt is None
+        assert corrected.ovprei_reference is None
         coord_l = login(coord_l, hub, 'coordinator_l')
         coordinator_reuse = coord_l.post('/hub/reports/annual/new', data={
             'title': f'{YEAR} Lingayen annual accomplishments', 'year': str(YEAR),

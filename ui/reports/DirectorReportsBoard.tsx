@@ -124,6 +124,6 @@ export function DirectorReportsBoard({data,filters,apply}:{data:Workspace;filter
     }}><summary>Historical campus report versions ({directory.history.length})</summary><p>Earlier and superseded versions remain readable. They are excluded from current campus coverage.</p>{table(directory.history.slice((historicalPage-1)*10,historicalPage*10),true)}{pagination(directory.history.length,true)}</details>}
     <section className="rp-section rp-consolidation" aria-labelledby="rp-consolidation-title"><div className="rp-section-head"><div><h2 id="rp-consolidation-title">University consolidation</h2><p>{directory.eligible_campuses} of {directory.campus_count} campuses have eligible endorsed sources in this scope. {directory.endorsed_package_campuses} have a current source in an endorsed package; exact package periods and versions appear above.</p></div>
       <a className="rp-primary" href={packageUrl(draft||official)} onClick={()=>remember()}>Open consolidation package</a></div>
-      <div className="rp-notice"><strong>Exporting is not submission</strong><p>Record university OVPREI submission and receipt on the endorsed university consolidation package. Downloading an export does not complete either action. Any earlier campus-level submission records remain labeled separately.</p></div></section>
+      <div className="rp-notice"><strong>Prepare the OVPREI report</strong><p>Download the activity CSV from the saved university consolidation and use it outside this system. Earlier submission records remain readable as history.</p></div></section>
   </div>;
 }

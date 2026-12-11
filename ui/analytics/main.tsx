@@ -421,6 +421,7 @@ function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordi
         <span>{campusName} · {year} reporting year</span></p>
         <h1>Reports &amp; analytics</h1>
         <p>Manage {campusName} accomplishment reports, endorse versions, and inspect annual report history separately.</p></div>
+      <a className="an-open-reports" href={data.reports_url}>Open Reports</a>
     </header>
     <nav className="an-tabs" aria-label="Report sections">
       <a href={data.reports_url}>Reports</a>
@@ -445,7 +446,7 @@ function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordi
       </select></label>
       <button type="submit">Apply filters</button>
       <nav className="an-segmented" aria-label="Analytics views">
-        {[['overview', 'Overview'], ['comparisons', 'Comparisons'], ['needs_attention', 'Needs attention']]
+        {[['overview', 'Overview'], ['comparisons', 'Comparisons'], ['needs_attention', 'Needs attention'], ['brief', 'Executive Brief']]
           .map(([key, label]) => <a key={key} href={tabUrl(key)}
             aria-current={key === 'overview' ? 'page' : undefined}>{label}</a>)}
       </nav>
@@ -676,13 +677,10 @@ function App() {
     <header className="analytics-heading">
       <div><p className="analytics-kicker">{quarter && quarter !== '0' ? `Q${quarter} · ${year}` : `Full Year · ${year}`}</p>
         <h1>Analytics</h1></div>
-      {data && <a href={data.reports_url}>Open Reports</a>}
+      {data && view === 'overview' && <a href={data.reports_url}>Open Reports</a>}
     </header>
-    <nav className="analytics-tabs" aria-label="Analytics Sections">
-      {Object.entries(tabs).map(([key, label]) =>
-        <a key={key} href={tabUrl(key)} aria-current={key === view ? 'page' : undefined}>{label}</a>)}
-    </nav>
-    <form className="analytics-filters" action={location.pathname} autoComplete="off" aria-label="Analytics Filters">
+    <nav className="an-tabs" aria-label="Report sections"><a href={data?.reports_url ?? '?tab=reports'}>Reports</a><a href={tabUrl('overview')} aria-current="page">Analytics</a></nav>
+    <div className="analytics-compare-controls"><form className="analytics-filters" action={location.pathname} autoComplete="off" aria-label="Analytics Filters">
       <input type="hidden" name="tab" value="analytics" />
       <input type="hidden" name="view" value={view} />
       <label>Year <input type="number" name="year" min="2000" max="9998" defaultValue={year} required /></label>
@@ -697,6 +695,8 @@ function App() {
       <label>Live Activity Category <input name="category" maxLength={50} defaultValue={category} /></label>
       <button type="submit">Apply Filters</button>
     </form>
+    <nav className="an-segmented" aria-label="Analytics views">{Object.entries(tabs).map(([key, label]) =>
+      <a key={key} href={tabUrl(key)} aria-current={key === view ? 'page' : undefined}>{label}</a>)}</nav></div>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading Analytics…</p>}
     {data && <MetricGuide data={data} section={view} />}

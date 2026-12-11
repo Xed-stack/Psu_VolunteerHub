@@ -180,7 +180,7 @@
 .ac-board.ac-refined .ev-tag{padding:2px 7px;border-radius:4px;font:500 11px/16px Inter,sans-serif;white-space:normal}
 .ac-board.ac-refined .ev-evidence-state{align-self:center}
 .ac-board.ac-refined .ev-upload-choice{max-width:100%;min-width:0}
-.ac-board.ac-refined .ev-upload-choice>summary{display:list-item;list-style:disclosure-closed inside;cursor:pointer;min-height:40px;padding:8px 12px;border:1px solid #00408b;border-radius:8px;background:#00408b;color:#fff;font:500 12px/20px Inter,sans-serif}
+.ac-board.ac-refined .ev-upload-choice>summary{display:list-item;list-style:disclosure-closed inside;cursor:pointer;min-height:44px;padding:10px 12px;border:1px solid #00408b;border-radius:8px;background:#00408b;color:#fff;font:500 12px/20px Inter,sans-serif}
 .ac-board.ac-refined .ev-upload-choice[open]>summary{list-style-type:disclosure-open}
 .ac-board.ac-refined .ev-upload-choice>summary:hover{background:#001a41}
 .ac-board.ac-refined .ev-upload-choice .ev-mov-upload-form{margin-top:12px;padding:12px;background:#fff;border:1px solid #c2c6d4;border-radius:8px;display:grid}

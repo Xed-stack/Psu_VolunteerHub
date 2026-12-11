@@ -1,5 +1,6 @@
 """Evidence requirements, quarterly drafts, frozen exports and OVPREI records."""
 import io
+import csv
 from collections import Counter
 from datetime import date, datetime, timedelta
 
@@ -581,6 +582,30 @@ def export_xlsx(frozen):
     book.save(output)
     output.seek(0)
     return output
+
+
+def export_consolidation_csv(frozen):
+    """Export one row per activity from the selected saved package."""
+    from app.reports import csv_safe
+    columns = ('package_reference', 'package_version', 'campus', 'period',
+               'activity_reference', 'activity_title',
+               'activity_start', 'category', 'indicator_codes', 'conducted',
+               'participated', 'recorded_present', 'beneficiary_encounters',
+               'distinct_person_supported')
+    output = io.StringIO(newline='')
+    writer = csv.writer(output)
+    writer.writerow(columns)
+    for activity in frozen.get('activities') or []:
+        writer.writerow(map(csv_safe, (frozen.get('reference'), frozen.get('version'),
+                         activity.get('campus') or 'Unassigned', frozen.get('period'),
+                         activity.get('reference'), activity.get('title'),
+                         activity.get('start'), activity.get('category'),
+                         ', '.join(activity.get('categories') or []),
+                         activity.get('conducted'), activity.get('participated'),
+                         activity.get('recorded_present'),
+                         activity.get('beneficiary_encounters'),
+                         activity.get('distinct_person_supported'))))
+    return io.BytesIO(output.getvalue().encode('utf-8-sig'))
 
 
 def record_export(report, fmt, actor_id=None):

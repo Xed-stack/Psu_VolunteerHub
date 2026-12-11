@@ -34,7 +34,7 @@ def test_director_filters_scope_queue_and_coverage_without_private_drafts(app):
     assert 'View summary:' in html
 
 
-def test_packaged_report_moves_to_submission_task_and_completed_package_leaves_queue(app):
+def test_packaged_report_leaves_director_action_queue(app):
     row = report(app.extra['campus_a'], 'PACKAGED-CAMPUS-REPORT')
     package = ConsolidatedReport(reference='PACKAGE-CHECK', version=1, year=2026, quarter=4,
         status='endorsed', selected_report_ids=[row.id],
@@ -43,7 +43,8 @@ def test_packaged_report_moves_to_submission_task_and_completed_package_leaves_q
     db.session.commit()
     client = login(app.test_client(), app, 'director')
     html = client.get('/workspaces/home?year=2026&quarter=4').get_data(as_text=True)
-    assert 'Record submission' in html
+    assert 'Record submission' not in html
+    assert 'No pending Director actions in this scope.' in html
     assert 'Review campus report: PACKAGED-CAMPUS-REPORT' not in html
     package.frozen = dict(package.frozen, onward_submission={'reference': 'SAVED'},
                          package_receipt={'reference': 'RECEIPT', 'reviewed_at': '2026-12-04'})

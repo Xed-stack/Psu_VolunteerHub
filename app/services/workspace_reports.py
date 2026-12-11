@@ -392,11 +392,11 @@ def follow_up_items(data):
         for code in row['attention']:
             title, action = labels[code]
             event = row['event']
-            if code == 'record_attendance':
-                href = url_for('coordinator.attendance',event_id=event.id)
+            if current_user.role == 'coordinator':
+                href = url_for('workspaces.activities', tab='all', year=event.date.year,
+                               record=event.id, detail='attendance' if code in ('record_attendance', 'pending_attendance') else 'results', view='react')
             else:
-                endpoint = 'workspace.activity_report' if current_user.role == 'coordinator' else 'workspace.report_results'
-                href = url_for(endpoint,event_id=event.id,period='all',year=data['year'])
+                href = url_for('workspace.report_results', event_id=event.id, period='all', year=data['year'])
             items.append(dict(code=code,event=event,campus=event.campus,title=title,action=action,url=href,
                 evidence=f"{row['metrics']['missing']} unrecorded; {row['metrics']['present']} recorded present / {row['metrics']['registrations']} registrations",
                 scope=data['period_label']))

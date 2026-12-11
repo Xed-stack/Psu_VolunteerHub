@@ -4,8 +4,8 @@
 {% block title %}Needs Attention · PSU Volunteer Hub{% endblock %}
 {% block content %}
 {% set na_scope = current_user.campus.name if current_user.campus else 'University-Wide' %}
-{% set na_your_action = items|selectattr('has_coordinator')|list %}
-{% set na_waiting = items|rejectattr('has_coordinator')|list %}
+{% set na_your_action = queue_counts.your_action %}
+{% set na_waiting = queue_counts.waiting %}
 {% if current_user.role in ('coordinator', 'director', 'admin') and not request.args.get('review_tab') %}
 <div class="na-board">
   <header class="na-head">
@@ -19,9 +19,9 @@
 
   <div class="na-tiles">
     <article class="na-tile"><span class="na-tile-top"><span>Your Action</span><span class="na-badge na-badge--warning">Queue</span></span>
-      <strong>{{ na_your_action|length }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
+      <strong>{{ na_your_action }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
     <article class="na-tile"><span class="na-tile-top"><span>Waiting for Another Role</span><span class="na-badge na-badge--info">Queue</span></span>
-      <strong>{{ na_waiting|length }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
+      <strong>{{ na_waiting }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
     <article class="na-tile"><span class="na-tile-top"><span>Reviewed History</span><span class="na-badge na-badge--success">Queue</span></span>
       <strong>{{ reviewed_count if reviewed_count is not none else 0 }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
   </div>
@@ -30,12 +30,12 @@
     <p>Missing reports are not automatically overdue; overdue requires a configured deadline.</p></aside>
 
   <section class="na-card" aria-labelledby="na-queue-title">
-    <div class="na-card-head"><h2 id="na-queue-title">Actionable Queue</h2></div>
+    <div class="na-card-head"><h2 id="na-queue-title">{{ 'Your Action' if queue_tab=='your_action' else 'Waiting for Another Role' if queue_tab=='waiting' else 'Active Queue' }}</h2></div>
     <nav class="na-tabs" aria-label="Queue views">
-      <a href="{{ query_url(remove=['review_tab','review_group','finding_type'],page=1) }}" aria-current="page">Active Queue <span>{{ total }}</span></a>
-      <a href="{{ query_url(review_group='attendance',page=1) }}">Your Action <span>{{ na_your_action|length }}</span></a>
-      <a href="{{ query_url(review_group='annual',page=1) }}">Waiting for Another Role <span>{{ na_waiting|length }}</span></a>
-      <a href="{{ query_url(review_tab='reviewed',page=1) }}">Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
+      <a href="{{ query_url(remove=['queue_tab','review_tab','review_group','finding_type'],page=1) }}" {{ 'aria-current=page' if queue_tab=='active' }}>Active Queue <span>{{ queue_counts.active }}</span></a>
+      <a href="{{ query_url(queue_tab='your_action',page=1) }}" {{ 'aria-current=page' if queue_tab=='your_action' }}>Your Action <span>{{ na_your_action }}</span></a>
+      <a href="{{ query_url(queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for Another Role <span>{{ na_waiting }}</span></a>
+      <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}">Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
     </nav>
     <form class="na-search" method="get">
       <label class="sr-only" for="na-q">Search issue, campus or record</label>

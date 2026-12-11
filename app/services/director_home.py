@@ -3,7 +3,7 @@ from flask import url_for
 
 from app.models.event import Campus
 from app.models.simple_hub import (
-    CallMemorandum, ConsolidatedReport, HubReport, OvpreiReceipt,
+    CallMemorandum, ConsolidatedReport, HubReport,
     ProposalCall, ProposalMasterlist,
 )
 from app.services import hub_reports
@@ -24,7 +24,6 @@ def overview(campus_id, year, quarter, comparison):
     packages = [p for p in packages if not quarter or p.quarter == quarter]
     packaged = {report_id for p in packages if p.status == 'endorsed'
                 for report_id in p.selected_report_ids or []}
-    receipts = {row.submission_id for row in OvpreiReceipt.query.all()}
     queue = []
 
     def report_url(report):
@@ -40,10 +39,6 @@ def overview(campus_id, year, quarter, comparison):
             add(report, report.title, names.get(report.campus_id, 'Campus'),
                 'Verify the endorsed campus version for university reporting', 'Endorsed by campus',
                 'Review campus report', report_url(report), 'Review evidence and results before consolidation.')
-        elif report.status == 'submitted' and report.id not in receipts:
-            add(report, report.title, names.get(report.campus_id, 'Campus'),
-                'Record the receipt for the submitted campus report', 'Submitted',
-                'Record receipt', report_url(report), 'Onward submission is recorded; receipt is pending.')
 
     for package in packages:
         frozen = package.frozen or {}
@@ -51,12 +46,6 @@ def overview(campus_id, year, quarter, comparison):
             continue
         if package.status == 'draft':
             task, label, status = 'Review source versions and endorse the saved package', 'Continue consolidation', 'Draft consolidation'
-        elif package.status == 'endorsed' and not frozen.get('onward_submission'):
-            task, label, status = 'Record the onward submission reference', 'Record submission', 'Endorsed package'
-        elif package.status == 'endorsed' and not frozen.get('package_receipt'):
-            task, label, status = 'Record the package receipt', 'Record receipt', 'Submitted package'
-        elif package.status == 'endorsed' and not frozen.get('package_receipt', {}).get('reviewed_at'):
-            task, label, status = 'Review receipt evidence and resolve corrections', 'Review receipt', 'Receipt recorded'
         else:
             continue
         add(package, 'University consolidated package', 'University-wide', task, status, label,

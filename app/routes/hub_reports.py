@@ -450,15 +450,18 @@ def consolidation_endorse(consolidation_id):
 @login_required
 @role_required('director')
 def consolidation_export(consolidation_id, format):
-    if format not in ('pdf', 'xlsx'):
+    if format not in ('pdf', 'xlsx', 'csv'):
         abort(404)
     consolidation = db.session.get(ConsolidatedReport, consolidation_id) or abort(404)
     frozen = consolidation.frozen
     if not frozen:
         abort(409, description='No frozen consolidation is available for this version.')
-    stream = reports.export_pdf(frozen) if format == 'pdf' else reports.export_xlsx(frozen)
+    stream = (reports.export_pdf(frozen) if format == 'pdf' else
+              reports.export_xlsx(frozen) if format == 'xlsx' else
+              reports.export_consolidation_csv(frozen))
     mimetype = ('application/pdf' if format == 'pdf' else
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' if format == 'xlsx' else
+                'text/csv; charset=utf-8')
     return send_file(stream, as_attachment=True,
                      download_name=f'{consolidation.reference}-v{consolidation.version}.{format}',
                      mimetype=mimetype)
@@ -468,89 +471,7 @@ def consolidation_export(consolidation_id, format):
 @login_required
 @role_required('director')
 def consolidation_workflow(consolidation_id):
-    _serialize_package_write()
-    package = ConsolidatedReport.query.filter_by(id=consolidation_id).with_for_update().first_or_404()
-    from app.services.consolidation_workspace import historical
-    if historical(package):
-        abort(409, description='Historical packages are read-only. Open the current endorsed version.')
-    if package.status != 'endorsed':
-        abort(409, description='Endorse the saved package before recording onward submission.')
-    frozen = dict(package.frozen or {})
-    action = request.form.get('action')
-    key = request.form.get('request_key', '').strip()[:100]
-    requests = dict(frozen.get('workflow_requests') or {})
-    if key and key in requests:
-        if requests[key] != dict(action=action, actor_id=current_user.id):
-            abort(409, description='This request belongs to a different workflow action.')
-        return _package_saved(package)
-    if action == 'submission':
-        if frozen.get('onward_submission'):
-            abort(409, description='Submission is already recorded for this version.')
-        reference = request.form.get('submission_reference', '').strip()[:120]
-        submitted = _date(request.form.get('submitted_at'), 'the submission date')
-        if not reference:
-            abort(400, description='Enter the official submission reference.')
-        frozen['onward_submission'] = dict(reference=reference, date=submitted.isoformat(),
-                                          actor_id=current_user.id)
-    elif action == 'receipt':
-        if not frozen.get('onward_submission') or frozen.get('package_receipt'):
-            abort(409, description='Record submission first. A receipt can only be recorded once.')
-        reference = request.form.get('receipt_reference', '').strip()[:120]
-        received = _date(request.form.get('received_at'), 'the receipt date')
-        if not reference:
-            abort(400, description='Enter the official receipt reference.')
-        if received < datetime.fromisoformat(frozen['onward_submission']['date']):
-            abort(400, description='Receipt date cannot precede submission date.')
-        document = None
-        upload = request.files.get('receipt_document')
-        if upload and upload.filename:
-            try:
-                document, _ = save_document(upload)
-            except ValueError as exc:
-                abort(400, description=str(exc))
-        frozen['package_receipt'] = dict(reference=reference, date=received.isoformat(),
-                                        document=document, actor_id=current_user.id)
-    elif action in ('review', 'correction', 'receipt_evidence'):
-        receipt = dict(frozen.get('package_receipt') or {})
-        if not receipt:
-            abort(409, description='Record a receipt before reviewing its evidence.')
-        if action == 'receipt_evidence':
-            try:
-                receipt['document'], _ = save_document(request.files.get('receipt_document'))
-            except ValueError as exc:
-                abort(400, description=str(exc))
-            receipt.pop('reviewed_at', None)
-            receipt.pop('reviewed_by', None)
-            receipt.pop('correction_reason', None)
-        elif action == 'correction':
-            reason = request.form.get('reason', '').strip()[:1000]
-            if not reason:
-                abort(400, description='Explain what needs correction.')
-            receipt['correction_reason'] = reason
-            receipt.pop('reviewed_at', None)
-            receipt.pop('reviewed_by', None)
-        else:
-            try:
-                docs.resolve(docs.make_token('consolidation_receipt', package))
-            except docs.DocumentProblem as exc:
-                abort(exc.status, description=exc.message)
-            receipt['reviewed_at'] = datetime.utcnow().isoformat()
-            receipt['reviewed_by'] = current_user.id
-            receipt.pop('correction_reason', None)
-        frozen['package_receipt'] = receipt
-    else:
-        abort(400, description='Choose a valid package workflow action.')
-    if key:
-        requests[key] = dict(action=action, actor_id=current_user.id)
-        frozen['workflow_requests'] = requests
-    package.frozen = frozen
-    tracking.record_action(package.reference, package.version, 'report_submitted',
-                           f'Recorded consolidation {action}', actor_id=current_user.id, actor_label=current_user.name)
-    db.session.commit()
-    if request.accept_mimetypes.best != 'application/json':
-        flash(f'Package {action} recorded.', 'success')
-    return _package_saved(package)
-
+    abort(410, description='OVPREI submission and receipt recording are no longer available. Export the saved package for external reporting.')
 
 @reports_bp.route('/incomplete')
 @login_required
@@ -817,49 +738,13 @@ def revise(report_id):
 @login_required
 @role_required('director')
 def ovprei(report_id):
-    report = _visible(report_id)
-    if report.status not in ('endorsed', 'submitted'):
-        abort(409, description='Record onward submission for an endorsed report.')
-    reference = request.form.get('submission_reference', '').strip()
-    raw_date = request.form.get('submitted_at', '')
-    if not reference or not raw_date:
-        abort(400, description='Enter a submission reference and date.')
-    report.ovprei_submitted_at = _date(raw_date, 'the submission date')
-    report.ovprei_reference = reference[:120]
-    report.status = 'submitted'
-    tracking.record_action(report.reference, report.version, 'report_submitted',
-        'Recorded onward submission to OVPREI', reason=reference, actor_id=current_user.id)
-    db.session.commit()
-    flash('OVPREI submission recorded. Record the receipt separately when it arrives.', 'success')
-    return redirect(url_for('hub_reports.detail', report_id=report.id))
-
+    abort(410, description='OVPREI submission is handled outside this system.')
 
 @reports_bp.route('/<int:report_id>/receipt', methods=['POST'])
 @login_required
 @role_required('director')
 def receipt(report_id):
-    report = _visible(report_id)
-    if report.status != 'submitted' or not report.ovprei_reference:
-        abort(409, description='Record the receipt only after an OVPREI submission exists.')
-    reference = request.form.get('receipt_reference', '').strip()
-    raw_date = request.form.get('received_at', '')
-    if not reference or not raw_date:
-        abort(400, description='Enter a receipt reference and date.')
-    document = None
-    upload = request.files.get('receipt_document')
-    if upload and upload.filename:
-        try:
-            document, _ = save_document(upload)
-        except ValueError as exc:
-            abort(400, description=str(exc))
-    db.session.add(reports.record_receipt(report, reference,
-        _date(raw_date, 'the receipt date'), document))
-    tracking.record_action(report.reference, report.version, 'report_submitted',
-        'Recorded OVPREI receipt', reason=reference, actor_id=current_user.id)
-    db.session.commit()
-    flash('OVPREI receipt recorded separately from the submission.', 'success')
-    return redirect(url_for('hub_reports.detail', report_id=report.id))
-
+    abort(410, description='OVPREI receipt recording is handled outside this system.')
 
 @reports_bp.route('/<int:report_id>/export/<format>')
 @login_required
