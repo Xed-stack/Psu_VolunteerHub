@@ -42,7 +42,7 @@ export function ConsolidationPackage({ pack, csrf, campuses }: { pack: SavedPack
   const submission = f.onward_submission;
   const receipt = f.package_receipt;
   const endorsed = pack.status === 'endorsed';
-  const steps = ['Select sources', 'Consolidate', 'Director endorsement'];
+  const steps = ['Select sources', 'Consolidate', 'Record external endorsement'];
   const stage = endorsed ? 3 : 2;
   const metric = (label: string, n: unknown, note: string) => <div className="cons-metric"><span>{label}</span><strong>{value(n)}</strong><small>{note}</small></div>;
   const sourceTable = <Table title="Campus source versions and reporting coverage" headings={['Campus', 'Source version', 'Period', 'Source report activities']} rows={sources.map(s => [s.campus,
@@ -98,8 +98,8 @@ export function ConsolidationPackage({ pack, csrf, campuses }: { pack: SavedPack
     {tab === 'receipt' && receipt && <section className="cons-card"><h2>Historical receipt</h2><p>{receipt.reference} · {date(receipt.date)}</p>
       {pack.receipt_urls && <a href={pack.receipt_urls.download}>Download saved receipt evidence</a>}
       {receipt.correction_reason && <p>Correction requested: {receipt.correction_reason}</p>}<p>This record is read-only.</p></section>}
-    {tab === 'summary' && <section className="cons-card"><h2>Director endorsement</h2>
-      {pack.endorse_url ? <ActionForm action={pack.endorse_url} csrf={csrf} label="Record Director endorsement" confirm="Endorse this saved package? Later corrections require a new package.">{null}</ActionForm> : <p>{endorsed ? `Endorsed ${date(f.endorsed_at)}` : 'Endorsement is unavailable for this account.'}</p>}
+    {tab === 'summary' && <section className="cons-card"><h2>External endorsement record</h2>
+      {pack.endorse_url ? <ActionForm action={pack.endorse_url} csrf={csrf} label="Record external endorsement" confirm="Confirm that endorsement was completed outside the system. Recording it locks this saved version; later corrections require a revised package.">{null}</ActionForm> : <p>{endorsed ? `Endorsement recorded ${date(f.endorsed_at)}` : 'Endorsement is unavailable for this account.'}</p>}
       {(submission || receipt) && <><h3>Historical OVPREI records</h3>{submission && <p>Submission {submission.reference} · {date(submission.date)}</p>}{receipt && <p>Receipt {receipt.reference} · {date(receipt.date)}</p>}<small>These prior records are read-only.</small></>}</section>}
   </div>;
 }

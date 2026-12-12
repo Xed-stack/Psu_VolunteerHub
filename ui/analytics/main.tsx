@@ -1,3 +1,4 @@
+import { AnalyticsNavigation } from './AnalyticsNavigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './analytics.css';
@@ -420,13 +421,10 @@ function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordi
       <div><p className="an-eyebrow">
         <span>{campusName} · {year} reporting year</span></p>
         <h1>Reports &amp; analytics</h1>
-        <p>Manage {campusName} accomplishment reports, endorse versions, and inspect annual report history separately.</p></div>
-      <a className="an-open-reports" href={data.reports_url}>Open Reports</a>
+        <p>Review reporting coverage, activity results, and campus performance.</p></div>
+      <div className="analytics-header-action"><a className="an-open-reports" href={data.reports_url}>Open Reports</a></div>
     </header>
-    <nav className="an-tabs" aria-label="Report sections">
-      <a href={data.reports_url}>Reports</a>
-      <a href={tabUrl('overview')} aria-current="page">Analytics</a>
-    </nav>
+    {!coordinator && <AnalyticsNavigation reportsUrl={data.reports_url} view="overview" destination={tabUrl} />}
     <form className="an-filters" action={location.pathname} autoComplete="off" aria-label="Analytics filters">
       <input type="hidden" name="tab" value="analytics" />
       <input type="hidden" name="view" value="overview" />
@@ -445,11 +443,7 @@ function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordi
         {categoryRows.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}
       </select></label>
       <button type="submit">Apply filters</button>
-      <nav className="an-segmented" aria-label="Analytics views">
-        {[['overview', 'Overview'], ['comparisons', 'Comparisons'], ['needs_attention', 'Needs attention'], ['brief', 'Executive Brief']]
-          .map(([key, label]) => <a key={key} href={tabUrl(key)}
-            aria-current={key === 'overview' ? 'page' : undefined}>{label}</a>)}
-      </nav>
+
     </form>
     <MetricGuide data={data} section="overview" />
     <div className="an-metrics">
@@ -633,13 +627,8 @@ function App() {
     const categoryOptions = [...new Set([...(data?.activity_categories ?? []), ...(category ? [category] : [])])];
     const periods = <><option value="0">Full year</option>{[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q}</option>)}</>;
     return <div className="analytics-page analytics-comparison">
-      {isComparison ? <h1 className="sr-only">Analytics comparisons</h1>
-        : <header className="an-head"><div><h1>Reports &amp; analytics</h1>
-          <p>Review reporting gaps and follow up with campuses using the records behind each finding.</p></div></header>}
-      <nav className="an-tabs" aria-label="Report sections">
-        <a href={data?.reports_url ?? '?tab=reports'}>Reports</a>
-        <a href={tabUrl('overview')} aria-current="page">Analytics</a>
-      </nav>
+      <header className="an-head"><div><p className="an-eyebrow"><span>{data?.campus_name || 'University-wide'} · {year} reporting year</span></p><h1>Reports &amp; analytics</h1><p>Review reporting coverage, activity results, and campus performance.</p></div><div className="analytics-header-action" aria-hidden="true" /></header>
+      <AnalyticsNavigation reportsUrl={data?.reports_url ?? '?tab=reports'} view={view} destination={tabUrl} />
       <div className="analytics-compare-controls">
         <form className="an-filters" action={location.pathname} aria-label={isComparison ? 'Comparison filters' : 'Needs Attention filters'}>
           <input type="hidden" name="tab" value="analytics" />
@@ -660,10 +649,7 @@ function App() {
           </>}
           <button className="analytics-print" type="submit">Apply filters</button>
         </form>
-        <nav className="an-segmented" aria-label="Analytics views">
-          {Object.entries(tabs).map(([key, label]) => <a key={key} href={tabUrl(key)}
-            aria-current={key === view ? 'page' : undefined}>{label}</a>)}
-        </nav>
+
       </div>
       {error && <p role="alert">{error}</p>}
       {!data && !error && <p role="status">{isComparison ? 'Loading comparison…' : 'Loading findings…'}</p>}
@@ -674,12 +660,8 @@ function App() {
     </div>;
   }
   return <div className="analytics-page">
-    <header className="analytics-heading">
-      <div><p className="analytics-kicker">{quarter && quarter !== '0' ? `Q${quarter} · ${year}` : `Full Year · ${year}`}</p>
-        <h1>Analytics</h1></div>
-      {data && view === 'overview' && <a href={data.reports_url}>Open Reports</a>}
-    </header>
-    <nav className="an-tabs" aria-label="Report sections"><a href={data?.reports_url ?? '?tab=reports'}>Reports</a><a href={tabUrl('overview')} aria-current="page">Analytics</a></nav>
+    <header className="an-head"><div><p className="an-eyebrow"><span>{data?.campus_name || 'University-wide'} · {year} reporting year</span></p><h1>Reports &amp; analytics</h1><p>Review reporting coverage, activity results, and campus performance.</p></div><div className="analytics-header-action" aria-hidden="true" /></header>
+    <AnalyticsNavigation reportsUrl={data?.reports_url ?? '?tab=reports'} view={view} destination={tabUrl} />
     <div className="analytics-compare-controls"><form className="analytics-filters" action={location.pathname} autoComplete="off" aria-label="Analytics Filters">
       <input type="hidden" name="tab" value="analytics" />
       <input type="hidden" name="view" value={view} />
@@ -695,8 +677,7 @@ function App() {
       <label>Live Activity Category <input name="category" maxLength={50} defaultValue={category} /></label>
       <button type="submit">Apply Filters</button>
     </form>
-    <nav className="an-segmented" aria-label="Analytics views">{Object.entries(tabs).map(([key, label]) =>
-      <a key={key} href={tabUrl(key)} aria-current={key === view ? 'page' : undefined}>{label}</a>)}</nav></div>
+    </div>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading Analytics…</p>}
     {data && <MetricGuide data={data} section={view} />}

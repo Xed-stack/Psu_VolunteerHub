@@ -385,7 +385,7 @@ def follow_up_items(data):
         'missed_targets':('Verified Participation Did Not Reach the Numeric Target','Review Outreach and Target'),
         'low_attendance':('Attendance Is Below the Existing 75% Review Guide','Review Participation'),
     }
-    from flask import url_for
+    from flask import url_for, request
     from flask_login import current_user
     items = []
     for row in data['rows']:
@@ -396,7 +396,8 @@ def follow_up_items(data):
                 href = url_for('workspaces.activities', tab='all', year=event.date.year,
                                record=event.id, detail='attendance' if code in ('record_attendance', 'pending_attendance') else 'results', view='react')
             else:
-                href = url_for('workspace.report_results', event_id=event.id, period='all', year=data['year'])
+                href = url_for('workspace.finding_advice', event_id=event.id, finding_type=code, period='all', year=data['year'],
+                               return_to=request.full_path.rstrip('?') if request.endpoint == 'workspace.follow_up' else None)
             items.append(dict(code=code,event=event,campus=event.campus,title=title,action=action,url=href,
                 evidence=f"{row['metrics']['missing']} unrecorded; {row['metrics']['present']} recorded present / {row['metrics']['registrations']} registrations",
                 scope=data['period_label']))

@@ -3,7 +3,7 @@ import re
 import json
 from datetime import timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit, parse_qs
+from urllib.parse import unquote, urlencode, urlsplit, parse_qs
 from flask import abort, current_app, request, url_for
 from flask_login import current_user
 from markupsafe import Markup, escape
@@ -116,17 +116,24 @@ def linked_url(endpoint, **updates):
     if endpoint != request.endpoint:
         if request.endpoint in RETURN_LISTS:
             values['return_to'] = request.full_path.rstrip('?')
-        elif request.args.get('return_to'):
+        elif internal_path(request.args.get('return_to')):
             values['return_to'] = request.args['return_to']
     values.update(updates)
     return url_for(endpoint, **values)
 
 
+def internal_path(value):
+    if not value or not value.startswith('/') or len(value) >= 8192:
+        return None
+    decoded = unquote(value)
+    if decoded.startswith('//') or '\\' in decoded or any(ord(c) < 32 or ord(c) == 127 for c in decoded):
+        return None
+    return value
+
+
 def back_url(endpoint, **values):
-    previous = request.args.get('return_to', '')
-    if (endpoint in RETURN_LISTS and previous.startswith('/') and not previous.startswith('//')
-            and '\\' not in previous and not any(ord(char) < 32 or ord(char) == 127 for char in previous)
-            and len(previous) < 8192):
+    previous = internal_path(request.args.get('return_to'))
+    if endpoint in RETURN_LISTS and previous:
         return previous
     if endpoint in RETURN_LISTS:
         return url_for(endpoint, **values)
@@ -196,14 +203,14 @@ RETURN_LISTS.update({'goals.details', 'goals.workspace', 'goals.target_detail', 
 PAGES = {
     'help_page':('help','Help and Guides'),
     'workspace.about':('about','About the Hub'),
-    'workspace.overview':('overview', 'Overview'), 'events.volunteer_dash':('dashboard', 'Your Dashboard'),
+    'workspace.overview':('overview', 'Overview'), 'events.volunteer_dash':('dashboard', 'Home'),
     'workspace.activities':('activities','Activities'), 'workspace.activity':('activities','Activity Details'),
     'workspace.activity_registrations':('activities','Registrations'), 'workspace.activity_documents':('activities','Documents and Updates'),
     'workspace.document_upload':('activities','Upload Evidence'),'workspace.announcement_new':('activities','Compose Announcement'),
     'coordinator.upload_milestone':('activities','Upload Evidence'),'coordinator.publish_announcement':('activities','Compose Announcement'),
     'workspace.external':('activities','External Attendance'), 'workspace.external_new':('activities','Add External Participants'), 'coordinator.attendance':('activities','Attendance'),
     'workspace.create_activity':('activities','Create Activity'), 'coordinator.edit_activity':('activities','Edit Activity'),
-    'events.opportunities':('activities','Activities'), 'events.opportunity_detail':('activities','Activity Details'),
+    'events.opportunities':('activities','Find activities'), 'events.opportunity_detail':('activities','Activity Details'),
     'events.register_for_event':('activities','Participation Agreement'),
     'workspace.reports':('reports','Reports'), 'workspace.report_results':('reports','Activity Accomplishments'),
     'workspace.activity_report':('reports','Combined Activity Report'),
@@ -211,7 +218,7 @@ PAGES = {
     'workspace.partners':('partners','Partner Agencies'), 'workspace.partner':('partners','Partner Agency'),
     'workspace.partner_new':('partners','Agency Details'), 'workspace.agreement_new':('partners','Add MOA'),
     'workspace.agreement_detail':('partners','MOA Details'), 'workspace.agreement_use':('partners','MOA Details'),
-    'workspace.registrations':('registrations','Registration History'), 'workspace.registration':('registrations','Registration Details'),
+    'workspace.registrations':('registrations','My activities'), 'workspace.registration':('registrations','Registration Details'),
     'workspace.volunteers':('overview','Volunteer Accounts'),
     'events.cancel_registration':('registrations','Withdraw From Activity'),
     'workspace.management':('management','Management'), 'workspace.categories':('management','Activity Categories'),
@@ -224,7 +231,7 @@ PAGES = {
     'workspace.draft_list':('drafts','Saved Drafts'), 'notifications.list_notifications':('notifications','Notifications'),
 }
 
-PAGES.update({'finding_reviews.detail':('follow_up','Finding Review'), 'workspace.follow_up':('follow_up','Needs Attention'), 'workspace.campus':('overview','Campus Workspace'),
+PAGES.update({'finding_reviews.detail':('follow_up','Finding Review'), 'workspace.follow_up':('follow_up','Needs Attention'), 'workspace.finding_advice':('follow_up','Prescriptive advice'), 'workspace.campus':('overview','Campus Workspace'),
               'workspace.recognition':('reports','Outstanding Recognition'), 'workspace.people_insights':('reports','People Insights'),
               'director.activity_calendar':('calendar','University Calendar'),'coordinator.activity_calendar':('calendar','Campus Calendar')})
 
@@ -277,7 +284,9 @@ def presentation_context():
         for value in request.args.getlist(key):
             if not value or value == 'all':
                 continue
-            display = value
+            display = value.strip() if endpoint == 'events.opportunities' else value
+            if endpoint == 'workspace.registrations' and key == 'status':
+                display = 'Withdrawn' if value == 'cancelled' else value.title()
             if key in ('campus', 'campus_id'):
                 from app.campuses import official_campus
                 campus = official_campus(int(value)) if value.isdigit() else None
@@ -312,8 +321,8 @@ def presentation_context():
     previous = request.args.get('return_to','').split('?',1)[0]
     return_label = next((label for prefix,label in [('/workspace/reports/results','Back to Report Results'),
         ('/workspace/reports/activities/','Back to Activity Report'),('/workspace/reports/aop','Back to Annual Plan Summary'),
-        ('/workspace/registrations/','Back to Registration'),('/workspace/registrations','Back to Registrations'),
-        ('/opportunities','Back to Activities'),('/volunteer_dash','Back to Dashboard'),
+        ('/workspace/registrations/','Back to Registration'),('/workspace/registrations','Back to My activities'),
+        ('/notifications','Back to Notifications'),('/opportunities','Back to Find activities'),('/volunteer_dash','Back to Home'),
         ('/workspace/campuses/','Back to Campus Workspace'),('/workspace/follow-up','Back to Needs Attention'),
         ('/workspace/activities','Back to Activities'),
         ('/director/calendar','Back to Calendar'),('/coordinator/calendar','Back to Calendar'),

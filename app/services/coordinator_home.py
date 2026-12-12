@@ -33,8 +33,8 @@ def overview(campus_id, year, quarter):
         event = row['event']
         attendance_missing = bool(hub_reports.attendance_gaps(event.id))
         queue.append(dict(reference=hub_tracking.reference_for_activity(event.id),
-            title=event.title, task='Record missing attendance' if attendance_missing else 'Complete activity evidence',
-            status='Ended incomplete', label='Record attendance' if attendance_missing else 'Complete evidence',
+            title=event.title, task='Review locked attendance gap' if attendance_missing else 'Complete activity evidence',
+            status='Ended incomplete', label='View attendance gap' if attendance_missing else 'Complete evidence',
             url=activity_url(event, 'attendance' if attendance_missing else 'documents'),
             note='; '.join(row['reasons'][:3]) +
                  (f"; {len(row['reasons']) - 3} more gaps" if len(row['reasons']) > 3 else '')))

@@ -6,7 +6,7 @@
 {% set na_scope = current_user.campus.name if current_user.campus else 'University-Wide' %}
 {% set na_your_action = queue_counts.your_action %}
 {% set na_waiting = queue_counts.waiting %}
-{% if current_user.role in ('coordinator', 'director', 'admin') and not request.args.get('review_tab') %}
+{% if current_user.role in ('coordinator', 'director', 'admin')  %}
 <div class="na-board">
   <header class="na-head">
     <div>
@@ -30,27 +30,37 @@
     <p>Missing reports are not automatically overdue; overdue requires a configured deadline.</p></aside>
 
   <section class="na-card" aria-labelledby="na-queue-title">
-    <div class="na-card-head"><h2 id="na-queue-title">{{ 'Your Action' if queue_tab=='your_action' else 'Waiting for Another Role' if queue_tab=='waiting' else 'Active Queue' }}</h2></div>
+    <div class="na-card-head"><h2 id="na-queue-title">{{ 'Your Action' if queue_tab=='your_action' else 'Waiting for Another Role' if queue_tab=='waiting' else 'Reviewed History' if queue_tab=='reviewed' else 'Active Queue' }}</h2></div>
     <nav class="na-tabs" aria-label="Queue views">
-      <a href="{{ query_url(remove=['queue_tab','review_tab','review_group','finding_type'],page=1) }}" {{ 'aria-current=page' if queue_tab=='active' }}>Active Queue <span>{{ queue_counts.active }}</span></a>
-      <a href="{{ query_url(queue_tab='your_action',page=1) }}" {{ 'aria-current=page' if queue_tab=='your_action' }}>Your Action <span>{{ na_your_action }}</span></a>
-      <a href="{{ query_url(queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for Another Role <span>{{ na_waiting }}</span></a>
-      <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}">Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
+      <a href="{{ query_url(remove=['queue_tab','review_tab'],page=1) }}" {{ 'aria-current=page' if queue_tab=='active' }}>Active Queue <span>{{ queue_counts.active }}</span></a>
+      <a href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}" {{ 'aria-current=page' if queue_tab=='your_action' }}>Your Action <span>{{ na_your_action }}</span></a>
+      <a href="{{ query_url(remove=['review_tab'],queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for Another Role <span>{{ na_waiting }}</span></a>
+      <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if queue_tab=='reviewed' }}>Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
     </nav>
-    <form class="na-search" method="get">
+    {% if reviews_ready %}
+    {{ categories() }}
+    {% if current_user.role=='director' %}
+    <div class="na-review-tools"><form method="get" class="needs-sort">{% from 'partials/filter_ui.html' import context_fields with context %}{{ context_fields(['sort','page','export']) }}<label for="needs-sort">Sort by</label><select id="needs-sort" name="sort" {{ 'disabled' if queue_tab=='reviewed' }}><option value="actionable" {{ 'selected' if request.args.get('sort','actionable')=='actionable' }}>Actionable first</option><option value="campus" {{ 'selected' if request.args.get('sort')=='campus' }}>Campus</option><option value="title" {{ 'selected' if request.args.get('sort')=='title' }}>Finding title</option></select><button class="na-button" {{ 'disabled' if queue_tab=='reviewed' }}>Sort</button></form><a class="na-button" href="{{ query_url(export='csv',page=1) }}">Export CSV</a></div>
+    {% endif %}{% endif %}
+    <form class="na-search" method="get">{% from 'partials/filter_ui.html' import context_fields with context %}{{ context_fields(['q','page']) }}
       <label class="sr-only" for="na-q">Search issue, campus or record</label>
       <input id="na-q" type="search" name="q" placeholder="Search issue, campus or record">
     </form>
     <div class="na-table-wrap" tabindex="0" role="region" aria-label="Actionable queue">
       <table><thead><tr><th scope="col">Record</th><th scope="col">Campus</th><th scope="col">Issue &amp; stage</th>
         <th scope="col">Waiting since</th><th scope="col">Responsible</th><th scope="col">Action</th></tr></thead><tbody>
-        {% for item in items %}<tr>
+        {% for item in (board_items if board_items is defined else items) %}<tr>
           <th scope="row">Q-{{ '%03d'|format((page-1)*5 + loop.index) }} <span class="na-meta">{{ finding_labels.get(item.code, item.code) }}</span></th>
-          <td>{{ item.campus.name if item.campus else 'University-Wide' }}</td>
+          <td>{{ item.campus.name if item.campus else item.campus_name|default('University-Wide',true) }}</td>
           <td><strong>{{ item.title }}</strong><span class="na-meta">{{ 'Annual Plan' if item.phase=='annual' else 'Past' if item.phase=='past' else 'Current' }}</span></td>
-          <td>{% if item.event %}{{ item.event.date.strftime('%d %b %Y') if item.event.date else 'Not recorded' }}{% else %}{{ scope }}{% endif %}</td>
-          <td>{{ 'Coordinator' if item.has_coordinator else 'Director' }}</td>
-          <td><a class="na-action" href="{{ item.url }}">Inspect</a></td>
+          <td>{% if item.event %}{{ item.event.date.strftime('%d %b %Y') if item.event.date else 'Not recorded' }}{% else %}{{ item.date_label|default(scope) }}{% endif %}</td>
+          <td>{{ 'Reviewed' if queue_tab=='reviewed' else 'Director' if current_user.role=='director' and queue_tab!='waiting' else 'Coordinator' if item.has_coordinator else 'Director' }}</td>
+          <td><a class="na-action" href="{{ item.url }}">{{ item.action_label|default('Inspect') }}</a>
+          {% if reviews_ready and current_user.role=='coordinator' and item.token is defined and queue_tab!='reviewed' %}
+          <details class="needs-complete"><summary>Mark reviewed</summary><form method="post" action="{{ url_for('finding_reviews.complete') }}{{ '?' ~ request.query_string.decode() if request.query_string else '' }}">
+            {% include 'partials/csrf_field.html' %}<input type="hidden" name="key" value="{{ item.key }}"><input type="hidden" name="token" value="{{ item.token }}"><input type="hidden" name="revision" value="{{ item.revision }}"><input type="hidden" name="version" value="{{ item.version }}">
+            <label>Review note<textarea name="assessment" minlength="10" maxlength="4000" required></textarea></label><label>Reason<select name="closure_reason" required><option value="">Choose reason</option><option value="evidence_completed">Evidence completed</option><option value="follow_up_no_longer_required">Follow-up no longer required</option></select></label><button class="na-button">Mark reviewed</button></form></details>
+          {% endif %}</td>
         </tr>{% else %}<tr><td colspan="6">No findings match this scope. Change the year or period, or clear the category filter.</td></tr>{% endfor %}
       </tbody></table>
     </div>

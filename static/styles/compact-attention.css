@@ -37,3 +37,9 @@ body.compact-attention-page { background: #f9f9ff; }
 .na-pages { display: flex; align-items: center; gap: 8px; }
 .na-pages a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border: 1px solid #c2c6d4; border-radius: 8px; color: #00408b; text-decoration: none; font-weight: 600; }
 @media (max-width: 760px) { .na-head { flex-direction: column; align-items: stretch; } .na-tiles { grid-template-columns: 1fr; } .na-foot { flex-direction: column; align-items: flex-start; } }
+
+.na-tabs a[aria-current="page"]{background:#d8e2ff;border-radius:6px 6px 0 0}.na-tabs a:focus-visible{outline:2px solid #00408b;outline-offset:2px}
+
+.na-review-tools,.na-review-tools form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.na-review-tools{justify-content:space-between;margin:12px 0}.na-review-tools select{min-height:44px}
+
+.na-action,.na-pages a{min-height:44px}.na-action:focus-visible,.na-button:focus-visible,.na-pages a:focus-visible{outline:2px solid #00408b;outline-offset:2px}

@@ -1,5 +1,60 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Local enhancements recheck, 12 December 2026
+
+- Rechecked the user's Enhancements.txt after they reported unfinished fixes.
+  Director generated-queue Inspect now opens prescriptive advice, including when
+  Finding Reviews is disabled. The queue uses one stable shell across active,
+  own-action, waiting and reviewed history, retaining enabled review tools.
+- Both roles now use shared Analytics navigation: Reports/Analytics on the left,
+  four mini-tabs on the right, selected state and stable placement across views.
+  Upload evidence opens the picker on repeated clicks. Ended document correction
+  requests are now blocked on the server and hidden in the UI. Home attendance-gap
+  actions describe the lock rather than asking for an impossible edit.
+- TypeScript/build, 11 focused tests, and desktop/mobile Playwright checks passed.
+  Existing Home labels, activity-detail scrolling, report Apply filters and
+  unpublished-call disabled/dimmed states were rechecked successfully.
+- Full item-by-item results: `docs/qa/ENHANCEMENTS_RECHECK_2026-12-12.md`.
+  Local preview refreshed on port 5000 using the same isolated demo database.
+  Changes are uncommitted; unrelated Volunteer/auth work remains in the tree.
+  Required-fields exposure and proposal schedule/location extraction remain pending.
+
+
+## Volunteer journey remake, 12 December 2026
+
+Local changes only. No commit, push, deployment, schema change or data reset. Preserve the independent Director edits below.
+
+1. **Shell and account entry.** Home, Find activities, My activities and Profile share the volunteer frame and responsive navigation. Header notifications and secondary support remain available. Account creation, policy gates, recovery and volunteer session expiry retain the internal destination. Passwords and participation consent stay out of drafts.
+2. **Discovery and joining.** Shared discovery filters, capacity and personal registration state drive the listing and JSON responses. Details lead to consent or the existing registration. Consent checks the displayed versions, uses the existing POST and verifies a lost response against the signed-in user's event registration. SQLite writes reserve the writer before capacity checks.
+3. **Participation.** Home shows the next commitment, month schedule, notifications and secondary recommendations. My activities owns history, filters and registration links. Attendance and registration are separate. Withdrawal rechecks eligibility at submission and retains historical cancellation decisions.
+4. **Account and supporting pages.** Profile returns to the relevant section, shows recommendation failures and explains participation levels. Volunteer notifications link to owned registrations or available activities. Signed external links support direct withdrawal with no sign-in or new signup form. Volunteers use the existing Jinja Saved Drafts page.
+5. **Audit.** Isolated SQLite fixtures and loopback Chromium with CSRF enabled. Public discovery through sign-in, consent, registration, filtered history and withdrawal passed with JavaScript enabled and disabled. The lost-response simulation committed the join, discarded its response and recovered the registration via GET. Signed-link withdrawal passed without JavaScript. Checked 1440, 1100, 390 and 360 px for page overflow and initial focus, plus keyboard traversal at 360 px. Reviewed Web Interface Guidelines and corrected signup overflow, font-dependent navigation icons, active contrast and focus spacing. Local database access was read-only for aggregate counts.
+
+Verification used the authentication, opportunity, registration, external advance registration, profile and notification/drafts suites followed by targeted reruns. All 11 new tests in tests/test_volunteer_journey.py passed, including concurrent last-place registration, changed requirements, account onboarding, expired recovery, rollback and ownership. Updated stale volunteer wording and redirect assertions. The legacy campus credit fixture now queries historical AOP results with an ended activity. TypeScript no-emit, Tailwind compilation to tmp, JavaScript syntax and git diff whitespace checks passed.
+
+Remaining limitations. The wider run was not green. Both cases of test_advance_registration_from_attendance_and_external_pages expect legacy staff pages that now redirect. test_draft_labels_order_scope_resume_and_upload_discard expects Coordinator draft rows in server HTML while the built staff workspace loads them client-side. Three retired cancellation-request tests are marked expected failures. Reruns were targeted, not a second complete suite. Browser checks used Chromium and fixture data. No live email delivery, production database concurrency or physical-device testing.
+
+## Local follow-up, 12 December 2026: external endorsement wording
+
+- User clarified that documents are prepared and approved outside the app; the
+  app stores copies and records their status. Updated consolidation package
+  actions and confirmation to “Record external endorsement,” removed A/B action
+  labels, and explained why an unchanged saved draft cannot be saved again.
+  The dialog explicitly confirms an external decision and explains version locking.
+  Matching fallback package copy, success message and new audit wording were updated.
+- Existing package status codes, permissions, source validation, locking and retry
+  behavior are preserved. Recorded-by is the app user recording the decision;
+  this change does not add an external signatory/date/reference capture form.
+- TypeScript, React build, whitespace checks and the endorsement retry/frozen
+  figures regression passed. Playwright checked the actual full-year draft at
+  1365px and 390px: dialog text, initial safe focus, Escape dismissal, saved-draft
+  explanation, no page errors and no page overflow. No endorsement was made.
+  Applied existing PSU typography/palette, native-dialog Modern Web Guidance and
+  Web Interface Guidelines. These follow-up changes are local and uncommitted.
+- The earlier requested activity-form simplification (expose required settings)
+  was interrupted before implementation and remains pending. Broader document
+  workflow alignment and the Home task-list plan also remain pending.
+
 ## Current handoff, 12 December 2026
 
 This checkpoint supersedes older local/publication and OVPREI workflow notes below.

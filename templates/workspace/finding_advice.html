@@ -1,0 +1,20 @@
+{% extends 'layouts/role_base.html' %}
+{% block title %}Prescriptive advice · PSU Volunteer Hub{% endblock %}
+{% block content %}
+<div class="na-board">
+  <header class="na-head"><div><h1>Prescriptive advice</h1><p>{{ item.event.title }} · {{ item.campus.name }}</p></div><a class="na-button" href="{{ back_url('workspace.follow_up') }}">Back to Needs Attention</a></header>
+  <section class="na-card"><h2>{{ item.title }}</h2><p>{{ item.evidence }}</p><h3>Recommended next step</h3><p>{{ advice }}</p>
+    <p>Advice does not change activity details, attendance or saved reports.</p>
+    {% if item.has_coordinator and current_user.role=='director' %}<form method="post" action="{{ url_for('director.campus_follow_up') }}" data-no-draft data-confirm="Send this finding to the campus Coordinator?">
+      {% include 'partials/csrf_field.html' %}
+      <input type="hidden" name="follow_up_campus_id" value="{{ item.campus.id }}">
+      <input type="hidden" name="goal_year" value="{{ year }}">
+      <input type="hidden" name="guidance_kind" value="{{ item.code }}">
+      <input type="hidden" name="guidance_event_id" value="{{ item.event.id }}">
+      <input type="hidden" name="report_scope" value="{{ item.scope_query|tojson|forceescape }}">
+      <input type="hidden" name="queue_return" value="{{ back_url('workspace.follow_up') }}">
+      <button class="na-button" type="submit">Notify Coordinator</button>
+    </form>{% elif not item.has_coordinator %}<p>No active Coordinator is assigned to this campus.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

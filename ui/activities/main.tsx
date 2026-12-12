@@ -1019,7 +1019,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       <div><div className="av-next-heading"><h3>{readiness.needs_action ? 'Next action' : 'Current status'}</h3><span className={`av-badge av-badge--${readiness.needs_action ? 'warning' : 'info'}`}>{nextIncomplete ? `Next incomplete: ${nextIncomplete}` : cancelled ? 'Read-only cancellation record' : readiness.ready ? 'Report readiness checks passed' : 'Activity schedule'}</span></div><p>{readiness.needs_action ? 'Blocker: ' : ''}{readableRequirement(cancelled ? readiness.cancellation_reason || 'Cancelled activity · Excluded from reporting' : readiness.blocker)}</p>{cancelled && <p className="av-task-note">Cancelled activities cannot be published, edited, or included in campus reports.</p>}</div>
       {!cancelled && detail !== readiness.section && <a className="ac-button" href={detailUrl(readiness.section)}>{readiness.ready ? 'View readiness' : readiness.action}</a>}
       {!cancelled && detail === 'results' && readiness.ready && <button className="ac-button" type="button" onClick={() => { const heading = document.getElementById(`activity-readiness-${selected.id}`); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: 'center' }); }}>View readiness</button>}
-      {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={() => { const disclosure = document.querySelector<HTMLDetailsElement>('.ac-refined .ev-mov-form.is-missing .ev-upload-choice'); if (disclosure) { disclosure.open = true; disclosure.querySelector<HTMLElement>('summary')?.focus(); disclosure.scrollIntoView({ block: 'center' }); } else document.getElementById('ev-mov-title')?.scrollIntoView({ block: 'center' }); }}>Complete evidence</button>}
+      {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={() => { const disclosure = document.querySelector<HTMLDetailsElement>('.ac-refined .ev-mov-form.is-missing .ev-upload-choice'); if (disclosure) { disclosure.open = true; disclosure.querySelector<HTMLElement>('summary')?.focus(); disclosure.scrollIntoView({ block: 'center' }); disclosure.querySelector<HTMLInputElement>('input[type=file]')?.click(); } else document.getElementById('ev-mov-title')?.scrollIntoView({ block: 'center' }); }}>Complete evidence</button>}
       {draft && detail === 'summary' && <button className="ac-button" type="button" onClick={() => { const heading = document.getElementById(`publication-checks-${selected.id}`); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: 'center' }); }}>Review &amp; publish</button>}
     </section>}
 
@@ -1220,7 +1220,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const ended = Boolean(selected.readiness?.ended);
   const canEdit = role === 'coordinator' && selected.status !== 'cancelled' && !ended;
   const canUpload = role === 'coordinator' && selected.status !== 'cancelled';
-  const canReview = (role === 'director' || role === 'admin') && selected.status !== 'cancelled';
+  const canReview = (role === 'director' || role === 'admin') && selected.status !== 'cancelled' && !ended;
   const EvidenceContext = role === 'coordinator' ? 'details' : 'div';
   const UploadSection = role === 'coordinator' ? 'details' : 'section';
   const ResultsSection = role === 'coordinator' ? 'details' : 'div';
@@ -1276,7 +1276,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                     }}>View Document</button> : null}
                   {canUpload && (!ended || !uploaded && (row.status === 'required' || row.kind === 'terminal_report')) && row.status !== 'not_applicable' && data.upload_url && <details className="ev-upload-choice"><summary onClick={event=>{
                     const disclosure=event.currentTarget.parentElement as HTMLDetailsElement;
-                    if (!disclosure.open) { event.preventDefault(); disclosure.open=true; disclosure.querySelector<HTMLInputElement>('input[type=file]')?.click(); }
+                    event.preventDefault(); disclosure.open=true; disclosure.querySelector<HTMLInputElement>('input[type=file]')?.click();
                   }}>{uploaded ? 'Replace file' : 'Upload evidence'}</summary><ActionForm className="ev-mov-upload-form"
                     action={data.upload_url} csrf={csrf} label="Save file" onSaved={onSaved}>
                     <input type="hidden" name="category" value={row.kind} />

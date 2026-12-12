@@ -42,6 +42,9 @@ def source_available(snapshot):
 def queue_view(args):
     data=service.canonical(args)
     tab=args.get('review_tab','reviewed' if current_user.role=='coordinator' else 'active')
+    queue_tab = 'reviewed' if tab == 'reviewed' else args.get('queue_tab', 'active')
+    if queue_tab not in ('active', 'your_action', 'waiting', 'reviewed'):
+        abort(400, description='Choose a listed queue view.')
     group=args.get('review_group','')
     code=args.get('finding_type','')
     if (tab not in ('active','reviewed') or group not in ('',*service.GROUPS) or code not in ('',*service.FINDING_LABELS)
@@ -56,6 +59,7 @@ def queue_view(args):
         active_rows=service.active_items(data)
         history=service.history_query(data)
         presentation['tab_counts']=dict(active=len(active_rows),reviewed=history.count())
+        queue_counts = dict(active=len(active_rows), your_action=sum(row['status'] != 'follow_up_sent' for row in active_rows), waiting=sum(row['status'] == 'follow_up_sent' for row in active_rows))
         if tab=='active':
             presentation['category_counts']={key:sum(row['group']==key for row in active_rows) for key in service.GROUPS}
         else:
@@ -67,6 +71,8 @@ def queue_view(args):
         items=active_rows if director else service.active_items(data)
         if group:items=[i for i in items if i['group']==group]
         if code:items=[i for i in items if i['snapshot']['code']==code]
+        if director and queue_tab == 'your_action':items=[i for i in items if i['status'] != 'follow_up_sent']
+        elif director and queue_tab == 'waiting':items=[i for i in items if i['status'] == 'follow_up_sent']
         if director:
             items.sort(key=lambda row: ((not row['can_follow_up'],not row['changed']) if sort=='actionable' else ()) +
                 ((row['snapshot']['campus'].casefold(),row['snapshot']['title'].casefold()) if sort!='title' else
@@ -102,7 +108,36 @@ def queue_view(args):
             writer.writerow([csv_safe(value) for value in values])
         return Response(stream.getvalue(),mimetype='text/csv',headers={'Content-Disposition':f'attachment; filename="needs-attention-{data["year"]}-{tab}.csv"'})
     review_keys={row.id:row.finding_key for row in FindingReview.query.filter(FindingReview.id.in_([i.review_id for i in items])).all()} if tab=='reviewed' else {}
-    template='workspace/director_review_queue.html' if director else 'workspace/coordinator_review_queue.html' if current_user.role=='coordinator' else 'workspace/review_queue.html'
+    if current_user.role in ('director', 'coordinator'):
+        if not director:
+            active_generated = service.generated(data)
+            closed_keys = {row.finding_key for row in FindingReview.query.filter_by(status='closed', campus_id=current_user.campus_id).all()}
+            active_generated = [row for row in active_generated if row['key'] not in closed_keys]
+            queue_counts = dict(active=len(active_generated), your_action=len(active_generated), waiting=0)
+        from app.services.activity_workflow import local_now
+        now = local_now()
+        events = {row['event'].id: row['event'] for row in data['rows']}
+        normalized = []
+        for row in items:
+            snap = row['snapshot'] if tab == 'active' else row.content['snapshot']
+            href = (url_for('finding_reviews.detail', key=row['key'], source=row['token'], return_to=request.full_path.rstrip('?'))
+                    if tab == 'active' else url_for('finding_reviews.detail', key=review_keys[row.review_id], occurrence=row.id, return_to=request.full_path.rstrip('?')))
+            phase = ('annual' if snap['code'] in service.ANNUAL else
+                     'past' if (snap.get('activity_date') or '') < now.isoformat() else 'current')
+            board_item = dict(row) if tab == 'active' else {}
+            board_item.update(code=snap['code'], title=snap['title'], event=events.get(snap.get('event_id')),
+                campus_name=snap['campus'], has_coordinator=True, phase=phase,
+                date_label=snap.get('activity_date') or snap['scope'], url=href,
+                action_label='View assessment' if tab == 'reviewed' else 'Inspect')
+            normalized.append(board_item)
+        return render_template('workspace/follow_up.html', **data, items=items, board_items=normalized,
+            finding_type=code, finding_label=service.FINDING_LABELS.get(code), reviews_ready=True,
+            reviewed_count=presentation['tab_counts']['reviewed'], queue_counts=queue_counts, queue_tab=queue_tab,
+            review_group=group, groups=service.GROUPS, finding_labels=service.FINDING_LABELS,
+            category_counts=presentation['category_counts'], total=total, page=page, pages=pages,
+            first_row=(page-1)*page_size+1 if total else 0, last_row=min(page*page_size,total), page_size=page_size,
+            tab_counts=presentation['tab_counts'])
+    template='workspace/review_queue.html'
     return render_template(template,**data,review_tab=tab,review_group=group,review_keys=review_keys,finding_labels=service.FINDING_LABELS,
         finding_type=code,groups=service.GROUPS,items=items,total=total,page=page,pages=pages,page_size=page_size,reasons=service.REASONS,**presentation)
 

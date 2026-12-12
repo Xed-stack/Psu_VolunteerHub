@@ -86,23 +86,23 @@ def test_coordinator_reviewed_queue_uses_five_rows_and_read_only_actions(client,
     expected = len(cases)
     sign_in(client, actors)
     response, data = screen(client, app, '/workspace/follow-up?period=all&review_tab=reviewed')
-    surface = reviewed_desktop(parse_html(response.text))
+    surface = active_board(parse_html(response.text))
     assert data['page_size'] == 5 and data['total'] == expected
     assert data['pages'] == max(1, (expected + 4) // 5)
     assert data['tab_counts']['reviewed'] == expected and sum(data['category_counts'].values()) == expected
     _, generated = screen(client, app, '/workspace/follow-up?period=all')
     assert generated['reviewed_count'] == expected
-    assert len(surface.one('ul', **{'class': 'needs-queue'}).all('li')) == 5
+    assert len(surface.all('a', **{'class': 'na-action'})) == 5
     assert 'Export CSV' not in surface.text and 'Remind Coordinator' not in surface.text
-    actions = surface.all('a', **{'class': 'btn btn--primary'})
-    assert len(actions) == 5 and all(action.text == 'View Assessment' for action in actions)
-    assert any(current.text.startswith('Reviewed Recommendations')
+    actions = surface.all('a', **{'class': 'na-action'})
+    assert len(actions) == 5 and all(action.text == 'View assessment' for action in actions)
+    assert any(current.text.startswith('Reviewed History')
                for current in surface.all('a', **{'aria-current': 'page'}))
 
 
 def test_director_review_queue_keeps_director_actions(client, app, review_case):
     response, data = screen(client, app, '/workspace/follow-up?period=all')
-    surface = reviewed_desktop(parse_html(response.text))
-    assert surface.one('nav', **{'aria-label': 'Director Review Views'})
+    surface = active_board(parse_html(response.text))
+    assert surface.one('nav', **{'aria-label': 'Queue views'})
     assert surface.one('form', **{'class': 'needs-sort'})
     assert 'Export CSV' in surface.text and data['page_size'] == 5

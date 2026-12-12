@@ -136,8 +136,8 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       if(params.get('source_category')) next.searchParams.set('source_category',params.get('source_category')!);
       history.replaceState(null,'',next);
       setFeedback({tone:'success',title:`Saved ${body.reference} · v${body.version}`,message:action===data.consolidation_save_url
-        ? 'The saved source versions and university totals have been refreshed. This action did not endorse or submit the package.'
-        : 'The recorded package stage, dates and references have been refreshed.'});
+        ? 'The saved source versions and university totals have been refreshed. External endorsement has not been recorded.'
+        : 'External endorsement recorded. This saved version is now locked; later changes require a revised package.'});
     } catch(failure) {
       setFeedback({tone:'error',title:'Unable to confirm the package action',message:`${failure instanceof Error && !(failure instanceof DOMException) && !(failure instanceof SyntaxError) ? failure.message : 'Connection interrupted.'} Your selection and entered values have been retained. Retry checks the saved request before repeating it.`});
       setRetry({action,form,label,element});
@@ -172,7 +172,7 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
           <option value="0">Full year</option>{[1,2,3,4].map(q=><option key={q} value={q}>Q{q} ({['Jan–Mar','Apr–Jun','Jul–Sep','Oct–Dec'][q-1]})</option>)}</select></label><button className="uc-button" disabled={Boolean(busy)}>Apply</button></form>
         <div className="uc-package-filter"><label htmlFor="uc-saved-package">Saved package</label><select id="uc-saved-package" value={pack?.id||''} disabled={Boolean(busy)} onChange={event=>navigate(url(Number(event.target.value)||undefined))}>
           <option value="">New package — no saved version selected</option>{meta.packages.map(row=><option key={row.id} value={row.id}>{row.reference} · v{row.version} · {period(row.year,row.quarter)} · {row.historical?'Historical · ':''}{row.status}</option>)}</select></div></div>
-      <ol className="uc-steps" aria-label="Package workflow">{['Select sources','Save package','Director endorsement'].map((label,index)=>{
+      <ol className="uc-steps" aria-label="Package workflow">{['Select sources','Save package','Record external endorsement'].map((label,index)=>{
         const recorded=index<done && !(index===0 && !pack);const current=!historical && index===currentStep && currentStep<3;
         return <li key={label} className={current?'is-current':recorded?'is-done':''} aria-current={current?'step':undefined}><span aria-hidden="true">{recorded?'✓':index+1}</span><div>{index+1}. {label}<small>{current?'Current step':recorded?'Recorded':historical?'Not recorded':'Upcoming'}</small></div></li>;
       })}</ol></section>
@@ -206,11 +206,11 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       {activeTab==='summary'&&(frozen.category_totals||[]).length>0&&<details className="uc-categories"><summary>Saved indicator category breakdown</summary><p>Categories can overlap. Each value comes from this saved package.</p><dl>{frozen.category_totals.map((row:{code:string;label:string;count:number})=><div key={row.code}><dt>{row.code} · {row.label}</dt><dd>{shown(row.count)} activities</dd></div>)}</dl></details>}
     </section>}
     {(pack || meta.candidates.length>0) && <section className="uc-panel"><div className="uc-section-head"><h2>Package actions</h2><Badge tone={locked?'success':''}>{historical?'Historical · Read-only':locked?meta.stage:'Draft workflow'}</Badge></div>
-      <p>{historical?'This historical version is read-only.':locked?'Source membership and totals are frozen. Download the activity CSV for external reporting.':'Save the selected eligible sources as a draft before endorsing. Endorsement freezes the package and its exact source versions.'}</p>
-      <div className="uc-decision-grid"><section className="uc-subpanel"><h3>A. Save package &amp; B. Endorse package</h3><p>Saving creates a saved draft version without endorsing or submitting it.</p>
-        <div className="uc-actions"><button className="uc-button" disabled={!canSave||!csrf} onClick={save}>{busy==='Saving package'?'Saving package…':revise?'Save revised draft':'Save package'}</button><button className="uc-button is-quiet" disabled={!canEndorse||!csrf} onClick={()=>dialog.current?.showModal()}>Endorse package</button></div>
-        {sourceDirty&&<p>Save source changes before endorsement.</p>}{locked&&!historical&&isDirector&&<a className="uc-revise" href={`${url(pack?.id)}&revise=1`}>Prepare a revised package draft</a>}
-        {pack?.status==='endorsed'&&<p>Endorsed by {shown(frozen.endorsed_by)} · {date(frozen.endorsed_at||null)}</p>}</section>
+      <p>{historical?'This historical version is read-only.':locked?'Source membership and totals are frozen. Download the activity CSV for external reporting.':'Save the selected sources, then record the endorsement completed outside the system. Recording it locks this package and its exact source versions.'}</p>
+      <div className="uc-decision-grid"><section className="uc-subpanel"><h3>Save package and record external endorsement</h3><p>Save package stores your source selection and totals. Record external endorsement only after the endorsement is completed outside the system.</p>
+        <div className="uc-actions"><button className="uc-button" disabled={!canSave||!csrf} onClick={save}>{busy==='Saving package'?'Saving package…':revise?'Save revised draft':'Save package'}</button><button className="uc-button is-quiet" disabled={!canEndorse||!csrf} onClick={()=>dialog.current?.showModal()}>Record external endorsement</button></div>
+        {sourceDirty&&<p>Save your source changes before recording external endorsement.</p>}{pack?.status==='draft'&&!sourceDirty&&!revise&&<p>This draft is already saved. Change the source selection to save a revised draft.</p>}{locked&&!historical&&isDirector&&<a className="uc-revise" href={`${url(pack?.id)}&revise=1`}>Prepare a revised package draft</a>}
+        {pack?.status==='endorsed'&&<p>Endorsement recorded by {shown(frozen.endorsed_by)} · {date(frozen.endorsed_at||null)}</p>}</section>
         {(submission || receipt) && <section className="uc-subpanel"><h3>Historical OVPREI records</h3>
           {submission && <p>Submission {submission.reference} · {date(submission.date)}</p>}
           {receipt && <p>Receipt {receipt.reference} · {date(receipt.date)}</p>}
@@ -220,10 +220,10 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       <div className="uc-table" tabIndex={0} role="region" aria-label="Saved package versions"><table><thead><tr>{['Package reference','Version','Period','Status','Saved by / date','Action'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{meta.packages.map(row=><tr key={row.id} className={row.id===pack?.id?'is-selected':''}>
         <th scope="row" className="uc-ref">{row.reference}</th><td>v{row.version}</td><td>{period(row.year,row.quarter)}</td><td><Badge tone={row.raw_status==='endorsed'?'success':''}>{row.historical?'Historical · ':''}{row.status}</Badge></td><td>{row.actor||'Not recorded'} · {date(row.saved_on)}</td><td><a href={url(row.id)}>Open exact version</a></td></tr>)}{!meta.packages.length&&<tr><td colSpan={6}>No saved university packages for this period.</td></tr>}</tbody></table></div>
       {meta.history.length>0&&<details className="uc-history"><summary>Recorded decisions for {pack?.reference}</summary><ol>{meta.history.map(entry=><li key={entry.id}><strong>v{entry.version} · {entry.note}</strong><span>{entry.actor} · {date(entry.date)}</span>{entry.reason&&<p>{entry.reason}</p>}</li>)}</ol></details>}</section>}
-    <dialog ref={dialog} className="uc-confirm" aria-labelledby="uc-confirm-title"><h1 id="uc-confirm-title">Endorse this package?</h1><p>{pack?.reference} · v{pack?.version} · {period(meta.year,meta.quarter)}</p>
-      <p>This freezes the saved totals and {pack?.sources.length||0} exact source versions. Later changes require a revised package. This does not record OVPREI submission.</p>
+    <dialog ref={dialog} className="uc-confirm" aria-labelledby="uc-confirm-title" aria-describedby="uc-confirm-description"><h1 id="uc-confirm-title">Record external endorsement?</h1><p>{pack?.reference} · v{pack?.version} · {period(meta.year,meta.quarter)}</p>
+      <p id="uc-confirm-description">Confirm that endorsement was completed outside the system for this package. This records your confirmation and locks the saved totals and {pack?.sources.length||0} exact source versions. Later changes require a revised package. Prepare and submit the OVPREI report outside the system.</p>
       <form method="dialog"><button autoFocus className="uc-button is-quiet" value="cancel">Keep reviewing</button><button className="uc-button" value="endorse" onClick={()=>{
-        if(!canEndorse||!pack?.endorse_url) return;void mutate(pack.endorse_url,new FormData(),'Endorsing package');
-      }}>Confirm endorsement</button></form></dialog>
+        if(!canEndorse||!pack?.endorse_url) return;void mutate(pack.endorse_url,new FormData(),'Recording external endorsement');
+      }}>Record endorsement</button></form></dialog>
   </div>;
 }

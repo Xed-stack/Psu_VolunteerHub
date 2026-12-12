@@ -254,7 +254,7 @@ def drafts(key):
 def draft_list():
     from app.ui import staff_vite_entry
     entry = staff_vite_entry('ui/staff/main.tsx')
-    if entry:
+    if entry and current_user.role != 'volunteer':
         return render_template('workspaces/react_staff.html',
                                ui_page_title='Saved Drafts', staff_title='Saved Drafts',
                                staff_screen='drafts',
@@ -1131,6 +1131,33 @@ def reports():
     return render_template('workspace/reports.html')
 
 
+@workspace_bp.route('/follow-up/advice')
+@login_required
+@roles_required('director', 'admin')
+def finding_advice():
+    from app.services.workspace_reports import follow_up_items
+    from app.services.staff_overview import FINDING_LABELS
+    event_id = request.args.get('event_id', type=int)
+    code = request.args.get('finding_type', '')
+    if not event_id or code not in FINDING_LABELS:
+        abort(400, description='Choose an activity finding from Needs Attention.')
+    event = owned_event(event_id)
+    data = report_data()
+    item = next((row for row in follow_up_items(data)
+                 if row.get('event') is not None and row['event'].id == event.id and row['code'] == code), None)
+    if item is None:
+        abort(404, description='This finding is no longer present in the selected scope.')
+    advice = {
+        'record_attendance': 'Ask the campus Coordinator to record attendance during the event window, before it ends.',
+        'pending_attendance': 'Attendance is locked. Keep the missing outcomes visible and ask the Coordinator to document the gap. Do not infer absence or change historical attendance.',
+        'schedule_limit': 'Attendance remains read-only because the end time was not recorded. Ask the Coordinator to document the limitation and include an exact end time when planning future activities.',
+        'missed_targets': 'Review participant outreach, timing and the recorded target with the campus Coordinator before planning the next activity. Do not change the completed activity to match its target.',
+        'low_attendance': 'Review participant reminders, access and scheduling with the campus Coordinator. The recorded rate is a signal for discussion, not proof of a cause.',
+    }
+    return render_template('workspace/finding_advice.html', item=item,
+                           advice=advice.get(code, 'Review the evidence with the campus Coordinator.'), **data)
+
+
 @workspace_bp.route('/follow-up')
 @login_required
 @roles_required('director', 'admin', 'coordinator')
@@ -1147,8 +1174,8 @@ def follow_up():
     review_group=request.args.get('review_group','')
     if len(request.args.getlist('review_group'))>1 or review_group not in ('',*finding_reviews.GROUPS):
         abort(400,description='Choose a listed review category.')
-    queue_tab = request.args.get('queue_tab', 'active')
-    if queue_tab not in ('active', 'your_action', 'waiting'):
+    queue_tab = 'reviewed' if request.args.get('review_tab') == 'reviewed' else request.args.get('queue_tab', 'active')
+    if queue_tab not in ('active', 'your_action', 'waiting', 'reviewed'):
         abort(400, description='Choose a listed queue view.')
     data = report_data()
     reviewed_count = (finding_reviews.history_query(finding_reviews.canonical(request.args)).count()
@@ -1186,6 +1213,8 @@ def follow_up():
         items = [item for item in items if item['has_coordinator']]
     elif queue_tab == 'waiting':
         items = [item for item in items if not item['has_coordinator']]
+    elif queue_tab == 'reviewed':
+        items = []
     # The queue is bounded in the UI even when the report scope spans many years.
     page = request.args.get('page',1,type=int)
     if page is None or page < 1:
@@ -1729,6 +1758,9 @@ def request_activity_correction(event_id):
     from app.models.simple_hub import ActivityEvidenceDecision
     from app.services.hub_reports import FORM_KINDS
     event = owned_event(event_id)
+    from app.services.activity_workflow import activity_ended
+    if activity_ended(event):
+        abort(409, description='Ended activity documents are read-only. Give the campus Coordinator prescriptive advice instead.')
     kind = request.form.get('kind', '').strip()
     milestone_id = request.form.get('milestone_id', type=int)
     reason = request.form.get('reason', '').strip()[:2000]
@@ -1855,6 +1887,23 @@ def run_import(kind, path, dry_run):
 @role_required('volunteer')
 def registrations():
     query = Registration.query.filter_by(user_id=current_user.id).join(Event)
+    has_records = db.session.query(query.exists()).scalar()
+    query = query.options(joinedload(Registration.event).joinedload(Event.campus),
+                          joinedload(Registration.attendance_record))
+    view = request.args.get('view', 'all')
+    now = local_now()
+    if view == 'upcoming':
+        query = query.filter(Event.lifecycle_status == 'approved', Event.date > now,
+                             Registration.status.in_(('pending', 'confirmed')))
+    elif view == 'past':
+        query = query.filter(Event.end_date <= now, Event.lifecycle_status == 'approved',
+                             Registration.status != 'cancelled')
+    elif view == 'withdrawn':
+        query = query.filter(Registration.status == 'cancelled')
+    elif view == 'cancelled':
+        query = query.filter(Event.lifecycle_status == 'cancelled')
+    else:
+        view = 'all'
     search = request.args.get('q', '').strip()[:200]
     if search:
         query = query.filter(Event.title.icontains(search, autoescape=True))
@@ -1894,7 +1943,8 @@ def registrations():
     pagination = db.paginate(query.statement, per_page=15, max_per_page=15, error_out=False)
     categories = [r[0] for r in db.session.query(Event.category).join(Registration).filter(
         Registration.user_id == current_user.id,Event.category.isnot(None)).distinct().order_by(Event.category)]
-    return render_template('workspace/registrations.html', pagination=pagination,
+    return render_template('workspace/registrations.html', pagination=pagination, view=view,
+                           has_records=has_records, now=now,
                            categories=categories,campuses=Campus.query.order_by(Campus.name).all())
 
 

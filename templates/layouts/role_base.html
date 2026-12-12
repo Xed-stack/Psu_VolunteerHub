@@ -1,8 +1,9 @@
+{% from 'partials/volunteer_icon.html' import icon as nav_icon with context %}
 {% set reporting_page = request.endpoint in ['coordinator.coordinator_dash', 'coordinator.analytics', 'director.director_dash', 'director.analytics'] %}
 {% set compact_home_page = request.endpoint == 'workspaces.home' %}
 {% set compact_proposals_page = request.endpoint == 'workspaces.annual' %}
 {% set compact_workspace_page = request.endpoint and (request.endpoint.startswith(('workspaces.', 'calendar_workspace.', 'goals.', 'workspace.', 'coordinator.', 'director.', 'events.', 'volunteer.')) or compact_home_page or compact_proposals_page) %}
-{% set compact_attention_page = request.endpoint == 'workspace.follow_up' %}
+{% set compact_attention_page = request.endpoint in ('workspace.follow_up', 'workspace.finding_advice') %}
 {% set compact_volunteer_page = request.endpoint in ('events.volunteer_dash', 'events.opportunities', 'workspace.registrations', 'volunteer.profile_page') %}
 <!DOCTYPE html>
 <html lang="en">
@@ -30,6 +31,7 @@
   {% if compact_workspace_page %}<link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-home.css') }}">{% endif %}
   {% if compact_attention_page %}<link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-attention.css') }}">{% endif %}
   {% if compact_volunteer_page %}<link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-volunteer.css') }}">{% endif %}
+  {% if current_user.role == 'volunteer' %}<link rel="stylesheet" href="{{ url_for('static', filename='styles/volunteer-journey.css') }}">{% endif %}
   </head>
   <body
     class="role-page role-page--{{ current_user.role }}{{ ' reporting-page' if reporting_page }}{{ ' compact-home-page' if compact_workspace_page }}{{ ' compact-proposals-page' if compact_proposals_page }}{{ ' compact-attention-page' if compact_attention_page }}{{ ' compact-volunteer-page' if compact_volunteer_page }}"
@@ -56,7 +58,7 @@
           aria-controls="roleSidebar"
           aria-expanded="false"
         >
-          <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+          {{ nav_icon('menu') }}
         </button>
         {% block header_context %}<div class="role-topbar__title"><strong>{% block header_title %}{{ ui_page_title }}{% endblock %}</strong><span>{% block header_subtitle %}{{ 'University Office' if current_user.role in ['director','admin'] else current_user.campus.name if current_user.campus else 'Campus Not Assigned' }}{% endblock %}</span></div>{% endblock %}
         <div class="role-topbar__actions">
@@ -65,7 +67,7 @@
             href="{{ url_for('notifications.list_notifications') }}"
             aria-label="Notifications"
           >
-            <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+            {{ nav_icon('notifications') }}
             <span class="role-topbar__notification-label">Notifications</span>
             {% if unread_notifications %}<span class="notification-badge" aria-hidden="true">{{ unread_notifications }}</span>{% endif %}
           </a>
