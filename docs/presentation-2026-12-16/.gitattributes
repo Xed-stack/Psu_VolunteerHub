@@ -1,0 +1,5 @@
+* binary
+*.py text
+*.md text
+*.txt text
+*.cmd text
