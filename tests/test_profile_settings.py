@@ -61,6 +61,7 @@ def test_campus_preserves_history_and_event_credit(app, client, member):
         new_id, college, campus_name = campus.id, campus_affiliations(campus)[0], campus.name
         activity = db.session.get(Event, 1)
         activity.date = datetime.now()-timedelta(hours=1)
+        activity.end_date = datetime.now()-timedelta(minutes=5)
         hosting_campus = activity.campus_id
         registration = Registration(user_id=member, event_id=1, status='completed')
         db.session.add(registration)
@@ -72,7 +73,7 @@ def test_campus_preserves_history_and_event_credit(app, client, member):
         goal = target(campus=hosting_campus, basis='unique_attendees', value=1)
         db.session.add(AnnualActivityMapping(target_id=goal.id, event_id=1))
         db.session.commit()
-        assert summary(campus_id=hosting_campus)['met'] == 1
+        assert summary(campus_id=hosting_campus, historical=True)['met'] == 1
     response = client.post('/profile/campus', data=dict(campus_id=new_id, college_affiliation=college))
     assert response.status_code == 303
     with app.app_context():
@@ -81,7 +82,7 @@ def test_campus_preserves_history_and_event_credit(app, client, member):
         assert db.session.get(Event, 1).campus_id == hosting_campus
         assert db.session.get(Registration, registration_id).certificate_eligible
         assert db.session.get(Attendance, attendance_id).status == 'present'
-        assert summary(campus_id=hosting_campus)['met'] == 1
+        assert summary(campus_id=hosting_campus, historical=True)['met'] == 1
         audit = AuditLog.query.filter_by(action='profile_campus_changed').one()
         assert json.loads(audit.details) == dict(campus_from=1, campus_to=new_id)
     assert campus_name.encode() in client.get('/profile').data

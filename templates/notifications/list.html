@@ -27,7 +27,8 @@
       <div class="inbox-row__body">
         <div class="inbox-row__identity"><span class="inbox-state {{ 'inbox-state--unread' if not note.is_read else '' }}">{{ 'Unread' if not note.is_read else 'Read' }}</span><h2 id="notification-{{ note.id }}">{{ note.title }}</h2></div>
         <p class="inbox-message">{{ guidance_content[note.id].text }}</p>
-        {% if guidance_content[note.id].url %}<a class="inbox-link" href="{{ guidance_content[note.id].url }}">Review Campus Records<span class="sr-only"> for {{ note.title }}</span></a>{% endif %}
+        {% if guidance_content[note.id].url %}<a class="inbox-link" href="{{ guidance_content[note.id].url }}">{{ guidance_content[note.id].label or 'Review Campus Records' }}<span class="sr-only"> for {{ note.title }}</span></a>{% endif %}
+        {% if guidance_content[note.id].unavailable %}<p>Linked activity unavailable.</p>{% endif %}
         <div class="inbox-time">{{ record_time(note.created_at) }}</div>
       </div>
       {% if not note.is_read %}<form class="inbox-row__actions" method="post" action="{{ url_for('notifications.mark_read', notification_id=note.id, view=view, page=pagination.page) }}" data-no-draft>
@@ -42,7 +43,7 @@
   <section class="inbox-empty" aria-labelledby="notifications-empty">
     <h2 id="notifications-empty">{{ 'You’re All Caught Up' if view == 'unread' else 'No Notifications Yet' }}</h2>
     <p>{{ 'You have no unread notifications. Previous updates are available in All.' if view == 'unread' else 'Activity and account updates will appear here when they are available.' }}</p>
-    <a class="btn btn--outline" href="{{ url_for('notifications.list_notifications', view='all') if view == 'unread' else url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspace.overview') }}">{{ 'View All Notifications' if view == 'unread' else 'Back to Dashboard' if current_user.role == 'volunteer' else 'Back to Overview' }}</a>
+    <a class="btn btn--outline" href="{{ url_for('notifications.list_notifications', view='all') if view == 'unread' else url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspace.overview') }}">{{ 'View All Notifications' if view == 'unread' else 'Back to Home' if current_user.role == 'volunteer' else 'Back to Overview' }}</a>
   </section>
   {% endif %}
 </div>

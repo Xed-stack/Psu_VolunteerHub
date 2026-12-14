@@ -3,7 +3,7 @@ from app.annual_goals import summarize
 
 
 FINDING_LABELS = {
-    'record_attendance': 'Ongoing Activities Need Attendance',
+    'record_attendance': 'Activities With Attendance Due',
     'pending_attendance': 'Ended Activities Have Unrecorded Attendance',
     'schedule_limit': 'Activities Have Incomplete Schedules',
     'no_targets': 'Campuses Have No AOP Commitments',

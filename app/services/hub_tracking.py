@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.models import db
 from app.models.event import Campus
 from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
-                                   ProposalMasterlist, ApprovalRecord, HubActivityLink,
+                                   ProposalMasterlist, ProposalMasterlistItem, ApprovalRecord, HubActivityLink,
                                    HubReport, WorkflowAction, TRACKED_MODELS)
 
 # stage, responsible role, next action
@@ -218,12 +218,38 @@ def reference_for_activity(event_id):
     return link.reference if link else f'Legacy activity {event_id}'
 
 
+def correction_deadline(proposal):
+    if proposal.return_deadline:
+        return datetime.combine(proposal.return_deadline.date(), datetime.max.time()).replace(microsecond=0)
+
+
+def revision_open(proposal, call):
+    from app.services.activity_workflow import local_now
+    if proposal.status != 'returned' or not call or not call.is_open:
+        return False
+    if proposal.return_deadline:
+        return local_now().date() <= proposal.return_deadline.date()
+    return not call.deadline_at or datetime.utcnow() <= call.deadline_at
+
+
 def newer_proposal_revision(proposal):
     return DepartmentProposal.query.filter(
         DepartmentProposal.receipt_token == proposal.receipt_token,
         DepartmentProposal.campus_id == proposal.campus_id,
         DepartmentProposal.version > proposal.version,
     ).order_by(DepartmentProposal.version.desc()).first()
+
+
+def active_memberships(proposal_ids, exclude=None, lock=False):
+    query = db.session.query(ProposalMasterlistItem.proposal_id, ProposalMasterlist.id).join(
+        ProposalMasterlist, ProposalMasterlistItem.masterlist_id == ProposalMasterlist.id).filter(
+        ProposalMasterlistItem.proposal_id.in_(proposal_ids),
+        ProposalMasterlist.status.in_(('draft', 'endorsed', 'confirmed')))
+    if exclude is not None:
+        query = query.filter(ProposalMasterlist.id != exclude)
+    if lock:
+        query = query.with_for_update()
+    return dict(query.all())
 
 
 def masterlist_readiness(masterlist):
@@ -239,6 +265,8 @@ def masterlist_readiness(masterlist):
     checks = [dict(key='membership', label='At least one eligible revision included', ok=bool(items)),
               dict(key='scope', label='Included revisions belong to this campus and call', ok=scope_ok),
               dict(key='revisions', label='Exact revisions remain valid for endorsement', ok=revisions_ok)]
+    if masterlist.status in ('draft', 'endorsed') and active_memberships([item.proposal_id for item in items], masterlist.id):
+        checks.append(dict(key='duplicate', label='A revision belongs to another active masterlist', ok=False))
     return dict(checks=checks, can_endorse=masterlist.status == 'draft' and all(row['ok'] for row in checks))
 
 
@@ -267,3 +295,12 @@ def next_reference(model, prefix, year=None):
     while f'{stem}-{sequence:04d}' in used:
         sequence += 1
     return f'{stem}-{sequence:04d}'
+
+
+def reserve_sqlite_writer():
+    # SQLite ignores FOR UPDATE. Reserve its writer before reading the retry key,
+    # so two identical in-flight requests cannot both create a version or audit entry.
+    if db.engine.dialect.name == 'sqlite':
+        connection = db.session.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql('BEGIN IMMEDIATE')

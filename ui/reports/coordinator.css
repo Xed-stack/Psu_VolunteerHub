@@ -23,3 +23,14 @@
 .cr-metrics h2{display:flex;justify-content:space-between;gap:6px;align-items:start}.cr-metrics h2 .cr-badge{flex:none;font-size:10px;line-height:15px}
 .cr-table thead th{background:#edf0ff}.cr-table tbody th{background:transparent}.cr-table td[colspan]{text-align:left}.cr-table td form .cr-primary{background:#ffeee0;border-color:#8a5100;color:#2c1600;white-space:nowrap;font-size:11px}
 .cr-detail>header .cr-record-deadline{font-size:11px;margin:8px 0 0}.cr-workspace .cr-table td,.cr-workspace .cr-table th{overflow-wrap:anywhere}
+
+.cr-workspace, .cr-preparation { grid-template-columns: minmax(0, 1fr); }
+.cr-workspace :is(section, .cr-detail, .cr-table, .reports-panel, fieldset, form, details, li, .reports-edit-stack) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cr-preparation :is(input, select, button) { max-width: 100%; box-sizing: border-box; }
+.cr-preparation .reports-button { white-space: normal; min-height: 44px; }
+.cr-workspace .cr-table { overflow-x: auto; box-sizing: border-box; }
+
+.cr-detail, #cr-forms, #cr-results, #cr-activities { scroll-margin-top: 90px; }

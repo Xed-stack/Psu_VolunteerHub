@@ -31,7 +31,7 @@ def test_registered_detail_and_withdrawal_keep_filtered_origin(client, actors):
     query = '?' + urlencode({'return_to':origin})
     html = unescape(client.get(f'/opportunities/{event.id}'+query).text)
     assert f'/workspace/registrations/{reg.id}?' in html
-    assert 'View Your Registration' in html
+    assert 'View registration</a>' in html
     assert 'href="'+origin+'"' in html
     path = f'/registrations/{reg.id}/cancel'+query
     html = unescape(client.get(path).text)
@@ -54,7 +54,11 @@ def test_join_lands_on_registration_and_fresh_get_excludes_consent(client, actor
     assert client.post(url,data={'accept_agreement':'yes'}).status_code == 400
     fresh=client.get(url).text
     assert not re.search(r'<input\b[^>]*\schecked(?:\s|>|=)',fresh) and 'data-no-draft' in fresh
-    assert 'private-version' not in fresh
+    assert 'name="nda_version" value="private-version"' in fresh
+    assert 'private-version' not in re.sub(r'<input\b[^>]*>', '', fresh)
+    stale = client.post(url, data={'accept_agreement': 'yes', 'accept_nda': 'yes', 'nda_version': 'old'})
+    assert stale.status_code == 400
+    assert not Registration.query.filter_by(event_id=event.id, user_id=actors['volunteer']).first()
     response=client.post(url,data={'accept_agreement':'yes','accept_nda':'yes'})
     reg=Registration.query.filter_by(event_id=event.id,user_id=actors['volunteer']).one()
     assert urlsplit(response.location).path == f'/workspace/registrations/{reg.id}'
@@ -73,21 +77,47 @@ def test_cancelled_detail_unlimited_capacity_and_safe_back(client, actors):
     assert 'Review and Join</a>' not in html
 
 
-def test_workspace_primary_action_and_registration_isolation(client, actors):
+def test_workspace_primary_action_and_registration_isolation(client, actors, monkeypatch):
     sign_in(client, actors)
     event=upcoming()
-    html=client.get(f'/workspace/activities/{event.id}').text
-    assert 'Edit Activity Details</a>' in html and 'Record Attendance</a>' not in html
-    event.date=local_now()-timedelta(minutes=30);event.end_date=local_now()+timedelta(hours=1);db.session.commit()
-    assert 'Record Attendance</a>' in client.get(f'/workspace/activities/{event.id}').text
-    event.end_date=local_now()-timedelta(minutes=1);db.session.commit()
-    html=client.get(f'/workspace/activities/{event.id}').text
-    assert 'View Activity Report</a>' in html and 'Record Attendance</a>' not in html
+    reg=Registration(event_id=event.id,user_id=actors['volunteer'],status='confirmed')
+    db.session.add(reg)
+    db.session.commit()
+    response = client.get(f'/workspace/activities/{event.id}', follow_redirects=True)
+    assert response.status_code == 200
+    assert response.request.args['record'] == str(event.id)
+
+    def activity(detail='attendance'):
+        query = response.request.args.to_dict()
+        query['detail'] = detail
+        return client.get('/api/v1/workspaces/activities', query_string=query).json['selected']
+
+    assert activity('summary')['workflow']['edit']['readonly_reason'] is None
+    selected = activity()
+    assert not selected['workflow']['attendance_url']
+    assert not selected['detail_data']['can_edit']
+    clock = event.date - timedelta(minutes=30)
+    monkeypatch.setattr('app.routes.api_v1_activities.local_now', lambda: clock)
+    selected = activity()
+    assert selected['readiness']['action'] == 'Record attendance'
+    assert selected['workflow']['attendance_missing'] == 1
+    assert selected['readiness']['attendance_transition_ms'] > 0
+    assert parse_qs(urlsplit(selected['workflow']['attendance_url']).query)['detail'] == ['attendance']
+    assert selected['detail_data']['can_edit']
+    clock = event.end_date
+    selected = activity()
+    assert selected['readiness']['action'] == 'Record attendance'
+    assert selected['detail_data']['can_edit']
+    clock = event.end_date.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    selected = activity()
+    assert selected['readiness']['action'] == 'Review attendance'
+    assert selected['readiness']['attendance_transition_ms'] is None
+    assert selected['workflow']['attendance_url']
+    assert not selected['detail_data']['can_edit']
     event.end_date=None;db.session.commit()
-    assert 'Attendance is read-only' in client.get(f'/workspace/activities/{event.id}').text
+    assert not activity()['detail_data']['can_edit']
     sign_in(client,actors,'other')
     assert client.get(f'/workspace/activities/{event.id}').status_code==404
-    reg=Registration(event_id=event.id,user_id=actors['volunteer'],status='confirmed');db.session.add(reg);db.session.commit()
     assert client.get(f'/workspace/registrations/{reg.id}').status_code==403
 
 

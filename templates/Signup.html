@@ -12,7 +12,7 @@
         <p>Fields marked * are required. PSU students, faculty, and staff can register.</p>
       </header>
       {{ error_summary(errors) }}
-      <form action="{{ url_for('auth.register') }}" method="post" data-signup-draft data-warn-unsaved="{{ 'true' if request.method == 'POST' else 'false' }}">
+      <form action="{{ url_for('auth.register', next=request.args.get('next')) }}" method="post" data-signup-draft data-warn-unsaved="{{ 'true' if request.method == 'POST' else 'false' }}">
         {% include 'partials/csrf_field.html' %}
         <fieldset class="auth-fieldset">
           <legend>Personal Details</legend>
@@ -82,12 +82,12 @@
           </fieldset>
         {% endif %}
         <div class="form-actions">
-          <a class="button button--secondary" href="{{ url_for('auth.interests') }}">Back to Interests and Skills</a>
+          <a class="button button--secondary" href="{{ url_for('auth.interests', next=request.args.get('next')) }}">Back to Interests and Skills</a>
           <button class="button button--primary" type="submit">Create Account</button>
         </div>
       </form>
       <p class="field-hint auth-role-note">This form creates a Volunteer account. Director-managed accounts use a separate process.</p>
-      <p class="auth-switch">Already registered? <a href="{{ url_for('auth.login') }}">Sign In</a></p>
+      <p class="auth-switch">Already registered? <a href="{{ url_for('auth.login', next=request.args.get('next')) }}">Sign In</a></p>
     </section>
   <script type="application/json" id="onboarding-campus-options">{{ campus_affiliation_options|default({})|tojson }}</script>
   <script type="application/json" id="onboarding-preferences">{{ {'interests': request.form.getlist('interests') or session.get('selected_interests', []), 'skills': request.form.getlist('skills') or session.get('selected_skills', [])}|tojson }}</script>

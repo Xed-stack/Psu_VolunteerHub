@@ -14,7 +14,7 @@
       <h2 id="error-title">Please Check the Following</h2>
       <ul>
         {% for name, message in errors.items() %}
-          <li><a href="{{ '#preferences' if preferences else url_for('auth.interests') if name in ['interests', 'skills'] else '#' ~ name }}">{{ message }}</a></li>
+          <li><a href="{{ '#preferences' if preferences else url_for('auth.interests', next=request.args.get('next')) if name in ['interests', 'skills'] else '#' ~ name }}">{{ message }}</a></li>
         {% endfor %}
       </ul>
     </section>

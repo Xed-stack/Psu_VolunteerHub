@@ -217,7 +217,20 @@ def _create_masterlist_revision(previous):
                                  replaces_id=previous.id)
     db.session.add(revised)
     db.session.flush()
+    conflicts = tracking.active_memberships([item.proposal_id for item in previous.items], previous.id)
     for item in previous.items:
+        if item.proposal_id in conflicts:
+            owner = db.session.get(ProposalMasterlist, conflicts[item.proposal_id])
+            proposal = item.proposal
+            if (owner.status == 'confirmed' and owner.call_id == previous.call_id
+                    and owner.campus_id == previous.campus_id and proposal.status == 'endorsed'
+                    and any(row.proposal_id == proposal.id and row.proposal_version == proposal.version
+                            for row in owner.items)):
+                proposal.status = 'confirmed'
+                tracking.record_action(proposal.reference, proposal.version, 'confirmed',
+                    f'Restored existing confirmation from {owner.reference} after duplicate return',
+                    actor_id=current_user.id)
+            continue
         db.session.add(ProposalMasterlistItem(masterlist_id=revised.id,
                                               proposal_id=item.proposal_id,
                                               proposal_version=item.proposal_version))
@@ -620,6 +633,8 @@ def _reviewed_proposal(proposal_id):
 @_review_feedback
 def proposal_accept(proposal_id):
     proposal = _reviewed_proposal(proposal_id)
+    if proposal.status == 'returned' and proposal.requires_new_pdf:
+        abort(409, description='Wait for the department to submit the replacement PDF, then review the new revision.')
     if proposal.status not in ('submitted', 'returned'):
         abort(409, description='Only submitted or returned proposals can be accepted.')
     _record_findings(proposal, request.form)
@@ -638,13 +653,18 @@ def proposal_accept(proposal_id):
 @_review_feedback
 def proposal_include(proposal_id):
     """Add one accepted revision to the campus draft masterlist."""
+    tracking.reserve_sqlite_writer()
     proposal = _reviewed_proposal(proposal_id)
+    db.session.refresh(proposal, with_for_update=True)
     if proposal.status != 'accepted':
         abort(409, description='Only accepted proposals can be included in a masterlist.')
+    existing = tracking.active_memberships([proposal.id], lock=True).get(proposal.id)
     masterlist = ProposalMasterlist.query.filter_by(call_id=proposal.call_id,
                                                     campus_id=proposal.campus_id,
                                                     status='draft').order_by(
-        ProposalMasterlist.id.desc()).first()
+        (ProposalMasterlist.id == existing).desc(), ProposalMasterlist.id.desc()).with_for_update().first()
+    if existing and (not masterlist or masterlist.id != existing):
+        abort(409, description='This proposal already belongs to an active masterlist.')
     if masterlist is None:
         masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML'),
                                         call_id=proposal.call_id,
@@ -709,8 +729,10 @@ def proposal_return(proposal_id):
     deadline = _parse_date(request.form.get('return_deadline'), 'return deadline')
     if deadline is None:
         abort(400, description='Set a correction deadline.')
-    cycle_year = proposal.call.year if proposal.call and proposal.call.year else datetime.utcnow().year
-    if deadline.year != cycle_year or deadline < datetime.utcnow().date():
+    today = local_now().date()
+    cycle_year = (proposal.call.year or (proposal.call.memorandum.year if proposal.call.memorandum else None)
+                  or proposal.submitted_at.year)
+    if deadline.year != cycle_year or deadline < today:
         abort(400, description='The correction deadline must fall in the same annual cycle and not be past.')
     if pdf_choice == 'yes':
         note = note + ' A new PDF is required.'
@@ -719,7 +741,7 @@ def proposal_return(proposal_id):
     _record_findings(proposal, request.form)
     proposal.status = 'returned'
     proposal.decision_note = note
-    proposal.return_deadline = datetime.combine(deadline, datetime.min.time())
+    proposal.return_deadline = datetime.combine(deadline, datetime.max.time()).replace(microsecond=0)
     proposal.requires_new_pdf = pdf_choice == 'yes'
     proposal.decided_at = datetime.utcnow()
     proposal.decided_by_id = current_user.id
@@ -762,6 +784,7 @@ def masterlists():
     if request.method == 'POST':
         if current_user.role != 'coordinator':
             abort(403)
+        tracking.reserve_sqlite_writer()
         call = db.session.get(ProposalCall, request.form.get('call_id', type=int)) or abort(404)
         if call.campus_id != campus_id:
             abort(403)
@@ -769,9 +792,11 @@ def masterlists():
         accepted = _current_revisions(DepartmentProposal.query.filter(
             DepartmentProposal.id.in_(ids), DepartmentProposal.call_id == call.id,
             DepartmentProposal.status == 'accepted',
-            DepartmentProposal.campus_id == campus_id).all())
+            DepartmentProposal.campus_id == campus_id).order_by(DepartmentProposal.id).with_for_update().all())
         if not accepted:
             abort(400, description='Select at least one accepted proposal.')
+        if tracking.active_memberships(ids, lock=True):
+            abort(409, description='A selected revision already belongs to an active masterlist. Open that list or refresh the selection.')
         masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML'),
                                         call_id=call.id, campus_id=campus_id)
         db.session.add(masterlist)
@@ -797,7 +822,9 @@ def masterlists():
 @_review_feedback
 def masterlist_items(masterlist_id):
     """Replace the revision membership of a draft masterlist."""
+    tracking.reserve_sqlite_writer()
     masterlist = _owned(ProposalMasterlist, masterlist_id)
+    db.session.refresh(masterlist, with_for_update=True)
     if masterlist.status != 'draft':
         abort(409, description='Only a draft masterlist can change its revision membership.')
     ids = request.form.getlist('proposal_id', type=int)
@@ -808,7 +835,9 @@ def masterlist_items(masterlist_id):
         DepartmentProposal.campus_id == masterlist.campus_id,
         db.or_(DepartmentProposal.status == 'accepted',
                db.and_(DepartmentProposal.id.in_(carried_ids),
-                       DepartmentProposal.status == 'endorsed'))).all()) if ids else []
+                       DepartmentProposal.status == 'endorsed'))).order_by(DepartmentProposal.id).with_for_update().all()) if ids else []
+    if tracking.active_memberships(ids, masterlist.id, lock=True):
+        abort(409, description='A selected revision already belongs to another active masterlist.')
     if len(accepted) != len(ids):
         abort(400, description='Select only current accepted revisions or revisions already carried in this draft.')
     if not accepted:
@@ -855,7 +884,9 @@ def masterlist_detail(masterlist_id):
 @role_required('coordinator')
 @_review_feedback
 def masterlist_endorse(masterlist_id):
+    tracking.reserve_sqlite_writer()
     masterlist = _owned(ProposalMasterlist, masterlist_id)
+    db.session.refresh(masterlist, with_for_update=True)
     if masterlist.status != 'draft':
         abort(409, description='Only a draft masterlist can be endorsed.')
     expected_membership = request.form.get('expected_membership')
@@ -865,6 +896,8 @@ def masterlist_endorse(masterlist_id):
     correction_response = request.form.get('correction_response', '').strip()
     if masterlist.replaces_id and not 3 <= len(correction_response) <= 2000:
         abort(400, description='Explain how the Director’s corrections were addressed (3 to 2,000 characters) before re-endorsing.')
+    if tracking.active_memberships([item.proposal_id for item in masterlist.items], masterlist.id, lock=True):
+        abort(409, description='Resolve duplicate membership before endorsing this masterlist.')
     if not tracking.masterlist_readiness(masterlist)['can_endorse']:
         abort(409, description='Review saved membership: include only eligible current revisions from this campus and call.')
     proposals = [item.proposal for item in masterlist.items]
@@ -904,7 +937,9 @@ def masterlist_endorse(masterlist_id):
 @login_required
 @role_required('director')
 def masterlist_return(masterlist_id):
+    tracking.reserve_sqlite_writer()
     masterlist = _owned(ProposalMasterlist, masterlist_id)
+    db.session.refresh(masterlist, with_for_update=True)
     note = request.form.get('note', '').strip()
     if len(note) < 3 or len(note) > 2000:
         abort(400, description='Enter a return reason of 3 to 2,000 characters.')
@@ -1024,10 +1059,15 @@ def approval_record(masterlist_id):
 @hub_bp.route('/masterlists/<int:masterlist_id>/confirm', methods=['POST'])
 @login_required
 @role_required('director')
+@_review_feedback
 def confirm_approval(masterlist_id):
+    tracking.reserve_sqlite_writer()
     masterlist = _owned(ProposalMasterlist, masterlist_id)
+    db.session.refresh(masterlist, with_for_update=True)
     if masterlist.status != 'endorsed':
         abort(409, description='Only an endorsed masterlist can be confirmed.')
+    if tracking.active_memberships([item.proposal_id for item in masterlist.items], masterlist.id, lock=True):
+        abort(409, description='A revision belongs to another active masterlist. Return this list for correction.')
     result = tracking.coverage(masterlist, strict=True)
     if not result['complete']:
         abort(409, description=('Record authority, identifier, decision date, supporting '
@@ -1090,22 +1130,34 @@ def activity_start():
         draft = draft_for('activity:new', create=True)
         compact = request.accept_mimetypes.best == 'application/json'
         payload = dict(draft.payload or {})
-        if compact and payload and payload.get('_hub_proposal_id') != proposal.id:
-            return jsonify(error='Resume or discard the existing posting draft in Saved Drafts before starting another.'), 409
+        if payload and payload.get('_hub_proposal_id') != proposal.id:
+            message = 'Resume or discard the existing posting draft in Saved Drafts before starting another.'
+            if compact:
+                return jsonify(error=message), 409
+            abort(409, description=message)
         call = proposal.call
         cycle_year = (call.year if call else None) or (
             call.memorandum.year if call and call.memorandum else None)
         unit = (proposal.department or proposal.college or proposal.raw_unit_name
                 or proposal.department_name)
+        if not payload:
+            from app.services.hub_activity import posting_defaults
+            payload = posting_defaults(proposal)
+        elif payload.get('_hub_proposal_version', proposal.version) != proposal.version:
+            abort(409, description='The approved proposal changed. Start a new draft from the current version.')
         payload.setdefault('title', [proposal.title or Path(proposal.document['name']).stem])
+        payload.setdefault('conducting_department', [proposal.department_name])
         payload.update(_full_proposal=1, _hub_proposal_id=proposal.id,
                        _hub_proposal_version=proposal.version, _proposal=proposal.document,
-                       conducting_department=[proposal.department_name],
                        _hub_campus=current_user.campus.name if current_user.campus else None,
                        _hub_unit=unit, _hub_annual_cycle=cycle_year,
                        _hub_planning_alignment=proposal.planning_alignment)
         draft.payload = payload
         if compact:
+            if not request.files and set(request.form) <= {'proposal_id', 'csrf_token'}:
+                db.session.commit()
+                return jsonify(redirect_url=url_for('workspaces.activities', year=cycle_year or proposal.submitted_at.year,
+                                                     compose=proposal.id, view='react'))
             from app.routes.proposal import create_proposal
             db.session.flush()
             return create_proposal(4, draft, compact=True)

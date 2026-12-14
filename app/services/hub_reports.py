@@ -15,6 +15,7 @@ from app.models.simple_hub import (ActivityEvidenceDecision, ConsolidatedReport,
                                    ReportingExclusion, ReportExport)
 from app.services import hub_categories as categories
 from app.services import hub_tracking as tracking
+from app.services.activity_workflow import attendance_close, local_now
 
 FORM_KINDS = ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey')
 FORM_LABELS = {'proposal': 'Proposal', 'post_evaluation': 'Post-activity evaluation',
@@ -52,6 +53,15 @@ def record_report_deadline(link):
                                               link.report_deadline_days or 5,
                                               hub_calendar.holidays())
     return link.report_due_date
+
+
+def validate_endorsement_forms(report):
+    statuses = report.form_statuses or {}
+    if report.scope == 'quarterly':
+        missing = [FORM_LABELS[kind] for kind in FORM_KINDS if kind not in statuses]
+        if missing:
+            raise ValueError('Record a form decision for ' + ', '.join(missing) + '.')
+    return validate_form_statuses(statuses, require_reason=report.scope == 'quarterly')
 
 
 def validate_form_statuses(statuses, require_reason=False):
@@ -102,11 +112,36 @@ def attendance_gaps(event_id):
             if row.status != 'cancelled' and row.attendance_record is None]
 
 
+def correction_gaps(decisions):
+    gaps = []
+    for row in decisions:
+        doc = row.document or {}
+        if doc.get('correction_requested_at'):
+            gaps.append(f'{row.kind}: replace the document returned for correction')
+        elif doc.get('replaces_milestone_id') and not doc.get('verified_at'):
+            gaps.append(f'{row.kind}: verify the replacement document')
+    return gaps
+
+
+def report_corrections(report):
+    included = {item.activity_id for item in report.items} - excluded_ids(report)
+    decisions = ActivityEvidenceDecision.query.filter(
+        ActivityEvidenceDecision.activity_id.in_(included)).all()
+    gaps = correction_gaps(decisions)
+    for row in decisions:
+        form = (report.form_statuses or {}).get(row.kind, {})
+        doc = row.document or {}
+        if (form.get('source_activity_id') == row.activity_id and doc.get('replaces_milestone_id')
+                and form.get('source_id') != f"milestone-{doc.get('milestone_id')}"):
+            gaps.append(f'{row.kind}: select the corrected file for this report')
+    return gaps
+
+
 def evidence_gaps(event_id):
     """List missing evidence. Coordinator decisions take priority over legacy uploads."""
     decisions = ActivityEvidenceDecision.query.filter_by(activity_id=event_id).all()
     terminal = next((row for row in decisions if row.kind == 'terminal_report'), None)
-    gaps = []
+    gaps = correction_gaps(decisions)
     if terminal is None or terminal.status not in ('required', 'not_applicable'):
         gaps.append('Terminal report applicability not recorded')
     elif terminal.status == 'not_applicable' and not (terminal.reason or '').strip():
@@ -130,24 +165,54 @@ def _window(year, quarter):
                            1 if end_month == 13 else end_month, 1)
 
 
-def eligible_activities(campus_id, year, quarter, now=None):
-    """Ended, published, non-cancelled activities with complete attendance and evidence."""
-    now = now or datetime.utcnow()
+def ended_activities(campus_id, year, quarter, now=None):
+    now = now or local_now()
     start, end = _window(year, quarter)
     rows = Event.query.filter(Event.campus_id == campus_id,
                               Event.lifecycle_status == 'approved',
-                              Event.end_date.isnot(None), Event.end_date <= now,
+                              Event.end_date > Event.date, Event.end_date <= now,
                               Event.date >= start, Event.date < end).order_by(Event.date, Event.id).all()
-    return [event for event in rows if not attendance_gaps(event.id)
-            and not evidence_gaps(event.id)]
+    return rows
+
+
+def eligible_activities(campus_id, year, quarter, now=None):
+    """Ended, published, non-cancelled activities with complete attendance and evidence."""
+    return [event for event in ended_activities(campus_id, year, quarter, now)
+            if not attendance_gaps(event.id) and not evidence_gaps(event.id)]
+
+
+def endorsement_issue(report, now=None, *, lock=False):
+    now = now or local_now()
+    included = {item.activity_id for item in report.items} - excluded_ids(report)
+    if not included:
+        return 'Include at least one completed activity before endorsement.'
+    quarter = report.quarter if report.scope == 'quarterly' else None
+    if not 2000 <= report.year <= 9998 or (report.scope == 'quarterly' and quarter not in (1, 2, 3, 4)):
+        return 'Choose a valid reporting period.'
+    start, end = _window(report.year, quarter)
+    query = Event.query.filter(Event.id.in_(included), Event.campus_id == report.campus_id,
+        Event.lifecycle_status == 'approved', Event.date >= start, Event.date < end,
+        Event.end_date > Event.date, Event.end_date <= now).order_by(Event.id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    events = query.all()
+    if len(events) != len(included):
+        return 'Review included activities. Each must be published, completed and in this campus and reporting period.'
+    closes = max(attendance_close(event) for event in events)
+    if now < closes:
+        return f'Attendance is still editable. Endorsement opens at midnight on {closes:%d %b %Y} Philippine time.'
+    for event in events:
+        if attendance_gaps(event.id) or evidence_gaps(event.id):
+            return f'Complete attendance and evidence for {event.title} before endorsement.'
+    return None
 
 
 def incomplete_activities(campus_id, year, quarter, now=None):
     """Ended published activities with separate attendance and evidence reasons."""
-    now = now or datetime.utcnow()
+    now = now or local_now()
     start, end = _window(year, quarter)
     query = Event.query.filter(Event.lifecycle_status == 'approved',
-                               Event.end_date.isnot(None), Event.end_date <= now,
+                               Event.end_date > Event.date, Event.end_date <= now,
                                Event.date >= start, Event.date < end)
     if campus_id is not None:
         query = query.filter(Event.campus_id == campus_id)
@@ -186,6 +251,58 @@ def excluded_ids(report):
             if isinstance(row, dict) and str(row.get('activity_id', '')).isdigit()}
 
 
+def draft_inputs(report):
+    """Return private document choices and editable suggestions for included activities."""
+    from app.services.hub_documents import private_file
+
+    excluded = excluded_ids(report)
+    events = [item.event for item in report.items if item.activity_id not in excluded
+              and item.event and item.event.campus_id == report.campus_id]
+    ids = [event.id for event in events]
+    decisions = {(row.activity_id, row.kind): row for row in ActivityEvidenceDecision.query.filter(
+        ActivityEvidenceDecision.activity_id.in_(ids)).all()}
+    files, plans = {}, {}
+    for event in events:
+        proposal = event.proposal_document or {}
+        if event.proposal_record:
+            plans[proposal.get('path') or event.id] = event.proposal_record.content or {}
+        for kind in FORM_KINDS:
+            decision = decisions.get((event.id, kind))
+            if decision and decision.status != 'required':
+                continue
+            doc = (decision.document or {}) if decision else {}
+            if doc.get('correction_requested_at') or (doc.get('replaces_milestone_id') and not doc.get('verified_at')):
+                continue
+            if doc.get('milestone_id') and doc.get('verified_at'):
+                row = db.session.get(Milestone, doc['milestone_id'])
+                if not row or row.event_id != event.id or row.category != kind:
+                    continue
+                path = private_file(row.upload_path, 'milestones')
+                key, name = f'milestone-{row.id}', row.filename
+            elif kind == 'proposal' and not doc:
+                path = private_file(proposal.get('path'))
+                key, name = f'proposal-{event.id}', proposal.get('name')
+            else:
+                continue
+            if path and name and name.lower().endswith(('.pdf', '.docx')):
+                files.setdefault(kind, {})[key] = dict(activity_id=event.id, path=path,
+                    name=name, label=f'{event.title} · {name}')
+    expected = {}
+    if events and all(event.proposal_record for event in events):
+        for key, field in [('beneficiaries', 'beneficiary_count'), ('volunteers', 'volunteer_count')]:
+            counts = [str(plan.get(field, '')) for plan in plans.values()]
+            if all(value.isdecimal() and len(value) <= 9 for value in counts):
+                expected[key] = str(sum(map(int, counts)))
+        for field in ('beneficiary_groups', 'outcomes'):
+            groups = [plan.get(field) for plan in plans.values()]
+            if all(isinstance(group, list) and group for group in groups):
+                value = ', '.join(dict.fromkeys(item for group in groups for item in group))
+                if len(value) <= 2000:
+                    expected[field] = value
+    present = Attendance.query.filter(Attendance.event_id.in_(ids), Attendance.status == 'present').count()
+    return files, expected, present if events else None
+
+
 def current_reports(reports_rows):
     """Drop any version that a later correction supersedes."""
     rows = list(reports_rows)
@@ -195,12 +312,12 @@ def current_reports(reports_rows):
 
 def deadline_for(campus_id, year, quarter=None):
     """Explicit unconfigured state until a dated, referenced deadline is supplied."""
-    exact = ReportingDeadline.query.filter_by(campus_id=campus_id,
-        year=year, quarter=quarter).first()
-    row = exact or ReportingDeadline.query.filter(
-        ReportingDeadline.campus_id.is_(None), ReportingDeadline.year == year,
-        or_(ReportingDeadline.quarter == quarter,
-            ReportingDeadline.quarter.is_(None))).first()
+    row = ReportingDeadline.query.filter(
+        ReportingDeadline.year == year,
+        or_(ReportingDeadline.campus_id == campus_id, ReportingDeadline.campus_id.is_(None)),
+        or_(ReportingDeadline.quarter == quarter, ReportingDeadline.quarter.is_(None))
+    ).order_by(ReportingDeadline.quarter.isnot(None).desc(),
+               ReportingDeadline.campus_id.isnot(None).desc(), ReportingDeadline.id.desc()).first()
     if row is None or not (row.endorsement_due or row.submission_due):
         return dict(configured=False, label=UNCONFIGURED_DEADLINE, reference=None,
                     endorsement_due=None, submission_due=None)
@@ -297,7 +414,9 @@ def build_frozen(report):
                 expected=report.expected or {}, actual=report.actual or {},
                 reported_volunteers=(report.actual or {}).get('reported_volunteers'),
                 attendance_verified=verified,
-                form_statuses=report.form_statuses or {},
+                form_statuses={kind: {**item, 'document': {'name': item['document'].get('name')}}
+                               if item.get('document') else item
+                               for kind, item in (report.form_statuses or {}).items()},
                 documents_excluded=True, rosters_excluded=True)
 
 
@@ -327,8 +446,7 @@ def consolidation_in_period(row, year, quarter=None):
     return bool(dates) and all(day.year == year and quarter_for(day) == quarter for day in dates)
 
 
-def build_consolidation(selected, year, quarter=None, actor_id=None):
-    """Save a Director selection of current endorsed campus versions for endorsement."""
+def consolidation_snapshot(selected, year, quarter=None):
     rows = list(selected)
     validate_consolidation_sources(rows)
     if not all(consolidation_in_period(row, year, quarter) for row in rows):
@@ -341,6 +459,7 @@ def build_consolidation(selected, year, quarter=None, actor_id=None):
                     period=row.frozen.get('period'), title=row.frozen.get('title') or row.title)
                for row in rows]
     activities = {}
+    memberships = {}
     category_counts = {}
     evidence_index = {}
     exclusions = {}
@@ -350,6 +469,7 @@ def build_consolidation(selected, year, quarter=None, actor_id=None):
             reference, activity_id = activity.get('reference'), activity.get('activity_id')
             key = ('activity', str(activity_id)) if activity_id is not None else (
                 ('reference', reference) if reference else ('source', row.id, index))
+            memberships.setdefault(key, {})[row.id] = f'{row.reference} v{row.version}'
             record = activities.setdefault(key, {
                 field: activity.get(field) for field in ('activity_id', 'reference', 'title',
                     'start', 'category', 'conducted', 'participated', 'beneficiary_encounters',
@@ -421,9 +541,18 @@ def build_consolidation(selected, year, quarter=None, actor_id=None):
                               if str(entry['activity_id']) not in included_ids],
                   documents_excluded=True, rosters_excluded=True,
                   deadline=UNCONFIGURED_DEADLINE)
+    overlaps = [dict(title=activities[key]['title'] or activities[key]['reference'] or 'Untitled activity',
+                     sources=list(members.values()))
+                for key, members in memberships.items() if len(members) > 1]
+    return frozen, overlaps, saved_on
+
+
+def build_consolidation(selected, year, quarter=None, actor_id=None):
+    rows = list(selected)
+    frozen, _, saved_on = consolidation_snapshot(rows, year, quarter)
     consolidation = ConsolidatedReport(reference=tracking.next_reference(ConsolidatedReport, 'CR'),
         version=1, year=year, quarter=quarter,
-        selected_report_ids=[row.id for row in rows], frozen=frozen,
+        selected_report_ids=[source['report_id'] for source in frozen['sources']], frozen=frozen,
         status='draft', created_by_id=actor_id, created_at=saved_on)
     db.session.add(consolidation)
     frozen['reference'] = consolidation.reference
@@ -432,14 +561,20 @@ def build_consolidation(selected, year, quarter=None, actor_id=None):
     return consolidation
 
 
-def reusable_activity_ids(source_reports):
-    """Annual drafts reuse existing activity ids. No re-encoding of evidence."""
-    ids = []
+def annual_activities(source_reports):
+    included = {}
     for report in source_reports:
-        for activity_id in report.activity_ids or []:
-            if activity_id not in ids:
-                ids.append(activity_id)
-    return ids
+        frozen = report.frozen or {}
+        excluded = {entry['activity_id'] for entry in frozen.get('exclusions', [])}
+        for activity in frozen.get('activities', []):
+            identity = activity.get('activity_id')
+            if identity and identity not in excluded:
+                included.setdefault(identity, activity)
+    return included
+
+
+def reusable_activity_ids(source_reports):
+    return list(annual_activities(source_reports))
 
 
 def record_receipt(report, reference, received_at, document=None):

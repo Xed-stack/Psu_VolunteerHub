@@ -62,6 +62,9 @@ def create_app(config_name=None):
     from app.services.attendance_state import activation_time, label as attendance_label
     with app.app_context():
         activation_time()
+    from app.services.activity_workflow import attendance_start, attendance_close, attendance_open
+    app.jinja_env.globals.update(attendance_start=attendance_start, attendance_close=attendance_close,
+                                 attendance_open=attendance_open)
     app.jinja_env.globals['attendance_label']=attendance_label
     warning = app.config['SESSION_IDLE_WARNING_SECONDS']
     if not (isinstance(timeout, int) and isinstance(warning, int)
@@ -167,11 +170,13 @@ def create_app(config_name=None):
             privacy_id, db.exists().where(PrivacyAcknowledgement.user_id == current_user.id,
                                          PrivacyAcknowledgement.revision_id == privacy_id))).one()
         if revision and not terms_accepted:
+            session['terms_next'] = request.full_path.rstrip('?')
             return redirect(url_for('auth.accept_terms'))
         if privacy and not privacy_accepted:
             session['privacy_next'] = request.full_path if request.query_string else request.path
             return redirect(url_for('auth.accept_privacy'))
         if current_user.role == 'volunteer' and not current_user.sex:
+            session['sex_next'] = request.full_path.rstrip('?')
             return redirect(url_for('auth.complete_sex'))
 
     from app.campuses import official_campus, validate_catalogue

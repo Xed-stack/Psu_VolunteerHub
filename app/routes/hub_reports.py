@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from app.models import db
-from app.models.event import Event
+from app.models.event import Campus, Event
 from app.models.simple_hub import (ConsolidatedReport, EvidenceTemplate, HubActivityLink,
                                    HubReport, HubReportItem, OvpreiReceipt, ReportingDeadline)
 from app.services import hub_categories as categories
@@ -124,9 +124,18 @@ def quarterly_new():
         quarter = int(request.form.get('quarter', ''))
     except ValueError:
         abort(400, description='Choose a valid year and calendar quarter.')
-    if year < 2000 or year > 9999 or quarter not in (1, 2, 3, 4):
+    if year < 2000 or year > 9998 or quarter not in (1, 2, 3, 4):
         abort(400, description='Choose a valid year and calendar quarter.')
-    events = reports.eligible_activities(_campus_scope(), year, quarter, local_now())
+    campus_id = _campus_scope()
+    tracking.reserve_sqlite_writer()
+    Campus.query.filter_by(id=campus_id).with_for_update().one()
+    existing = HubReport.query.filter_by(campus_id=campus_id, year=year, quarter=quarter,
+        scope='quarterly').filter(HubReport.status != 'superseded').order_by(
+        (HubReport.status == 'draft').desc(), HubReport.id.desc()).with_for_update().first()
+    if existing:
+        flash('Opened the existing quarterly report. Use its revision process for corrections.', 'info')
+        return _draft_created(existing)
+    events = reports.eligible_activities(campus_id, year, quarter, local_now())
     if not events:
         abort(409, description='No ended, published activities with complete evidence in this quarter.')
     report = HubReport(reference=tracking.next_reference(
@@ -137,10 +146,7 @@ def quarterly_new():
     db.session.add(report)
     db.session.flush()
     for event in events:
-        db.session.add(HubReportItem(report_id=report.id, activity_id=event.id,
-            category=event.category or 'General',
-            evidence_versions={str(kind): dict(document) for kind, document in
-                               _linked_evidence(event.id).items()}))
+        _add_activity(report, event)
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Generated quarterly draft from eligible activities', actor_id=current_user.id)
     db.session.commit()
@@ -172,8 +178,7 @@ def include_activities(report_id):
     additions = ids - existing
     for identity in sorted(additions):
         event = eligible[identity]
-        db.session.add(HubReportItem(report_id=report.id, activity_id=identity,
-            category=event.category or 'General', evidence_versions=_linked_evidence(identity)))
+        _add_activity(report, event)
     report.activity_ids = sorted(existing | additions)
     if additions:
         tracking.record_action(report.reference, report.version, 'report_draft',
@@ -184,6 +189,14 @@ def include_activities(report_id):
     if request.accept_mimetypes.best == 'application/json':
         return jsonify(redirect_url=destination)
     return redirect(destination)
+
+
+def _add_activity(report, event):
+    codes = [dict(group=code.split('-', 1)[0], code=code, label=categories.LABELS[code])
+             for code in categories.codes_for(event.id) if code in categories.LABELS]
+    db.session.add(HubReportItem(report_id=report.id, activity_id=event.id,
+        category=event.category or 'General', category_codes=codes,
+        evidence_versions=_linked_evidence(event.id)))
 
 
 def _linked_evidence(event_id):
@@ -213,20 +226,20 @@ def project_new():
     title = request.form.get('title', '').strip()[:200]
     year = request.form.get('year', type=int) or local_now().year
     ids = request.form.getlist('activity_id', type=int)
-    if not title or not ids:
+    if not title or not ids or not 2000 <= year <= 9998:
         abort(400, description='Enter a project title and choose linked activities.')
-    events = Event.query.filter(Event.id.in_(ids), Event.campus_id == _campus_scope(),
-                                 Event.lifecycle_status == 'approved').all()
-    if len(events) != len(set(ids)):
-        abort(400, description='Choose listed activities from your campus.')
+    selected = set(ids)
+    events = [event for event in reports.eligible_activities(_campus_scope(), year, None, local_now())
+              if event.id in selected]
+    if len(events) != len(selected):
+        abort(400, description='Choose completed campus activities from this year with complete attendance and evidence.')
     report = HubReport(reference=tracking.next_reference(HubReport, 'PJR'),
         campus_id=_campus_scope(), year=year, quarter=None, scope='project', title=title,
         activity_ids=[event.id for event in events])
     db.session.add(report)
     db.session.flush()
     for event in events:
-        db.session.add(HubReportItem(report_id=report.id, activity_id=event.id,
-            category=event.category or 'General', evidence_versions=_linked_evidence(event.id)))
+        _add_activity(report, event)
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Created project report covering linked activities', actor_id=current_user.id)
     db.session.commit()
@@ -242,12 +255,25 @@ def annual_new():
     title = request.form.get('title', '').strip()[:200]
     year = request.form.get('year', type=int) or local_now().year
     ids = request.form.getlist('source_report_id', type=int)
+    if not 2000 <= year <= 9998 or not ids:
+        abort(400, description='Choose a reporting year and at least one quarterly report.')
+    tracking.reserve_sqlite_writer()
+    campus_id = _campus_scope()
+    Campus.query.filter_by(id=campus_id).with_for_update().one()
     sources = reports.current_reports(HubReport.query.filter(
-        HubReport.id.in_(ids), HubReport.campus_id == _campus_scope(),
+        HubReport.id.in_(ids), HubReport.year == year, HubReport.scope == 'quarterly',
+        HubReport.campus_id == _campus_scope(),
         HubReport.status.in_(('endorsed', 'submitted'))).all())
-    if not title or len(sources) != len(set(ids)):
-        abort(400, description='Enter a title and choose current endorsed campus reports from your campus.')
-    activity_ids = reports.reusable_activity_ids(sources)
+    if not title or len(sources) != len(set(ids)) or any(not row.frozen for row in sources):
+        abort(400, description='Enter a title and choose endorsed quarterly reports for this campus and year.')
+    existing = HubReport.query.filter_by(campus_id=campus_id, year=year, scope='annual').filter(
+        HubReport.status != 'superseded').order_by(
+        (HubReport.status == 'draft').desc(), HubReport.id.desc()).with_for_update().first()
+    if existing:
+        flash('Opened the existing annual report. Its saved activities are unchanged.', 'info')
+        return _draft_created(existing)
+    activities = reports.annual_activities(sources)
+    activity_ids = list(activities)
     if not activity_ids:
         abort(409, description='The selected reports contain no activities to reuse.')
     report = HubReport(reference=tracking.next_reference(HubReport, 'AR'),
@@ -255,20 +281,15 @@ def annual_new():
         activity_ids=activity_ids)
     db.session.add(report)
     db.session.flush()
-    reused = {}
-    for source in sources:
-        for item in source.items:
-            reused.setdefault(item.activity_id, item)
-    for activity_id in activity_ids:
-        item = reused.get(activity_id)
+    for activity_id, row in activities.items():
+        codes = [dict(group=code.split('-', 1)[0], code=code, label=categories.LABELS.get(code, code))
+                 for code in row.get('categories') or []]
         db.session.add(HubReportItem(report_id=report.id, activity_id=activity_id,
-            category=item.category if item else 'General',
-            category_codes=item.category_codes if item else [],
-            conducted=item.conducted if item else False,
-            participated=item.participated if item else False,
-            evidence_versions=item.evidence_versions if item else {},
-            beneficiary_encounters=item.beneficiary_encounters if item else None,
-            distinct_person_supported=item.distinct_person_supported if item else False))
+            category=row.get('category') or 'General', category_codes=codes,
+            conducted=bool(row.get('conducted')), participated=bool(row.get('participated')),
+            evidence_versions=row.get('evidence_versions') or {},
+            beneficiary_encounters=row.get('beneficiary_encounters'),
+            distinct_person_supported=bool(row.get('distinct_person_supported'))))
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Created annual draft by reusing recorded activities', actor_id=current_user.id)
     db.session.commit()
@@ -285,15 +306,20 @@ def deadline_new():
         abort(400, description='Enter the reference for the supplied reporting dates.')
     year = request.form.get('year', type=int) or local_now().year
     raw_quarter = request.form.get('quarter', '').strip()
+    if raw_quarter not in ('', '0', '1', '2', '3', '4'):
+        abort(400, description='Choose an annual deadline or a calendar quarter.')
     quarter = int(raw_quarter) if raw_quarter.isdigit() and raw_quarter in ('1', '2', '3', '4') else None
     campus_id = request.form.get('campus_id', type=int) or None
     endorsement = request.form.get('endorsement_due', '').strip()
     submission = request.form.get('submission_due', '').strip()
     if not endorsement and not submission:
         abort(400, description='Supply at least one reporting date.')
+    endorsement_date = _date(endorsement, 'the endorsement date') if endorsement else None
+    submission_date = _date(submission, 'the submission date') if submission else None
+    if endorsement_date and submission_date and submission_date < endorsement_date:
+        abort(400, description='Submission cannot be due before endorsement.')
     db.session.add(ReportingDeadline(campus_id=campus_id, year=year, quarter=quarter,
-        endorsement_due=_date(endorsement, 'the endorsement date') if endorsement else None,
-        submission_due=_date(submission, 'the submission date') if submission else None,
+        endorsement_due=endorsement_date, submission_due=submission_date,
         reference=reference))
     db.session.commit()
     flash('Reporting dates recorded with their reference.', 'success')
@@ -303,20 +329,11 @@ def deadline_new():
     return redirect(url_for('hub_reports.index'))
 
 
-def _serialize_package_write():
-    # SQLite ignores FOR UPDATE. Reserve its writer before reading the retry key,
-    # so two identical in-flight requests cannot both create a version or audit entry.
-    if db.engine.dialect.name == 'sqlite':
-        connection = db.session.connection()
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql('BEGIN IMMEDIATE')
-
-
 @reports_bp.route('/consolidate', methods=['POST'])
 @login_required
 @role_required('director')
 def consolidate():
-    _serialize_package_write()
+    tracking.reserve_sqlite_writer()
     from app.services import consolidation_workspace
     from app.models.user import User
     # Serialize a Director's saves on databases supporting row locks.
@@ -410,7 +427,7 @@ def consolidation_detail(consolidation_id):
 @login_required
 @role_required('director')
 def consolidation_endorse(consolidation_id):
-    _serialize_package_write()
+    tracking.reserve_sqlite_writer()
     consolidation = ConsolidatedReport.query.filter_by(id=consolidation_id).with_for_update().first_or_404()
     key = request.form.get('request_key', '').strip()[:100]
     prior = (consolidation.frozen or {}).get('endorse_request') or {}
@@ -439,10 +456,10 @@ def consolidation_endorse(consolidation_id):
     if updated.rowcount != 1:
         abort(409, description='This consolidation version is no longer awaiting endorsement.')
     tracking.record_action(consolidation.reference, consolidation.version, 'report_endorsed',
-                           'Endorsed consolidation version', actor_id=current_user.id, actor_label=current_user.name)
+                           'Recorded external endorsement of consolidation version', actor_id=current_user.id, actor_label=current_user.name)
     db.session.commit()
     if request.accept_mimetypes.best != 'application/json':
-        flash('Consolidation endorsed.', 'success')
+        flash('External endorsement recorded. This saved package version is locked.', 'success')
     return _package_saved(consolidation)
 
 
@@ -501,19 +518,42 @@ def save_forms(report_id):
     if report.status != 'draft':
         abort(409, description='Only a draft report can be edited.')
     statuses = {}
+    choices = None
     for kind in reports.FORM_KINDS:
         value = request.form.get(f'forms.{kind}.status')
+        reuse = request.form.get(f'forms.{kind}.reuse')
+        upload = request.files.get(f'forms.{kind}.document')
+        if reuse and (value != 'required' or (upload and upload.filename)):
+            abort(400, description='Choose Required and select either an existing file or a new upload.')
         if not value:
             continue
         item = dict(status=value, reason=request.form.get(f'forms.{kind}.reason', '').strip())
-        upload = request.files.get(f'forms.{kind}.document')
-        if upload and upload.filename:
+        if reuse:
+            from werkzeug.datastructures import FileStorage
+            if choices is None:
+                choices = reports.draft_inputs(report)[0]
+            source = choices.get(kind, {}).get(reuse)
+            if not source:
+                abort(409, description='This file is no longer available. Reload the report and choose again.')
+            previous = (report.form_statuses or {}).get(kind, {})
+            if previous.get('source_id') == reuse and docs.private_file(previous.get('document', {}).get('path')):
+                statuses[kind] = dict(previous, **item)
+                continue
+            try:
+                with source['path'].open('rb') as stream:
+                    item['document'], _ = save_document(FileStorage(stream, filename=source['name']))
+                item['source_activity_id'] = source['activity_id']
+                item['source_id'] = reuse
+            except (OSError, ValueError):
+                abort(400, description='Unable to copy this document. Choose a valid PDF or DOCX up to 10 MB.')
+        elif upload and upload.filename:
             try:
                 item['document'], _ = save_document(upload)
             except ValueError as exc:
                 abort(400, description=str(exc))
-        elif (report.form_statuses or {}).get(kind, {}).get('document'):
-            item['document'] = report.form_statuses[kind]['document']
+        elif value == 'required':
+            previous = (report.form_statuses or {}).get(kind, {})
+            item.update({k: previous[k] for k in ('document', 'source_id', 'source_activity_id') if k in previous})
         statuses[kind] = item
     try:
         report.form_statuses = reports.validate_form_statuses(statuses, require_reason=True)
@@ -596,6 +636,10 @@ def exclusions(report_id):
                for raw_id in request.form.getlist('exclusion.activity_id')]
     try:
         report.exclusions = reports.build_exclusions(report, entries)
+        excluded = reports.excluded_ids(report)
+        report.form_statuses = {kind: ({k: v for k, v in item.items() if k in ('status', 'reason')}
+            if item.get('source_activity_id') in excluded else item)
+            for kind, item in (report.form_statuses or {}).items()}
     except ValueError as exc:
         abort(400, description=str(exc))
     tracking.record_action(report.reference, report.version, 'report_draft',
@@ -609,11 +653,16 @@ def exclusions(report_id):
 @login_required
 @role_required('coordinator')
 def endorse(report_id):
+    tracking.reserve_sqlite_writer()
     report = _visible(report_id)
+    db.session.refresh(report, with_for_update=True)
     if report.status != 'draft':
         abort(409, description='Only a draft report can be endorsed.')
     try:
-        reports.validate_form_statuses(report.form_statuses or {})
+        reports.validate_endorsement_forms(report)
+        corrections = reports.report_corrections(report)
+        if corrections:
+            raise ValueError(' · '.join(corrections))
     except ValueError as exc:
         abort(409, description=str(exc))
     if report.scope == 'quarterly' and report.quarter:
@@ -621,13 +670,14 @@ def endorse(report_id):
             reports.validate_quarterly_results(report)
         except ValueError as exc:
             abort(409, description=str(exc))
-        included = {item.activity_id for item in report.items
-                    if item.activity_id not in reports.excluded_ids(report)}
-        eligible = {event.id for event in reports.eligible_activities(
-            report.campus_id, report.year, report.quarter, local_now())}
-        if not included or not included.issubset(eligible):
-            abort(409, description='Review included activities: each must be ended, published, and have complete attendance and evidence before endorsement.')
+    issue = reports.endorsement_issue(report, local_now(), lock=True)
+    if issue:
+        abort(409, description=issue)
     try:
+        if report.scope != 'annual':
+            for item in report.items:
+                if item.activity_id not in reports.excluded_ids(report):
+                    item.evidence_versions = _linked_evidence(item.activity_id)
         report.calculation_version = reports.CALCULATION_VERSION
         report.status = 'endorsed'
         report.endorsed_at = datetime.utcnow()

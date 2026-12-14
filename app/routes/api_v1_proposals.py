@@ -302,6 +302,8 @@ def workspace_proposals():
         def _next_action(row, status):
             if status == 'draft':
                 return 'Open draft'
+            if status == 'returned' and row.requires_new_pdf:
+                return 'View correction request'
             if status in ('submitted', 'returned'):
                 return 'Review submission'
             if status == 'accepted':
@@ -317,7 +319,7 @@ def workspace_proposals():
             include=(url_for('hub.proposal_include', proposal_id=row.id)
                      if current_user.role == 'coordinator' and row.status == 'accepted'
                      and tracking.newer_proposal_revision(row) is None else None),
-            correction_deadline=row.return_deadline.isoformat() if row.return_deadline else None,
+            correction_deadline=tracking.correction_deadline(row).isoformat() if row.return_deadline else None,
             submitted_at=row.submitted_at.isoformat(),
             call_id=row.call_id, url=_record_url('hub.proposal_review', 'proposal_id',
                 row.id, tab, year, campus_id, call_id),
@@ -354,6 +356,8 @@ def workspace_proposals():
                 review['findings'] = url_for('hub.proposal_findings', proposal_id=proposal.id)
             if editable_decision:
                 for action in ('accept', 'return', 'reject'):
+                    if action == 'accept' and proposal.status == 'returned' and proposal.requires_new_pdf:
+                        continue
                     review[action] = url_for(f'hub.proposal_{action}', proposal_id=proposal.id)
             findings = proposal.review_findings or {}
             prepare_activity = None
@@ -376,7 +380,7 @@ def workspace_proposals():
                 status_label=proposal.status.replace('_', ' ').title(),
                 unit_verified=bool(proposal.unit_verified), document=document,
                 progress=_proposal_progress(proposal),
-                return_deadline=(proposal.return_deadline.isoformat() if proposal.return_deadline else None),
+                return_deadline=(tracking.correction_deadline(proposal).isoformat() if proposal.return_deadline else None),
                 requires_new_pdf=bool(proposal.requires_new_pdf),
                 review=review,
                 include_action=(url_for('hub.proposal_include', proposal_id=proposal.id)
@@ -405,6 +409,9 @@ def workspace_proposals():
                 call_year == year)
             if call_id:
                 accepted = accepted.filter(DepartmentProposal.call_id == call_id)
+            accepted = accepted.filter(~DepartmentProposal.id.in_(db.session.query(
+                ProposalMasterlistItem.proposal_id).join(ProposalMasterlist).filter(
+                    ProposalMasterlist.status.in_(('draft', 'endorsed', 'confirmed')))))
             masterlist_options = [dict(id=row.id, call_id=row.call_id, reference=row.reference,
                 title=row.title or row.department_name, department=row.department_name,
                 unit_verified=bool(row.unit_verified), version=row.version)
@@ -448,6 +455,8 @@ def workspace_proposals():
                                 and proposal.version == item.proposal_version
                                 and tracking.newer_proposal_revision(proposal) is None)))
             reviewing = current_user.role == 'director' and masterlist.status == 'endorsed'
+            readiness = tracking.masterlist_readiness(masterlist)
+            duplicate = any(check['key'] == 'duplicate' for check in readiness['checks'])
             coverage = tracking.coverage(masterlist, strict=True)
             missing_ids = {item.proposal_id for item in coverage['missing']}
             back = url_for('workspaces.annual', tab=tab, year=year, record=masterlist.id, call_id=call_id)
@@ -523,7 +532,7 @@ def workspace_proposals():
                 version=masterlist.version, action='Coordinator correction response').order_by(WorkflowAction.id.desc()).first()
             selected = dict(kind='masterlist', id=masterlist.id, call_id=masterlist.call_id,
                 **_masterlist_update(masterlist), unit_coverage=_unit_coverage(masterlist),
-                readiness=tracking.masterlist_readiness(masterlist), blocked_proposals=blocked,
+                readiness=readiness, blocked_proposals=blocked,
                 revised_id=revised.id if revised else None, previous_id=previous.id if previous else None,
                 confirmed_on=masterlist.confirmed_at.isoformat() if masterlist.confirmed_at else None,
                 confirmed_by=(db.session.get(User, masterlist.confirmed_by_id).name
@@ -557,7 +566,7 @@ def workspace_proposals():
                     return_masterlist=(url_for('hub.masterlist_return', masterlist_id=masterlist.id)
                         if reviewing else None),
                     confirm=(url_for('hub.confirm_approval', masterlist_id=masterlist.id)
-                        if reviewing and coverage['complete'] else None),
+                        if reviewing and coverage['complete'] and not duplicate else None),
                     shared_document=(url_for('hub.approval_document', masterlist_id=masterlist.id)
                         if reviewing else None),
                     record_approval=(url_for('hub.approval_record', masterlist_id=masterlist.id)

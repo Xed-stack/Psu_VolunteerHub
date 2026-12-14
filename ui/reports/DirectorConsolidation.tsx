@@ -1,3 +1,5 @@
+import { SourcePreview } from './Reconciliation';
+import { SelectEligible } from '../shared/SelectEligible';
 import React, { useEffect, useRef, useState } from 'react';
 import type { Workspace } from './main';
 import { ConsolidationPackage } from './ConsolidationPackage';
@@ -186,6 +188,10 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
         <div><strong>{locked?'Campuses outside this saved package':'Campuses without a selected eligible source'}</strong><small>{outside.length} campuses</small><p>{outside.map(row=>row.name).join(', ')||'All current campuses are represented.'} Unselected does not mean a campus has no report or private draft.</p></div></div>
       {!locked && invalid.length>0 && <div className="uc-invalid" role="alert"><strong>Selected source versions need attention</strong><ul>{invalid.map(row=><li key={row.id}>{row.reference} · v{shown(row.version)}: {row.reason}</li>)}</ul>
         <button className="uc-button is-quiet" disabled={Boolean(busy)} onClick={()=>setSelection(ids=>ids.filter(id=>!invalid.some(row=>row.id===id)))}>Remove unavailable selections</button></div>}
+      {isDirector && !locked && !historical && <SelectEligible ids={meta.candidates.map(row => row.id)}
+        selected={selection} disabled={Boolean(busy)} className="uc-button is-quiet"
+        label={pages > 1 ? 'eligible reports across all pages' : 'eligible reports'}
+        change={ids => { setSelection(ids); setFeedback(null); setRetry(null); }} />}
       {locked ? <div className="uc-table" tabIndex={0} role="region" aria-label="Saved campus source versions"><table><thead><tr>{['Campus','Report reference','Version','Saved period','Activities','Review'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{pack?.sources.map(source=><tr key={`${source.reference}-${source.version}`}><th scope="row">{source.campus}</th><td className="uc-ref">{source.reference}</td><td>v{source.version}</td><td>{source.period}</td><td>{shown(source.activity_count)}</td><td>{source.url?<a href={source.url}>Review frozen source report</a>:'Source link unavailable'}</td></tr>)}</tbody></table></div>
       : meta.candidates.length ? <><div className="uc-table" ref={sourceRegion} tabIndex={0} role="region" aria-label="Eligible campus report source selection"><table><thead><tr>{['Select','Campus','Report reference','Version','Scope / Period','Endorsement date','Activities','Review'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
@@ -195,6 +201,8 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
           }}/></td><th scope="row">{row.campus}</th><td className="uc-ref">{row.reference}</td><td><Badge>v{row.version}</Badge></td><td>{row.scope} · {period(row.year,row.quarter)}</td><td>{date(row.endorsed_at)}</td><td>{shown(row.activity_count)}</td><td><a href={row.url}>Review campus report</a></td></tr>)}</tbody></table></div>
           {pages>1&&<nav className="uc-pagination" aria-label="Source pages"><span>{selection.length} selected across all pages · Page {currentPage} of {pages}</span><div><button className="uc-button is-quiet" disabled={currentPage===1||Boolean(busy)} onClick={()=>sourcePageTo(currentPage-1)}>Previous</button><button className="uc-button is-quiet" disabled={currentPage===pages||Boolean(busy)} onClick={()=>sourcePageTo(currentPage+1)}>Next</button></div></nav>}</>
       : <div className="uc-empty"><span aria-hidden="true">ⓘ</span><h3>No eligible campus-endorsed reports for this period</h3><p>No current eligible source versions are available for {period(meta.year,meta.quarter)}. Existing saved packages remain available below.</p><a className="uc-button" href={back}>Open campus reports</a></div>}</section>
+    {isDirector && !locked && !invalid.length && selection.length > 0 &&
+      <SourcePreview key={[meta.year, meta.quarter, ...selection].join('-')} ids={selection} year={meta.year} quarter={meta.quarter} csrf={csrf} />}
     {pack && <section className="uc-panel"><div className="uc-tags"><span className="uc-ref">{pack.reference}</span><Badge>v{pack.version}</Badge><Badge>{period(pack.year,pack.quarter)}</Badge><Badge tone={pack.status==='endorsed'?'success':''}>{historical?'Historical · ':''}{meta.stage}</Badge></div>
       <h2>{historical?'Historical saved package & university totals':'Last saved package & university totals'}</h2><p>Saved by {record?.actor||'Not recorded'} on {date(frozen.saved_on||record?.saved_on||null)}. These figures belong to this exact saved version; current selections and activity edits do not recalculate them.</p>
       <div className="uc-actions">{pack.csv_url&&<a className="uc-button" href={pack.csv_url}>Download activity CSV</a>}{pack.pdf_url&&<a className="uc-button is-quiet" href={pack.pdf_url}>Export PDF ({pack.reference} v{pack.version})</a>}{pack.xlsx_url&&<a className="uc-button is-quiet" href={pack.xlsx_url}>Export Excel ({pack.reference} v{pack.version})</a>}<a className="uc-button is-quiet" href={`${url(pack.id)}&brief=1`}>Printable A4 brief</a></div>

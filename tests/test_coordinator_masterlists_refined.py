@@ -18,6 +18,35 @@ def detail(client, identity):
     return response.json['selected']
 
 
+def test_active_revision_is_reserved_for_one_masterlist(app):
+    a, b = [make_proposal(app, status='accepted', receipt=f'reserved-{i}') for i in range(2)]
+    client = login(app.test_client(), app, 'coordinator_a')
+    call = app.extra['call_id']
+    first = create_draft(client, [a], call)
+    second = create_draft(client, [b], call)
+    assert client.post('/hub/masterlists', data={'call_id': call, 'proposal_id': a.id}, headers=JSON).status_code == 409
+    assert client.post(f'/hub/masterlists/{second.id}/items', data={'proposal_id': [a.id, b.id]}, headers=JSON).status_code == 409
+    assert client.post(f'/hub/proposals/{a.id}/include', headers=JSON).json['masterlist_id'] == first.id
+    assert {row['id'] for row in detail(client, second.id)['membership_options']} == {b.id}
+    assert client.post(f'/hub/masterlists/{first.id}/endorse', headers=JSON).status_code == 200
+    db.session.add(ProposalMasterlistItem(masterlist_id=second.id, proposal_id=a.id, proposal_version=a.version))
+    db.session.commit()
+    assert not detail(client, second.id)['readiness']['can_endorse']
+    assert client.post(f'/hub/masterlists/{second.id}/endorse', headers=JSON).status_code == 409
+    second.status = 'endorsed'
+    db.session.commit()
+    director = login(app.test_client(), app, 'director')
+    blocked = director.post(f'/hub/masterlists/{second.id}/confirm', headers=JSON,
+                            data={'confirmation_reference': 'Duplicate'})
+    assert blocked.status_code == 409 and 'another active masterlist' in blocked.json['error']
+    first.status = 'confirmed'
+    db.session.commit()
+    assert director.post(f'/hub/masterlists/{second.id}/return', data={'note': 'Remove overlap'}).status_code == 302
+    revised = ProposalMasterlist.query.filter_by(replaces_id=second.id).one()
+    assert [item.proposal_id for item in revised.items] == [b.id]
+    assert a.status == 'confirmed' and first.status == 'confirmed'
+
+
 def test_membership_save_and_endorsement_use_saved_eligible_revisions(app):
     proposals = [make_proposal(app, status='accepted', receipt=f'eligible-{i}') for i in range(2)]
     client = login(app.test_client(), app, 'coordinator_a')

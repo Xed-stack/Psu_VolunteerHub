@@ -1,7 +1,7 @@
 {% if idle_session %}
 <dialog class="session-idle" id="session-idle" aria-labelledby="session-idle-title"
   aria-describedby="session-idle-description" data-status-url="{{ url_for('auth.session_activity') }}"
-  data-login-url="{{ url_for('auth.login') }}" data-server-time="{{ idle_session.server_time }}"
+  data-login-url="{{ url_for('auth.login', next=request.full_path.rstrip('?') if current_user.role == 'volunteer' and request.method == 'GET' else none) }}" data-server-time="{{ idle_session.server_time }}"
   data-expires-at="{{ idle_session.expires_at }}" data-warning-seconds="{{ idle_session.warning_seconds }}"
   data-csrf-token="{{ csrf_token() }}">
   <h2 id="session-idle-title">Are You Still Here?</h2>

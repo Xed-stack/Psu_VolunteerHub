@@ -262,7 +262,8 @@ def create_proposal(step, draft, *, compact=False):
             if not errors and not field_errors:
                 if compact:
                     flash('Posting draft saved.', 'success')
-                    return jsonify(redirect_url=url_for('workspaces.activities', compose=payload['_hub_proposal_id']))
+                    return jsonify(redirect_url=url_for('workspaces.activities', compose=payload['_hub_proposal_id'],
+                        year=payload.get('_hub_annual_cycle'), view='react'))
                 return redirect(partner_url('workspace.partners') if request.form.get('open_partners') else
                     url_for('workspace.create_activity',step=step if request.form.get('save_draft') else request.form.get('save_step',type=int) or min(step+1,4)))
         except ValueError as exc:

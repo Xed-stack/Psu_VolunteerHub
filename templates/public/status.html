@@ -17,7 +17,7 @@
     {% if proposal.title %}<div><dt>Proposal title</dt><dd>{{ proposal.title }}</dd></div>{% endif %}
     {% if proposal.planning_alignment %}<div><dt>Planning alignment</dt><dd>{{ proposal.planning_alignment }}</dd></div>{% endif %}
     <div><dt>Unit</dt><dd>{{ proposal.raw_unit_name or proposal.college or proposal.department_name }}{% if proposal.uncatalogued %} · Uncatalogued, awaiting verification{% else %} · Awaiting Coordinator verification{% endif %}</dd></div>
-    {% if proposal.return_deadline %}<div><dt>Correction deadline</dt><dd>{{ proposal.return_deadline.strftime('%d %b %Y, %I:%M %p') }}</dd></div>{% endif %}
+    {% if proposal.return_deadline %}<div><dt>Correction deadline</dt><dd>{{ proposal.return_deadline.strftime('%d %b %Y') }}, 11:59 PM Philippine time</dd></div>{% endif %}
     {% if proposal.requires_new_pdf %}<div><dt>New PDF</dt><dd>Required for the next version</dd></div>{% endif %}
   </dl>
   {{ document_actions(view_url, download_url, proposal.document.name) }}

@@ -126,7 +126,8 @@ def queue_view(args):
                      'past' if (snap.get('activity_date') or '') < now.isoformat() else 'current')
             board_item = dict(row) if tab == 'active' else {}
             board_item.update(code=snap['code'], title=snap['title'], event=events.get(snap.get('event_id')),
-                campus_name=snap['campus'], has_coordinator=True, phase=phase,
+                saved_schedule=snap if tab == 'reviewed' and snap.get('event_id') else None,
+                campus_name=snap['campus'], has_coordinator=board_item.get('has_coordinator', True), phase=phase,
                 date_label=snap.get('activity_date') or snap['scope'], url=href,
                 action_label='View assessment' if tab == 'reviewed' else 'Inspect')
             normalized.append(board_item)
@@ -135,6 +136,7 @@ def queue_view(args):
             reviewed_count=presentation['tab_counts']['reviewed'], queue_counts=queue_counts, queue_tab=queue_tab,
             review_group=group, groups=service.GROUPS, finding_labels=service.FINDING_LABELS,
             category_counts=presentation['category_counts'], total=total, page=page, pages=pages,
+            missing_coordinator_count=presentation.get('missing_coordinator_count', 0),
             first_row=(page-1)*page_size+1 if total else 0, last_row=min(page*page_size,total), page_size=page_size,
             tab_counts=presentation['tab_counts'])
     template='workspace/review_queue.html'

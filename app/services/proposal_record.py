@@ -223,7 +223,7 @@ def _paragraph_text(node):
     return ''.join(_paragraph_text(child) for child in node)
 
 
-def capture_proposal(content, filename):
+def capture_proposal(content, filename, *, posting=False):
     """Capture only identifiable values; leave ambiguous layout for manual review."""
     pages, tables = [], []
     try:
@@ -282,7 +282,7 @@ def capture_proposal(content, filename):
     for key,label in [('title',r'(?:Title of the Outreach\s*/\s*Volunteer Activity|Activity Title|Title)'),
                       ('description',r'(?:Public Activity Description|Activity Description|Description)'),
                       ('location',r'(?:Location\s*/\s*Community|Location|Venue)')]:
-        match=re.search(r'(?im)^\s*(?:[IVX]+\.\s*)?(?:[●•]\s*)?'+label+r'\s*:\s*([^\n]+)',text)
+        match=re.search(r'(?im)^\s*(?:[IVX]+\.\s*)?(?:[●•]\s*)?'+label+r'[ \t]*:[ \t]*([^\n]+)',text)
         if match and (value:=_usable(match[1])) and len(value)<= {'title':200,'description':10000,'location':500}[key]:
             operational[key]=value
             provenance[key]={'state':'Captured','source':'Proposal label','excerpt':value[:240]}
@@ -291,6 +291,14 @@ def capture_proposal(content, filename):
         if match:
             operational[key]=match[1].replace(' ','T')
             provenance[key]={'state':'Captured','source':label,'excerpt':match[1]}
+    if posting:
+        for key, label in [('slots', 'Volunteer Slots'), ('target_participants', 'Total Participant Target|Target Participants')]:
+            match = re.search(r'(?im)^[ \t]*(?:'+label+r')[ \t]*:[ \t]*([1-9]\d{0,8})[ \t]*$', text)
+            if match:
+                operational[key] = match[1]
+        sdgs = re.search(r'(?im)^[ \t]*(?:SDGs?|Sustainable Development Goals)[ \t]*:[ \t]*((?:SDG *)?\d{1,2}(?: *, *(?:SDG *)?\d{1,2})*)[ \t]*$', text)
+        if sdgs:
+            operational['sdg_numbers'] = re.findall(r'\d+', sdgs[1])
     choice_sections={'beneficiary_groups':'VII','volunteer_groups':'VIII','engagement_areas':'VIII','activity_types':'IX','outcomes':'XII'}
     for key,options in CHOICES.items():
         source=sections.get(choice_sections[key],text)

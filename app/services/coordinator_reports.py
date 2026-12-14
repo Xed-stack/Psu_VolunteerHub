@@ -7,9 +7,12 @@ from app.services.activity_workflow import local_now
 
 def readiness(report):
     checks = []
+    corrections = hub_reports.report_corrections(report)
+    if corrections:
+        checks.append(dict(label=' · '.join(corrections), ok=False, section='forms'))
     for label, validator, section in (
         ('Applicable report evidence requirements satisfied',
-         lambda: hub_reports.validate_form_statuses(report.form_statuses or {}), 'forms'),
+         lambda: hub_reports.validate_endorsement_forms(report), 'forms'),
         ('Expected and actual results recorded',
          lambda: hub_reports.validate_quarterly_results(report)
          if report.scope == 'quarterly' else None, 'results'),
@@ -19,13 +22,9 @@ def readiness(report):
             checks.append(dict(label=label, ok=True, section=section))
         except ValueError as exc:
             checks.append(dict(label=str(exc), ok=False, section=section))
-    if report.scope == 'quarterly' and report.quarter:
-        included = {item.activity_id for item in report.items
-                    if item.activity_id not in hub_reports.excluded_ids(report)}
-        eligible = {event.id for event in hub_reports.eligible_activities(
-            report.campus_id, report.year, report.quarter, local_now())}
-        checks.append(dict(label='Included activities are ended, published, in this quarter, and attendance/evidence complete',
-                           ok=bool(included) and included.issubset(eligible), section='activities'))
+    issue = hub_reports.endorsement_issue(report, local_now())
+    checks.append(dict(label=issue or 'Activities are complete and attendance is locked.',
+                       ok=not issue, section='activities'))
     return checks
 
 

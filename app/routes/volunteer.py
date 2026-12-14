@@ -185,7 +185,7 @@ def profile_page():
                 if image_path:
                     _delete_profile_image(old_path)
                 flash('Profile updated successfully!', 'success')
-                return redirect(url_for('volunteer.profile_page'))
+                return redirect(url_for('volunteer.profile_page', section='preferences'))
 
     return _render_profile(errors=errors, selected_skills=selected_skills,
                            selected_interests=selected_interests, status=422 if errors else 200)
@@ -386,10 +386,10 @@ def remove_profile_image():
         db.session.rollback()
         current_app.logger.exception('Profile photo removal failed')
         flash('Photo was not removed. Please retry.', 'error')
-        return redirect(url_for('volunteer.profile_page'))
+        return redirect(url_for('volunteer.profile_page', section='preferences'))
     _delete_profile_image(path)
     flash('Profile image removed.', 'success')
-    return redirect(url_for('volunteer.profile_page'))
+    return redirect(url_for('volunteer.profile_page', section='preferences'))
 
 
 @volunteer_bp.route('/volunteer_analytics')

@@ -132,13 +132,8 @@ def resolve(token):
     descriptor = _descriptor(kind, record, claims.get('y', ''))
     if not descriptor or not descriptor.get('name') or not descriptor.get('path'):
         raise DocumentProblem('No document is attached to this record.')
-    folder = 'proposals'
-    base = (Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / folder).resolve()
-    filename = Path(str(descriptor['path'])).name
-    path = (base / filename).resolve()
-    if not filename or filename in ('.', '..') or not path.is_relative_to(base):
-        raise DocumentProblem('This document path is not available.')
-    if not path.is_file():
+    path = private_file(descriptor['path'])
+    if not path:
         raise DocumentProblem('The document file could not be found. Ask the uploader to provide it again.')
     suffix = Path(str(descriptor['name'])).suffix.lower()
     mime = INLINE_TYPES.get(suffix)
@@ -146,6 +141,13 @@ def resolve(token):
                 version=int(getattr(record, 'version', None) or 1), name=str(descriptor['name']), path=path,
                 mime=mime, inline=bool(mime),
                 label=LABELS[kind])
+
+
+def private_file(stored, folder='proposals'):
+    base = (Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / folder).resolve()
+    path = (base / Path(str(stored or '')).name).resolve()
+    if path.parent == base and path.is_file():
+        return path
 
 
 def serve(document, download=False):

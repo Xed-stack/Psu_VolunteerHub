@@ -14,9 +14,10 @@ const questions = [
   ['aligned', 'Aligned With the Annual Call'],
 ] as const;
 
-function today() { return new Date().toISOString().slice(0, 10); }
+function today() { return new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Manila'}).format(new Date()); }
 
-export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycleYear, onSaved }: {
+export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycleYear, onSaved, nextReview }: {
+  nextReview?: string;
   actions: ReviewActions;
   findings?: ReviewFindings | null;
   csrf: string;
@@ -55,6 +56,10 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       if (!response.ok || !payload.message) throw new Error(payload.error || 'The review could not be saved.');
       setNotice({ message: payload.message, error: false });
       form.removeAttribute('data-inline-dirty');
+      if (nextReview && submitter?.dataset.advance && !form.closest('.cd-review')?.querySelector('form[data-inline-dirty="true"]')) {
+        location.assign(nextReview);
+        return;
+      }
       onSaved?.((Object.keys(actions) as Array<keyof ReviewActions>).find(key => new URL(actions[key]!, location.href).href === action) || 'findings', payload.message);
       reload();
     } catch (error) {
@@ -92,6 +97,7 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       <div className="pc-actions cd-decision-actions">
         {actions.findings && <button type="submit" className="pc-button pc-button--quiet" disabled={disabled}>Save findings</button>}
         {actions.accept && <button type="submit" formAction={actions.accept} className="pc-button" disabled={disabled}>✓ Accept for consolidation</button>}
+        {actions.accept && nextReview && <button type="submit" formAction={actions.accept} data-advance="true" className="pc-button pc-button--quiet" disabled={disabled}>Accept and review next</button>}
       </div>
       {pending && <p role="status">Saving Review…</p>}
     </form> : null}
@@ -115,7 +121,7 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
             </select></label>
         </div>
       </fieldset>
-      <p className="cd-note">The deadline must fall in the same annual cycle and the private receipt shows the note.</p>
+      <p className="cd-note">Corrections are due by 11:59 PM Philippine time on the selected date. Closing the call manually also closes revisions.</p>
       {cycleYear && today() > `${cycleYear}-12-31` && <p role="status" className="cd-note">This annual cycle has ended. A new correction deadline cannot be recorded for this cycle.</p>}
       <div className="pc-actions cd-decision-actions">
         <button type="submit" className="pc-button pc-button--danger" disabled={disabled || !!(cycleYear && today() > `${cycleYear}-12-31`)}>Return with notes</button>

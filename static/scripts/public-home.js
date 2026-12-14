@@ -31,7 +31,7 @@
       paused = value;
       pause.disabled = reduceMotion.matches;
       pause.setAttribute('aria-label',reduceMotion.matches ? 'Photo Rotation Disabled for Reduced Motion' : paused ? 'Resume Photo Rotation' : 'Pause Photo Rotation');
-      pause.querySelector('span').textContent = paused || reduceMotion.matches ? 'play_arrow' : 'pause';
+      pause.querySelector('span').textContent = paused || reduceMotion.matches ? '▶' : 'Ⅱ';
       schedule();
     };
     controls.hidden = false;
@@ -45,6 +45,41 @@
     document.addEventListener('visibilitychange',schedule);
     reduceMotion.addEventListener('change',() => setPaused(true));
     show(0); setPaused(false);
+  }
+
+  const results = document.querySelector('.public-results');
+  if (results && window.fetch) {
+    const form = results.querySelector('form');
+    const status = results.querySelector('[role=status]');
+    const button = form.querySelector('button');
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (button.disabled) return;
+      const url = new URL(form.action);
+      url.search = new URLSearchParams(new FormData(form));
+      button.disabled = true;
+      for (const select of form.querySelectorAll('select')) select.disabled = true;
+      status.textContent = 'Loading endorsed resultsâ€¦';
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error();
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const content = doc.querySelector('#results-content');
+        if (!content) throw new Error();
+        results.querySelector('#results-content').replaceWith(content);
+        history.replaceState(history.state, '', url);
+        status.textContent = '';
+        content.querySelector('.home-scope').tabIndex = -1;
+        content.querySelector('.home-scope').focus({preventScroll:true});
+        button.textContent = 'Show results';
+      } catch {
+        status.textContent = 'Could not load results. The previous results are still shown.';
+        button.textContent = 'Retry';
+      } finally {
+        button.disabled = false;
+        for (const select of form.querySelectorAll('select')) select.disabled = false;
+      }
+    });
   }
 
   const carousel = document.querySelector('[data-carousel]');

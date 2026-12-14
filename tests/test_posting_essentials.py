@@ -7,7 +7,27 @@ from app.models.workspace import ActivityProposal
 from app.services.proposal_record import validate_posting_record, validate_record, capture_proposal, normalize_record
 from tests.test_app import app, client
 from tests.test_workspace_overhaul import actors
-from tests.test_proposal_record import seed_draft, filled_docx
+from tests.test_proposal_record import seed_draft as seed_unlinked_draft, filled_docx
+
+
+def seed_draft(client, actors, record=None):
+    from app.models.simple_hub import DepartmentProposal, ProposalCall
+    from app.models.user import User
+    draft = seed_unlinked_draft(client, actors, record)
+    campus = db.session.get(User, actors['coordinator']).campus_id
+    call = ProposalCall(reference='CALL-POST', campus_id=campus, public_token='posting-call',
+                        year=int(draft.payload['date'][0][:4]))
+    db.session.add(call)
+    db.session.flush()
+    proposal = DepartmentProposal(reference='DP-POST', status='confirmed', call_id=call.id,
+        campus_id=campus, department_name='Extension', proponent='Coordinator', contact='123',
+        receipt_token='posting-receipt', document=draft.payload['_proposal'])
+    db.session.add(proposal)
+    db.session.flush()
+    draft.payload = dict(draft.payload, _hub_proposal_id=proposal.id,
+                         _hub_proposal_version=proposal.version)
+    db.session.commit()
+    return draft
 
 
 def test_aop_selection_survives_draft_and_publishes_explicit_mapping(client, actors):

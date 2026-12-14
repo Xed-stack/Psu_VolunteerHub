@@ -1,6 +1,7 @@
 from flask import Blueprint, abort, current_app, jsonify, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import extract, func, or_
+from sqlalchemy.orm import selectinload
 
 from app.models import db
 from app.models.event import Attendance, Campus, Event, EventAnnouncement, ExternalParticipant, Milestone, Registration
@@ -8,7 +9,8 @@ from app.models.user import User
 from app.models.simple_hub import (ApprovalRecord, DepartmentProposal, HubActivityLink,
                                    HubReport, HubReportItem)
 from app.services import hub_reports
-from app.services.activity_workflow import attendance_open, external_registration_open, local_now
+from app.services.activity_workflow import (attendance_close, attendance_open, attendance_start,
+                                           external_registration_open, local_now)
 
 
 api_v1_activities_bp = Blueprint('api_v1_activities', __name__, url_prefix='/api/v1')
@@ -87,23 +89,40 @@ def workspace_activities():
 
     workflow = None
     detail_data = None
+    quarterly = {}
+    if role == 'coordinator':
+        for report in HubReport.query.filter_by(campus_id=campus_id, year=year, scope='quarterly').filter(
+                HubReport.status != 'superseded').order_by(HubReport.id):
+            quarterly[report.quarter] = report.id
+
+    def readiness_for(event):
+        state = activity_readiness(event, now)
+        if role == 'coordinator' and state['ready']:
+            quarter = (event.date.month - 1) // 3 + 1
+            state['report_url'] = url_for('workspaces.reports', tab='reports', year=event.date.year, quarter=quarter,
+                record=quarterly.get(quarter) if event.date.year == year else None, view='react',
+                activity=event.id)
+        return state
+
+    selected_readiness = readiness_for(selected) if selected else None
     if selected is not None:
         link = HubActivityLink.query.filter_by(event_id=selected.id).first()
         status = selected.lifecycle_status
-        ended = bool((selected.end_date or selected.date) <= now)
+        ended = selected_readiness['ended']
         requirements = []
         publish_blockers = []
-        attendance_missing = 0
+        attendance_active = selected_readiness['attendance_open']
+        attendance_missing = (len(selected_readiness['attendance_gaps'])
+                              if status == 'approved' and (attendance_active or ended) else 0)
         evidence_missing = []
         if status == 'approved' and ended:
-            attendance_missing = len(hub_reports.attendance_gaps(selected.id))
-            evidence_missing = hub_reports.evidence_gaps(selected.id)
+            evidence_missing = selected_readiness['evidence_gaps']
             if attendance_missing:
                 requirements.append(
                     f'{attendance_missing} attendance outcome'
                     f'{"s are" if attendance_missing != 1 else " is"} not recorded.')
             requirements.extend(evidence_missing)
-        elif status == 'approved' and not selected.end_date:
+        elif status == 'approved' and (not selected.end_date or selected.end_date <= selected.date):
             requirements.append('An activity end time is required to assess report readiness.')
 
         if role == 'coordinator' and status == 'draft' and link:
@@ -124,8 +143,7 @@ def workspace_activities():
         stage = {'draft': 'Preparation', 'cancelled': 'Cancelled'}.get(status, 'Scheduled')
         if status == 'approved' and ended:
             stage = 'Reporting Requirements' if requirements else 'Ready for Reporting'
-        elif (status == 'approved' and selected.end_date
-              and selected.date <= now < selected.end_date):
+        elif attendance_active and selected.date <= now:
             stage = 'Delivery'
         workflow = dict(
             stage=stage, requirements=requirements,
@@ -134,7 +152,7 @@ def workspace_activities():
             evidence_missing_count=len(evidence_missing),
             attendance_url=(url_for('workspaces.activities', tab='all', year=selected.date.year,
                                     record=selected.id, detail='attendance', view='react')
-                            if role == 'coordinator' and status == 'approved' and ended else None),
+                            if role == 'coordinator' and status == 'approved' and (attendance_active or ended) else None),
             documents_url=(url_for('workspaces.activities', tab='all', year=selected.date.year,
                                    record=selected.id, detail='documents', view='react')
                            if role == 'coordinator' and status == 'approved' and ended else None),
@@ -199,9 +217,14 @@ def workspace_activities():
                 external=noncancelled.filter(Registration.external_participant_id.isnot(None)).count(),
                 present=noncancelled.filter(Registration.attendance_record.has(Attendance.status == 'present')).count())
             external_attendance = request.args.get('roster') == 'external'
+            attendance_counts = None
             if detail == 'attendance':
                 roster_query = noncancelled.filter(Registration.external_participant_id.isnot(None)
                     if external_attendance else Registration.user_id.isnot(None))
+                if role == 'coordinator':
+                    totals = roster_query.outerjoin(Attendance, Attendance.registration_id == Registration.id).with_entities(
+                        Attendance.status, func.count(Registration.id)).group_by(Attendance.status).all()
+                    attendance_counts = {status or 'unmarked': count for status, count in totals}
             roster_search = (request.args.get('roster_q') or request.args.get('volunteer_search') or '').strip()[:200]
             attendance_filter = request.args.get('attendance_status', '').strip()
             registration_filter = request.args.get('registration_status', '').strip()
@@ -211,19 +234,23 @@ def workspace_activities():
                 abort(400, description='Choose a valid attendance filter.')
             if role != 'coordinator' and (roster_search or attendance_filter or registration_filter):
                 abort(403)
-            if registration_filter:
+            full_roster = detail == 'attendance' and role == 'coordinator' and request.args.get('roster_view') == 'interactive'
+            if registration_filter and not full_roster:
                 roster_query = roster_query.filter(Registration.status == registration_filter)
-            if roster_search:
+            if roster_search and not full_roster:
                 roster_query = roster_query.filter(or_(
                     Registration.user.has(or_(User.name.icontains(roster_search, autoescape=True),
                                                User.email.icontains(roster_search, autoescape=True))),
                     Registration.external_participant.has(or_(
                         ExternalParticipant.name.icontains(roster_search, autoescape=True),
                         ExternalParticipant.email.icontains(roster_search, autoescape=True)))))
-            if attendance_filter:
+            if attendance_filter and not full_roster:
                 roster_query = roster_filter(roster_query, attendance_filter, selected, now)
             total = roster_query.count()
-            page_size = 5
+            page_size = max(1, total) if full_roster else 5
+            if full_roster:
+                roster_query = roster_query.options(selectinload(Registration.attendance_record),
+                    selectinload(Registration.external_participant if external_attendance else Registration.user))
             pages = max(1, (total + page_size - 1) // page_size)
             detail_page = min(detail_page, pages)
             registrations = roster_query.order_by(Registration.id.desc()).offset(
@@ -233,6 +260,7 @@ def workspace_activities():
             def registration_data(row):
                 mark = state(row, now)
                 return dict(id=row.id,
+                    student_id=row.user.id_number if full_roster and not external_attendance and row.user else None,
                     name=(row.participant.name if row.participant and row.participant.name else
                           'External participant' if row.external_participant_id else 'Volunteer'),
                     email=(row.participant.email if row.participant else None),
@@ -243,19 +271,19 @@ def workspace_activities():
             detail_data = dict(total=total, page=detail_page, pages=pages,
                 summary=summary, aggregate_only=role != 'coordinator',
                 roster_q=roster_search, attendance_filter=attendance_filter, registration_filter=registration_filter,
-                attendance_open=attendance_open(selected, now),
+                attendance_open=attendance_active,
                 can_edit=(detail == 'attendance' and role == 'coordinator' and
-                          attendance_open(selected, now)),
+                          attendance_active),
                 submit_url=(url_for('workspace.external', event_id=selected.id)
                     if external_attendance else url_for('coordinator.attendance')),
-                bulk_url=url_for('coordinator.attendance'),
+                attendance_counts=attendance_counts,
                 external_attendance=external_attendance,
                 registrations=[registration_data(row) for row in registrations])
             if detail == 'participants' and role == 'coordinator' and external_registration_open(selected, now):
                 from app.models.workspace import PartnerAgency
                 detail_data['external_form'] = dict(
                     action=url_for('workspace.external_new', event_id=selected.id),
-                    mark_present=attendance_open(selected, now),
+                    mark_present=attendance_active,
                     agencies=[dict(id=row.id, label=row.name) for row in
                         PartnerAgency.query.filter_by(campus_id=campus_id).order_by(PartnerAgency.name)])
         elif detail == 'documents':
@@ -294,6 +322,7 @@ def workspace_activities():
                     attendance_default=mark['basis'] == 'system_default'))
 
             from app.services.hub_reports import FORM_KINDS
+            from app.services.hub_documents import private_file
             saved_decisions = {row.kind: row for row in ActivityEvidenceDecision.query.filter_by(
                 activity_id=selected.id).order_by(ActivityEvidenceDecision.id)}
             decisions = []
@@ -323,6 +352,8 @@ def workspace_activities():
                     else:
                         document = None
                 decisions.append(dict(kind=kind,
+                    can_reuse_proposal=bool(kind == 'proposal' and selected.proposal_document
+                        and private_file(selected.proposal_document.get('path'))),
                     status=row.status if row else 'required',
                     reason=row.reason if row else None,
                     document=document,
@@ -411,14 +442,16 @@ def workspace_activities():
         uploaded = Milestone.query.filter_by(event_id=event.id).count()
         evidence_gaps = hub_reports.evidence_gaps(event.id)
         attendance_gaps = len(hub_reports.attendance_gaps(event.id))
-        ended = bool((event.end_date or event.date) and
-                     (event.end_date or event.date) <= now)
+        state = readiness_for(event)
+        ended = state['ended']
         if event.lifecycle_status == 'cancelled':
             stage = 'Cancelled'
             next_action = 'Inspect record'
         elif event.lifecycle_status != 'approved':
             stage = 'Draft'
             next_action = 'Edit details'
+        elif not event.end_date or event.end_date <= event.date:
+            stage, next_action = 'Incomplete schedule', 'Review schedule'
         elif ended and (evidence_gaps or attendance_gaps):
             stage = 'Ended — Incomplete'
             next_action = 'Complete evidence'
@@ -429,7 +462,7 @@ def workspace_activities():
             stage = event.lifecycle_status.replace('_', ' ').title()
             next_action = 'Edit details'
         rows.append({
-            'readiness': activity_readiness(event, now),
+            'readiness': state,
             'id': event.id,
             'title': event.title,
             'date': event.date.isoformat() if event.date else None,
@@ -482,6 +515,9 @@ def workspace_activities():
 
             agencies = PartnerAgency.query.filter_by(campus_id=campus_id).order_by(PartnerAgency.name).all()
             goals = choices(campus_id)
+            if not payload:
+                from app.services.hub_activity import posting_defaults
+                payload = posting_defaults(proposal)
             record = stored_record(payload)
             approval = ApprovalRecord.query.filter_by(proposal_id=proposal.id).order_by(
                 ApprovalRecord.id.desc()).first()
@@ -525,12 +561,8 @@ def workspace_activities():
             gaps=(len(hub_reports.evidence_gaps(selected.id))
                   + len(hub_reports.attendance_gaps(selected.id))))
 
-    selected_readiness = activity_readiness(selected, now) if selected else None
     if selected and workflow and role == 'coordinator':
-        workflow['report_preparation_url'] = (url_for('workspaces.reports',
-            tab='reports', year=selected.date.year,
-            quarter=(selected.date.month - 1) // 3 + 1, view='react')
-            if selected_readiness['ready'] else None)
+        workflow['report_preparation_url'] = selected_readiness.get('report_url')
 
     result = {
         'year': year, 'tab': tab, 'campus_id': campus_id,
@@ -569,7 +601,14 @@ def activity_readiness(event, now):
     """Use the same publication, end-time and gap checks as campus reporting."""
     cancelled = event.lifecycle_status == 'cancelled'
     published = event.lifecycle_status == 'approved'
-    ended = bool((event.end_date or event.date) <= now)
+    valid_schedule = bool(event.end_date and event.end_date > event.date)
+    ended = valid_schedule and event.end_date <= now
+    window_open = attendance_open(event, now)
+    transition_ms = None
+    if published and event.end_date and event.end_date > event.date:
+        boundary = attendance_close(event) if window_open else attendance_start(event)
+        if boundary > now:
+            transition_ms = int((boundary - now).total_seconds() * 1000) + 1
     attendance = hub_reports.attendance_gaps(event.id)
     evidence = hub_reports.evidence_gaps(event.id)
     ready = published and ended and not attendance and not evidence
@@ -580,25 +619,30 @@ def activity_readiness(event, now):
         action, section, blocker = 'View cancellation', 'summary', event.cancellation_reason or 'Activity cancelled'
     elif not published:
         action, section, blocker = 'Review & publish', 'summary', 'Not yet published to volunteers'
-    elif not event.end_date:
-        action, section, blocker = 'Review schedule', 'summary', 'An end time is required to assess readiness'
+    elif not valid_schedule:
+        action, section, blocker = 'Review schedule', 'summary', 'Set an end time after the start before reporting.'
+    elif ready and window_open:
+        action, section, blocker = 'Prepare draft', 'results', 'You can prepare a draft. Endorsement opens when attendance locks at midnight Philippine time.'
     elif ready:
         action, section, blocker = 'View readiness', 'results', 'No outstanding requirements'
-    elif (ended or schedule == 'ongoing') and attendance:
-        action, section, blocker = ('Review attendance' if ended else 'Record attendance'), 'attendance', f'{len(attendance)} attendance outcomes not recorded'
+    elif (ended or window_open) and attendance:
+        action = 'Record attendance' if window_open else 'Review attendance'
+        section = 'attendance'
+        blocker = f"{len(attendance)} attendance outcome{'s' if len(attendance) != 1 else ''} not recorded"
     elif ended and evidence:
         action, section, blocker = 'Complete evidence', 'documents', '; '.join(evidence)
     elif pending:
         action, section, blocker = 'Review participants', 'participants', f'{pending} pending registrations'
     else:
         action, section, blocker = 'View details', 'summary', 'No action due before delivery' if schedule == 'upcoming' else 'Activity in progress'
-    gaps = 0 if cancelled else (len(attendance) + len(evidence) if ended else len(attendance) if schedule == 'ongoing' else 1 if not published else 0)
+    gaps = 0 if cancelled else (len(attendance) + len(evidence) if ended else len(attendance) if window_open else 1 if not published else 0)
     return dict(ready=ready, ended=ended, published=published, cancelled=cancelled,
-                schedule=schedule, attendance_complete=not attendance,
+                schedule=schedule, attendance_open=window_open, attendance_transition_ms=transition_ms,
+                attendance_complete=not attendance,
                 evidence_complete=not evidence, attendance_gaps=attendance,
                 evidence_gaps=evidence, pending=pending, gaps=gaps,
-                needs_action=not cancelled and (not published or not event.end_date or bool(pending)
-                    or (ended and bool(attendance or evidence)) or (schedule == 'ongoing' and bool(attendance))),
+                needs_action=not cancelled and (not published or not valid_schedule or bool(pending)
+                    or (ended and bool(attendance or evidence)) or (window_open and bool(attendance))),
                 action=action, section=section, blocker=blocker,
                 reference=link.reference if link else f'Activity #{event.id}',
                 unit=(link.unit if link and link.unit else event.conducting_department),

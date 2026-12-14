@@ -6,6 +6,34 @@ from app.models.simple_hub import DepartmentProposal, HubActivityLink
 from app.services import hub_tracking as tracking
 
 
+def posting_defaults(proposal):
+    import json
+    from app.models.event import SdgGoal
+    from app.services.hub_documents import private_file
+    from app.services.proposal_record import capture_proposal
+
+    document = proposal.document or {}
+    path = private_file(document.get('path'))
+    if not path:
+        return {}
+    try:
+        record, fields, _, _ = capture_proposal(path.read_bytes(), document['name'], posting=True)
+    except (OSError, ValueError, KeyError):
+        return {}
+    numbers = fields.pop('sdg_numbers', [])
+    defaults = {key: [value] for key, value in fields.items()}
+    if proposal.title:
+        defaults['title'] = [proposal.title]
+    if numbers:
+        defaults['sdg_ids'] = [str(goal.id) for goal in SdgGoal.query.filter(
+            SdgGoal.number.in_([int(n) for n in numbers if 1 <= int(n) <= 17])).all()]
+    planned = {key: record[key] for key in ('beneficiary_count', 'volunteer_count',
+               'beneficiary_groups', 'outcomes', 'general_objectives') if record.get(key)}
+    if planned:
+        defaults['proposal_record'] = [json.dumps(planned)]
+    return defaults
+
+
 def approved_proposal(proposal_id, campus_id, version=None, lock=False):
     """Only a confirmed proposal for this campus can produce an activity."""
     query = DepartmentProposal.query.filter_by(id=proposal_id, status='confirmed',

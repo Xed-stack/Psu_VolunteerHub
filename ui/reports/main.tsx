@@ -16,11 +16,16 @@ export type Report = { id: number; reference: string; version: number; title: st
   receipt_recorded: boolean; url: string; selection_url: string;
   item_count: number; exclusion_count: number; return_reason?: string | null; replaces_version?: number | null; revise_url?: string | null; revised_draft?: {id: number; version: number} | null };
 export type ReportSelection = Report & {
+  attendance_lock_ms?: number;
   readiness_checks: Array<{label: string; ok: boolean; section: string}>; results: Record<string, string | number | null> | null;
   include_url: string | null; eligible_activities: Array<{ id: number; reference: string; title: string }>;
   evidence_complete: boolean | null; endorsed_by: string | null;
   export_urls: Partial<Record<'pdf' | 'xlsx', string>>;
   expected: Record<string, string>; actual: Record<string, string>;
+  preview?: import('./Reconciliation').Totals;
+  requirements?: ActivityRequirement[];
+  expected_defaults?: Record<string, string>; recorded_present?: number | null;
+  reuse_options?: Record<string, Array<{id: string; label: string}>>;
   form_statuses: Record<string, { status?: string; reason?: string }>;
   form_kinds: string[]; form_labels: Record<string, string>;
   form_urls: Record<string, { view: string; download: string; name: string }>;
@@ -34,6 +39,9 @@ export type ReportSelection = Report & {
   timeline: Array<{ id: number; action: string; actor: string; recorded_at: string | null }>;
   receipt: { reference: string; received_at: string } | null;
   deadline: { configured: boolean; label: string; reference?: string | null } };
+export type ActivityRequirement = {id: number; title: string; quarter: number; locked: boolean;
+  missing: number; evidence: string[]; attendance_url: string; evidence_url: string};
+
 export type Workspace = {
   role: string; year: number; quarter: number; campus_id: number | null; campus_name: string | null;
   reports: Report[];
@@ -49,7 +57,7 @@ export type Workspace = {
   deadline_url: string | null;
   templates_url: string | null;
   deadline: { configured: boolean; label: string; reference?: string | null; overdue?: boolean };
-  preparation: null | { quarterly_url: string; project_url: string; annual_url: string;
+  preparation: null | { requirements: ActivityRequirement[]; quarterly_url: string; project_url: string; annual_url: string;
     activities: Array<{ id: number; title: string }>;
     reports: Array<{ id: number; title: string; reference: string; version: number }> };
   campuses: Array<{ id: number; name: string }>;
@@ -557,13 +565,17 @@ function ReportDetail({ report, csrf }: { report: ReportSelection; csrf: string 
 }
 
 function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string }) {
+  const [reuse, setReuse] = useState<Record<string, string>>({});
+  const defaults = report.expected_defaults || {};
   const expected = ['beneficiaries', 'beneficiary_groups', 'volunteers', 'services', 'outcomes'];
   const actual = ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes',
     'challenges', 'recommendations', 'survey_summary', 'documented_hours'];
   const labels = (key: string) => key.replaceAll('_', ' ').replace(/\b\w/g, value => value.toUpperCase());
   return <div className="reports-edit-stack">
-    <section className="reports-panel"><h3>Supplied forms</h3>
-      <p>Choose Required or Not applicable for each form. A form is not mandatory until its applicability is recorded.</p>
+    <section id="cr-forms" className="reports-panel"><h3>Supplied forms</h3>
+      <p>{report.scope === 'quarterly'
+        ? 'Before endorsement, choose Required or Not applicable for every form. Give a reason for each decision and attach each required document.'
+        : 'Give a reason for each form decision and attach each required document.'}</p>
       <form method="post" action={report.actions.forms!} encType="multipart/form-data">
         <input type="hidden" name="csrf_token" value={csrf} />
         {report.form_kinds.map(kind => <fieldset key={kind}>
@@ -572,20 +584,38 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
             <option value="">Not recorded</option><option value="required">Required</option><option value="not_applicable">Not applicable</option>
           </select></label>
           <label>Reason<input name={`forms.${kind}.reason`} maxLength={2000} defaultValue={report.form_statuses[kind]?.reason || ''} /></label>
-          <label>Upload document<input type="file" name={`forms.${kind}.document`} accept=".pdf,.docx" /></label>
-          {report.form_urls[kind] && <p><a href={report.form_urls[kind].view}>View current document</a></p>}
+          {report.reuse_options?.[kind]?.length && <label>Use activity document
+            <select name={`forms.${kind}.reuse`} value={reuse[kind] || ''}
+              onChange={event => setReuse({...reuse, [kind]: event.target.value})}>
+              <option value="">{report.form_urls[kind] ? 'Keep current file or upload a replacement' : 'Upload a new file'}</option>
+              {report.reuse_options[kind].map(file => <option key={file.id} value={file.id}>{file.label}</option>)}
+            </select></label>}
+          {!reuse[kind] && <label>Upload document<input type="file" name={`forms.${kind}.document`} accept=".pdf,.docx" /></label>}
+          {report.form_urls[kind] && <p><a href={report.form_urls[kind].view}>View {report.form_urls[kind].name}</a></p>}
         </fieldset>)}
         <button className="reports-button" type="submit">Save form decisions</button>
       </form>
     </section>
-    <section className="reports-panel"><h3>Expected and actual results</h3>
+    <section id="cr-results" className="reports-panel"><h3>Expected and actual results</h3>
       <p>Complete expected and actual beneficiaries, beneficiary groups, volunteers, services, and outcomes before endorsing a quarterly report. Enter N/A where a measure does not apply. Attendance records presence; it does not measure impact, satisfaction, or service hours.</p>
       <form method="post" action={report.actions.results}>
         <input type="hidden" name="csrf_token" value={csrf} />
-        <fieldset><legend>Expected</legend>{expected.map(key => <label key={key}>{labels(key)}
-          <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={report.expected[key] || ''} /></label>)}</fieldset>
+        <fieldset><legend>Expected</legend>
+          {expected.some(key => defaults[key] && report.expected[key] == null) &&
+            <p>Check the targets from the included proposals before saving. Each proposal counts once.</p>}
+          {expected.map(key => <label key={key}>{labels(key)}
+          <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={report.expected[key] ?? defaults[key] ?? ''} /></label>)}</fieldset>
         <fieldset><legend>Actual</legend>{actual.map(key => <label key={key}>{labels(key)}
           <input name={`actual.${key}`} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)} defaultValue={report.actual[key] || ''} /></label>)}</fieldset>
+        {report.recorded_present != null && <button type="button" className="reports-button" onClick={event => {
+          const field = event.currentTarget.form?.elements.namedItem('actual.reported_volunteers');
+          if (field instanceof HTMLInputElement) {
+            if (field.value.trim() && !window.confirm('Replace the current reported volunteer count with the attendance total?')) return;
+            field.value = String(report.recorded_present);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            field.focus();
+          }
+        }}>Use {report.recorded_present} present records as reported volunteers</button>}
         <button className="reports-button" type="submit">Save results</button>
       </form>
     </section>

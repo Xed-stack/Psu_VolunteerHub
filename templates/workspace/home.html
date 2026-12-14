@@ -2,10 +2,10 @@
 {% block title %}PSU Volunteer Hub · Serve Your Community{% endblock %}
 {% block content %}
 <a class="skip-link" href="#main-content">Skip to Main Content</a>
-<div class="landing-page">
+<div class="landing-page psu-home">
   <nav class="public-nav" id="landing-start" tabindex="-1" aria-label="Public Navigation">
     <a class="public-brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='assets/PSU-logo.png') }}" alt="" width="44" height="44">PSU Volunteer Hub</a>
-    <div class="public-nav__links"><a href="{{ url_for('events.opportunities') }}">Activities</a><a href="{{ url_for('workspace.about') }}">About Us</a><a href="{{ url_for('help_page') }}">Help</a><a class="btn btn--primary" href="{{ url_for('dashboard') if current_user.is_authenticated else url_for('auth.login') }}">{{ 'Dashboard' if current_user.is_authenticated else 'Sign In' }}</a></div>
+    <div class="public-nav__links"><a href="{{ url_for('events.opportunities') }}">Activities</a><a href="#volunteer-guide">How to Volunteer</a><a href="{{ url_for('workspace.about') }}">About Us</a><a href="{{ url_for('help_page') }}">Help</a><a class="btn btn--primary" href="{{ url_for('dashboard') if current_user.is_authenticated else url_for('auth.login') }}">{{ 'Dashboard' if current_user.is_authenticated else 'Sign In' }}</a></div>
   </nav>
   <main id="main-content" class="landing-main" tabindex="-1">
     <section class="landing-hero" aria-labelledby="hero-title">
@@ -17,34 +17,84 @@
       <div class="landing-hero__scrim" aria-hidden="true"></div>
       <div class="landing-hero__content">
         <p class="landing-university">Pangasinan State University</p>
-        <h1 id="hero-title">Your campus.<br>Your community.<br>Your contribution.</h1>
+        <h1 id="hero-title">Your campus. Your community. Your contribution.</h1>
         <p class="landing-hero__description">Find an activity that connects your interests with the people and places you can help.</p>
-        <div class="mt-7 flex flex-wrap gap-3"><a class="btn btn--gold" href="{{ url_for('events.opportunities') }}">Explore Activities</a>{% if not current_user.is_authenticated %}<a class="btn landing-on-dark" href="{{ url_for('auth.interests') }}">Become a Volunteer</a>{% endif %}</div>
-        <p class="mt-5 text-base leading-7 text-white">Open to PSU students, faculty, staff, and external volunteers.</p>
+        <div class="home-actions"><a class="btn btn--gold" href="{{ url_for('events.opportunities') }}">Explore Activities</a>{% if not current_user.is_authenticated %}<a class="btn landing-on-dark" href="{{ url_for('auth.interests') }}">Become a Volunteer</a>{% endif %}</div>
+        <p class="home-audience">Open to PSU students, faculty, staff, and external volunteers.</p>
       </div>
       <div class="landing-hero__footer">
         <div class="landing-hero-controls" data-hero-controls role="group" aria-label="Volunteer Activity Photos" hidden>
-          <button type="button" data-hero-prev aria-label="Previous Photo"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
-          <button type="button" data-hero-next aria-label="Next Photo"><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
-          <button type="button" data-hero-pause aria-label="Pause Photo Rotation"><span class="material-symbols-outlined" aria-hidden="true">pause</span></button>
+          <button type="button" data-hero-prev aria-label="Previous Photo"><span aria-hidden="true">←</span></button>
+          <button type="button" data-hero-next aria-label="Next Photo"><span aria-hidden="true">→</span></button>
+          <button type="button" data-hero-pause aria-label="Pause Photo Rotation"><span aria-hidden="true">Ⅱ</span></button>
           <div class="landing-hero-dots" role="group" aria-label="Choose a Photo">{% for n in range(5) %}<button type="button" data-hero-dot="{{ n }}" aria-label="Show Photo {{ n+1 }} of 5" aria-pressed="{{ 'true' if n==0 else 'false' }}" class="{{ 'is-active' if n==0 }}"></button>{% endfor %}</div>
         </div>
-        <p class="landing-photo-caption">Service starts with people working together.</p>
+        <p class="landing-photo-caption"><strong>Public Results Snapshot</strong>Service starts with people working together.</p>
+      </div>
+    </section>
+    <section class="landing-section public-results" id="results" aria-labelledby="public-analytics-title">
+      <h2 id="public-analytics-title">Volunteerism Results</h2>
+      <form method="get" action="{{ url_for('home', _anchor='results') }}">
+        <label>Year
+          <select name="year">{% for year in range(footer_year, 1999, -1) %}
+            <option value="{{ year }}" {{ 'selected' if year == analytics_year }}>{{ year }}</option>
+          {% endfor %}</select>
+        </label>
+        <label>Campus
+          <select name="campus_id">
+            <option value="">All campuses</option>
+            {% for campus in campus_options %}
+            <option value="{{ campus.id }}" {{ 'selected' if analytics_campus == campus.id }}>{{ campus.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="btn btn--primary" type="submit">Show results</button>
+      </form>
+      <p role="status"></p>
+      <div id="results-content">
+        <p class="home-scope"><strong>Endorsed reports</strong> 1 Jan – 31 Dec {{ analytics_year }} · {{ (campus_options|selectattr('id','equalto',analytics_campus)|first).name if analytics_campus else 'All campuses' }}</p>
+        {% if public_analytics.reports %}
+        <dl class="home-grid">
+          {% for label,value,hint in [
+            ('Endorsed activities',public_analytics.overall_count,'Activities in endorsed campus reports'),
+            ('Recorded present attendance',public_analytics.attendance_verified,'Attendance records marked present'),
+            ('Beneficiary encounters',public_analytics.beneficiary_encounters,'Reported community encounters')] %}
+          <div><dt>{{ label }}</dt><dd>{{ '{:,}'.format(value) if value is not none else 'Not recorded' }}<small>{{ hint }}</small></dd></div>
+          {% endfor %}
+        </dl>
+        {% set counts = public_analytics.campus_counts %}
+        {% set peak = counts.values()|reject('none')|max|default(0) %}
+        <div class="campus-chart">
+          <h3>Endorsed activities by campus</h3>
+          <ul>
+            {% for campus in campus_options if not analytics_campus or campus.id == analytics_campus %}
+            {% set count = counts.get(campus.id) %}
+            <li><span>{{ campus.name }}</span>
+              {% if count is not none %}
+              <meter aria-hidden="true" min="0" max="{{ peak or 1 }}" value="{{ count }}"></meter>
+              <strong>{{ '{:,}'.format(count) }}</strong>
+              {% else %}<span class="missing">{{ 'Not recorded' if campus.id in counts else 'No report' }}</span>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% else %}<p class="empty-state">No endorsed reports are available for this year and campus.</p>{% endif %}
+        <p class="home-note"><strong>About these figures</strong> Only endorsed campus reports are included. Drafts and individual volunteer records are excluded. Attendance and beneficiary encounters may count the same person more than once.</p>
       </div>
     </section>
     <section class="landing-section landing-events" aria-labelledby="upcoming-title">
       <header class="section-top">
-        <h2 id="upcoming-title">Upcoming Campus Activities</h2>
+        <div><h2 id="upcoming-title">Upcoming Campus Activities</h2><p>Open an activity for the complete details.</p></div>
         <a class="btn btn--outline" href="{{ url_for('events.opportunities') }}">View All Activities</a>
       </header>
       {% if featured_events %}
-      <div class="landing-activity-grid">
+      <div class="home-grid">
         {% for event in featured_events %}
-        <article class="featured-card">
+        <article class="home-card">
           {% if event.cover_image_path %}
-          <div class="landing-card-media"><img src="{{ url_for('static', filename=event.cover_image_path) }}" alt="" width="640" height="400" loading="lazy"></div>
+          <div class="home-media"><img src="{{ url_for('static', filename=event.cover_image_path) }}" alt="" width="640" height="400" loading="lazy"></div>
           {% endif %}
-          <div class="landing-card-body">
+          <div class="home-body">
             <p class="journey-meta">{{ event.campus.name if event.campus else 'Campus not specified' }}{% if event.category %} · {{ event.category }}{% endif %}</p>
             <h3><a href="{{ url_for('events.opportunity_detail', event_id=event.id) }}">{{ event.title }}</a></h3>
             <p><time datetime="{{ event.date.isoformat() }}+08:00">{{ event.date.strftime('%d %b %Y, %I:%M %p') }}</time> · Philippine time</p>
@@ -55,36 +105,19 @@
         {% endfor %}
       </div>
       {% else %}
-        <p class="empty-state">No upcoming activities are available yet.</p>
+        <p class="empty-state">No upcoming activities are available yet. Check back for new campus activities.</p>
       {% endif %}
     </section>
-    <section class="landing-section landing-features" aria-label="How to Participate">
-      {% for icon,title,description in [('person_search','Choose Your Cause','Select interests and skills to discover activities that match.'),('volunteer_activism','Find Your Activity','Review the schedule, campus, requirements, and agreement before joining.'),('fact_check','Follow Your Commitment','Keep upcoming activities in your calendar and track verified participation.')] %}
-      <article><span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span><div><h2>{{ title }}</h2><p>{{ description }}</p></div></article>{% endfor %}
+    <section class="landing-section home-guide" id="volunteer-guide">
+      <h2>How to Volunteer</h2><div class="home-grid">
+      {% for title,description in [('Choose Your Cause','Select interests and skills to discover activities that match.'),('Find Your Activity','Review the schedule, campus, requirements, and agreement before joining.'),('Follow Your Commitment','Keep upcoming activities in your calendar and track verified participation.')] %}
+      <article><span aria-hidden="true">{{ loop.index }}</span><div><h3>{{ title }}</h3><p>{{ description }}</p></div></article>{% endfor %}</div>
     </section>
-    <section class="landing-section landing-analytics" aria-labelledby="public-analytics-title">
-      <header class="section-top"><div><h2 id="public-analytics-title">Volunteerism results</h2><p>Endorsed campus reports only. Draft reports and individual volunteer records are excluded.</p></div></header>
-      <form class="landing-analytics-filters" method="get" action="{{ url_for('home') }}" autocomplete="off">
-        <label for="analytics-year">Year</label>
-        <input id="analytics-year" name="year" type="number" min="2000" max="{{ footer_year }}" value="{{ analytics_year }}" required>
-        <label for="analytics-campus">Campus</label>
-        <select id="analytics-campus" name="campus_id"><option value="">All campuses</option>{% for campus in campus_options %}<option value="{{ campus.id }}"{{ ' selected' if analytics_campus == campus.id }}>{{ campus.name }}</option>{% endfor %}</select>
-        <button class="btn btn--outline" type="submit">Show results</button>
-      </form>
-      {% if public_analytics.reports %}
-      <dl class="landing-analytics-stats">
-        <div><dt>Endorsed activities</dt><dd>{{ '{:,}'.format(public_analytics.overall_count) if public_analytics.overall_count is not none else 'Not recorded' }}</dd></div>
-        <div><dt>Recorded present attendance</dt><dd>{{ '{:,}'.format(public_analytics.attendance_verified) if public_analytics.attendance_verified is not none else 'Not recorded' }}</dd></div>
-        <div><dt>Beneficiary encounters</dt><dd>{{ '{:,}'.format(public_analytics.beneficiary_encounters) if public_analytics.beneficiary_encounters is not none else 'Not recorded' }}</dd></div>
-      </dl>
-      <p class="landing-analytics-note">Attendance and beneficiary encounters are counts of records, not unique people.</p>
-      {% else %}<p class="empty-state">No endorsed reports are available for this year and campus.</p>{% endif %}
-    </section>
-    <section class="landing-impact" aria-labelledby="impact-title"><div class="landing-section"><div><h2 id="impact-title">PSU’s Documented Service</h2><p class="mt-4">Historical source records are reported separately from live participation and annual-plan evidence.</p><a class="btn landing-on-dark mt-5" href="{{ url_for('historical_activities') }}">Review Source Records</a></div><dl><div><dt>Historical Activity Records</dt><dd>{{ '{:,}'.format(historical_summary.activities) }}</dd></div><div><dt>Known Reported Participations</dt><dd>{{ '{:,}'.format(historical_summary.participants) if historical_summary.participants is not none else 'Not recorded' }}</dd></div></dl><p class="landing-impact-note">Aggregate participations are not unique volunteers. {{ historical_summary.activities - historical_summary.known_counts }} records have no recorded participation count.</p></div></section>
-    <section class="landing-section" aria-labelledby="stories-title"><header class="section-top"><div><h2 id="stories-title">Service in Action</h2><p class="mt-2 text-slate-600">Past approved activities with a recorded end time.</p></div></header><div class="landing-stories">{% for event in completed_events %}<article class="landing-story">
-      <div class="landing-card-media">{% if event.cover_image_path %}<img src="{{ url_for('static',filename=event.cover_image_path) }}" alt="Cover for {{ event.title }}" width="640" height="400" loading="lazy">{% else %}<div class="landing-event-art" aria-hidden="true"><span class="material-symbols-outlined">handshake</span></div>{% endif %}</div>
-      <div class="landing-card-body"><p class="text-sm text-slate-600">{{ event.campus.name if event.campus else 'University' }} · {{ event.date.strftime('%d %b %Y') }}</p><h3>{{ event.title }}</h3><p class="text-base text-slate-600">{{ event.description|truncate(130) }}</p><a class="text-link mt-4" href="{{ url_for('events.opportunity_detail',event_id=event.id) }}">View Activity Details</a></div>
+    <section class="landing-section" aria-labelledby="stories-title"><header class="section-top"><div><h2 id="stories-title">Service in Action</h2><p class="mt-2 text-slate-600">Past approved activities with a recorded end time.</p></div></header><div class="home-grid">{% for event in completed_events %}<article class="home-card">
+      {% if event.cover_image_path %}<div class="home-media"><img src="{{ url_for('static',filename=event.cover_image_path) }}" alt="Cover for {{ event.title }}" width="640" height="400" loading="lazy"></div>{% else %}<div class="home-category landing-event-art">{{ event.category or "Community service" }}</div>{% endif %}
+      <div class="home-body"><p class="text-sm text-slate-600">{{ event.campus.name if event.campus else 'University' }} · {{ event.date.strftime('%d %b %Y') }}</p><h3>{{ event.title }}</h3>{% if event.description and not event.description.lower().startswith('upcoming') %}<p>{{ event.description|truncate(130) }}</p>{% endif %}<a class="text-link mt-4" href="{{ url_for('events.opportunity_detail',event_id=event.id) }}">View Activity Details</a></div>
     </article>{% else %}<p class="empty-state md:col-span-3">Completed activity highlights will appear when recorded schedules confirm delivery.</p>{% endfor %}</div></section>
+    <section class="landing-section home-history" aria-labelledby="impact-title"><div><h2 id="impact-title">PSU’s Documented Service</h2><p >Historical source records are reported separately from live participation and annual-plan evidence.</p><a class="btn btn--outline" href="{{ url_for('historical_activities') }}">Review Source Records</a></div><dl><div><dt>Historical Activity Records</dt><dd>{{ '{:,}'.format(historical_summary.activities) }}</dd></div><div><dt>Known Reported Participations</dt><dd>{{ '{:,}'.format(historical_summary.participants) if historical_summary.participants is not none else 'Not recorded' }}</dd></div></dl><p class="home-note">Aggregate participations are not unique volunteers. {{ historical_summary.activities - historical_summary.known_counts }} records have no recorded participation count.</p></section>
   </main>
   <footer class="landing-footer" aria-label="PSU Volunteer Hub Footer">
     <div class="landing-footer__inner">

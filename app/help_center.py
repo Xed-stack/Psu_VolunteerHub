@@ -1,6 +1,7 @@
 """Reviewed task guidance; audience filtering also applies to direct article URLs."""
 from flask import abort, request, url_for
 from flask_login import current_user
+from app.services.activity_workflow import ATTENDANCE_HOURS
 
 SIGNED = ('volunteer', 'coordinator', 'director')
 STAFF = ('coordinator', 'director')
@@ -139,15 +140,15 @@ TOPICS = [
         'Add MOA uses the same date-picker presentation as activity creation, without time controls. Valid From and Valid Until remain inclusive calendar dates; historical and same-day agreements are allowed.',
         'Selecting an MOA does not publish the activity. Agreements and downloads remain private to authorized campus Coordinators.'
     ],('partners','create'),('create-activity','saved-drafts'),('MOA selection is optional. An agreement valid today may not cover a future activity date.',),keywords='agency contact validity signed document'),
-    topic('attendance','Registrations, Attendance, and External Groups','Record evidence during the event and understand the end-time lock.','Activity Management',('coordinator',),[
+    topic('attendance','Registrations, Attendance, and External Groups','Check when you can record attendance and how to update each roster.','Activity Management',('coordinator',),[
         'Open Activities and choose Upcoming, Ongoing, or Past. Upcoming registration lists are separate from attendance records.',
-        'During the event, open its attendance workspace. Record internal attendees and named external individuals; external groups support bulk entry.',
+        'Open the attendance workspace. Record internal attendees and named external individuals; external groups support bulk entry.',
         'Internal Volunteers and External Volunteers open separate rosters. Save Attendance affects only the displayed page; save changes before searching, paging, or leaving. Attendance is not saved automatically.',
         'From External Attendance, open Add External Participants for multiline names or a UTF-8 CSV without a header. Group name and email are optional. A selected file takes precedence over typed names and must be selected again after a validation error.',
         'Choose Attended or Not Attended. All Attended marks only the displayed page; you can change individual statuses before Save Attendance. Unrecorded values and existing Excused records remain unchanged until explicitly updated. Excused is no longer available for new entries. System-default absence never creates recorded evidence or verified participation.',
-        'Every attendance write path, including bulk actions and imports, locks at the scheduled end time.',
-        'After the event ends, use the combined printed report and established correction process. Legacy activities without an end time are read-only for attendance.'
-    ],('staff-activities',),('activity-status','reports','getting-support'),('Attendance entry is permitted only while the event is ongoing. Missing evidence is not recorded absence.',)),
+        ATTENDANCE_HOURS,
+        'After attendance closes, use the combined printed report and established correction process. Legacy activities without an end time are read-only for attendance.'
+    ],('staff-activities',),('activity-status','reports','getting-support'),('Missing evidence is not recorded absence.',)),
     topic('activity-status','Activity Workspaces and Cancellation','Keep lifecycle, schedule, registration, and attendance separate.','Activity Management',('coordinator',),[
         'Open an activity workspace to reach its overview, registrations, attendance, documents/updates, and report.',
         'Approved/Cancelled is the lifecycle. Upcoming/Ongoing/Past describes its schedule. Attendance and registration have their own evidence and states.',
@@ -191,7 +192,7 @@ TOPICS = [
     topic('follow-up','Needs Attention and Campus Follow-Up','Use evidence and the relevant next action.','Reports and Annual Plans',STAFF,[
         'Open Needs Attention to review findings with their campus, period, and supporting records.',
         'Coordinator Needs Attention uses a compact campus queue at desktop widths, with category counts, expandable evidence, and read-only completed recommendations.',
-        'For ongoing events, follow the authorized attendance action. For ended events, use reports and printed corrections.',
+        'While attendance is open, use Record attendance. After it closes, use reports and printed corrections.',
         'Needs Attention shows activity start and end times in Philippine time. Use Review Category to filter findings. Directors can use Remind Coordinator for ongoing attendance findings; equivalent unread reminders are not resent. The finding title opens its assessment and history when review management is enabled.',
         'Check the underlying evidence before taking action; an alert does not make missing evidence a verified result.'
     ],('follow-up','overview'),('attendance','reports')),

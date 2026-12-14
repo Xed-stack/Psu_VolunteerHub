@@ -1,12 +1,13 @@
 """Shared schedule and private-document rules for activity workspaces."""
 import io
+import json
 import re
 import uuid
 import zipfile
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
-from flask import current_app
+from flask import abort, current_app
 from werkzeug.utils import secure_filename
 
 
@@ -19,17 +20,63 @@ def activity_ended(event, now=None):
     return (now or local_now()) >= (event.end_date or event.date)
 
 
+ATTENDANCE_HOURS = ('Attendance opens 30 minutes before the scheduled start and closes at '
+                    'midnight after the scheduled end date (Philippine time).')
+
+
+def attendance_changes(form):
+    if form.get('mark_all_attended'):
+        abort(400)
+    try:
+        if 'attendance_changes' in form:
+            rows = json.loads(form['attendance_changes'])
+            if not isinstance(rows, list) or not rows or any(
+                not isinstance(row, list) or len(row) != 3 or type(row[0]) is not int
+                or row[1] not in ('present', 'absent') or row[2] not in ('', 'present', 'absent', 'excused')
+                for row in rows
+            ):
+                abort(400)
+            ids, statuses, originals = zip(*rows)
+            expected = dict(zip(ids, originals))
+        else:
+            ids = [int(value) for value in form.getlist('registration_id')]
+            statuses = form.getlist('status')
+            if len(ids) > 100:
+                abort(400)
+            expected = {}
+    except (ValueError, TypeError):
+        abort(400)
+    if len(ids) != len(set(ids)) or len(statuses) != len(ids):
+        abort(400)
+    return ids, statuses, expected
+
+
+def attendance_conflict(rows, expected):
+    return bool(expected) and any(
+        expected[row.id] != (row.attendance_record.status if row.attendance_record else '')
+        for row in rows)
+
+
+def attendance_start(event):
+    return event.date - timedelta(minutes=30)
+
+
+def attendance_close(event):
+    return datetime.combine(event.end_date.date() + timedelta(days=1), datetime.min.time())
+
+
 def attendance_open(event, now=None):
     now = now or local_now()
     return (event.lifecycle_status == 'approved' and event.end_date is not None
-            and event.date <= now < event.end_date)
+            and event.end_date > event.date
+            and attendance_start(event) <= now < attendance_close(event))
 
 
 def external_registration_open(event, now=None):
     now = now or local_now()
     return event.lifecycle_status == 'approved' and (
-        (event.date > now and (event.end_date is None or event.end_date > event.date))
-        or attendance_open(event, now))
+        now < event.date if event.end_date is None
+        else event.end_date > event.date and now < event.end_date)
 
 
 def validate_cover(content, filename):

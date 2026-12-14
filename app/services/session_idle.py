@@ -4,7 +4,7 @@ import math
 import time
 
 from flask import current_app, flash, jsonify, redirect, request, session, url_for
-from flask_login import logout_user
+from flask_login import logout_user, current_user
 
 IDLE_MESSAGE = 'Your session timed out due to inactivity. Please sign in again.'
 
@@ -18,6 +18,12 @@ def session_status():
 
 
 def end_session(message):
+    destination = None
+    if current_user.is_authenticated and current_user.role == 'volunteer' and request.endpoint in (
+            'events.volunteer_dash', 'events.opportunities', 'events.opportunity_detail',
+            'events.register_for_event', 'events.cancel_registration', 'workspace.registration',
+            'workspace.registrations', 'volunteer.profile_page', 'notifications.list_notifications'):
+        destination = request.full_path.rstrip('?')
     session.clear()
     logout_user()
     flash(message, 'session-expired')
@@ -26,7 +32,7 @@ def end_session(message):
         response.status_code = 401
         response.headers['Cache-Control'] = 'no-store'
         return response
-    response = redirect(url_for('auth.login'))
+    response = redirect(url_for('auth.login', next=destination))
     response.headers['Cache-Control'] = 'no-store'
     return response
 

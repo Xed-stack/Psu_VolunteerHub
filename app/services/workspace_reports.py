@@ -9,6 +9,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.models import db
 from app.models.event import Event, Registration, Attendance, Campus, SdgGoal, ExternalParticipant
 from app.models.user import User
+from app.services.activity_workflow import attendance_open
 
 
 SEX_LABELS = {'female': 'Female', 'male': 'Male',
@@ -221,10 +222,10 @@ def _activity_rows(query, args, now):
         if event.lifecycle_status == 'approved':
             if not event.end_date:
                 attention.append('schedule_limit')
+            elif metrics['missing'] and attendance_open(event, now):
+                attention.append('record_attendance')
             elif conducted and metrics['missing']:
                 attention.append('pending_attendance')
-            elif event.date <= now < event.end_date and metrics['missing']:
-                attention.append('record_attendance')
             if metrics['rate'] is not None and metrics['rate'] < 75:
                 attention.append('low_attendance')
             if metrics['target_met'] is False:
@@ -379,7 +380,7 @@ def workspace_report(base, args, user, now, forced_campus=None):
 def follow_up_items(data):
     """Read-only findings; after-event corrections never reopen attendance."""
     labels = {
-        'record_attendance':('Record Attendance Before the Event Ends','Record Attendance'),
+        'record_attendance':('Record Attendance Before Midnight on the End Date','Record Attendance'),
         'pending_attendance':('Ended with Unrecorded Attendance','View Activity Report'),
         'schedule_limit':('Attendance Is Read-Only: End Time Not Recorded','Review Schedule Limitation'),
         'missed_targets':('Verified Participation Did Not Reach the Numeric Target','Review Outreach and Target'),

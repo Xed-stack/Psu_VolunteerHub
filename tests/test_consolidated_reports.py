@@ -394,6 +394,9 @@ def test_exclusions_with_reason_excluded_from_totals(app):
 def test_supersede_on_correction_and_exclude_from_current_totals(app):
     with app.app_context():
         report = make_report(app)
+        report.form_statuses = {kind: dict(status='not_applicable', reason='Filed with activity')
+                                for kind in reports.FORM_KINDS}
+        db.session.commit()
         coordinator = login(app.test_client(), app, 'coordinator_a')
         assert coordinator.post(f'/hub/reports/{report.id}/endorse').status_code == 302
         director = login(app.test_client(), app, 'director')
@@ -465,6 +468,8 @@ def test_annual_report_reuses_underlying_records(app):
         event = make_event(app, 'Reused activity')
         source = make_report(app, status='endorsed', events=[event])
         source.items[0].category_codes = [dict(group='69', code='69-2', label='Lifelong learning')]
+        source.frozen = reports.build_frozen(source)
+        source.items[0].category = 'Changed after endorsement'
         db.session.commit()
         coordinator = login(app.test_client(), app, 'coordinator_a')
         result = coordinator.post('/hub/reports/annual/new', data={
@@ -474,7 +479,8 @@ def test_annual_report_reuses_underlying_records(app):
         annual = HubReport.query.filter_by(scope='annual').first()
         assert annual is not None
         assert annual.activity_ids == source.activity_ids
-        assert annual.items[0].category_codes == source.items[0].category_codes
+        assert annual.items[0].category == source.frozen['activities'][0]['category']
+        assert [entry['code'] for entry in annual.items[0].category_codes] == ['69-2']
         assert annual.items[0].evidence_versions == source.items[0].evidence_versions
 
 
@@ -517,6 +523,8 @@ def test_unendorsed_private_frozen_export_has_no_paths_or_binaries(app):
         report = make_report(app)
         report.form_statuses = {'terminal_report': {'status': 'required', 'reason': 'Needed',
             'document': {'name': 'evidence.pdf', 'path': 'proposals/evidence.pdf'}}}
+        report.form_statuses.update({kind: dict(status='not_applicable', reason='Filed with activity')
+                                     for kind in reports.FORM_KINDS if kind != 'terminal_report'})
         db.session.commit()
         director = login(app.test_client(), app, 'director')
         assert director.get(f'/hub/reports/{report.id}').status_code == 403

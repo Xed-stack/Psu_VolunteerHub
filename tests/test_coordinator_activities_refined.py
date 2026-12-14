@@ -66,11 +66,15 @@ def test_missing_attendance_and_evidence_have_distinct_destinations(app):
     assert not readiness['ready'] and readiness['section'] == 'documents'
 
 
-def test_attendance_json_save_preserves_existing_window_rules(app):
+def test_attendance_json_save_preserves_existing_window_rules(app, monkeypatch):
     from app.models.event import Registration
+    from datetime import datetime
+    now = datetime(2026, 11, 22, 17)
+    for module in ('app.routes.coordinator', 'app.services.activity_workflow', 'app.routes.api_v1_activities'):
+        monkeypatch.setattr(module + '.local_now', lambda: now)
     event = make_event(app, attendance=False)
-    event.date = local_now() - timedelta(hours=1)
-    event.end_date = local_now() + timedelta(hours=1)
+    event.date = now - timedelta(hours=1)
+    event.end_date = now + timedelta(hours=1)
     db.session.commit()
     registration = Registration.query.filter_by(event_id=event.id).one()
     client = login(app.test_client(), app, 'coordinator_a')
@@ -81,10 +85,11 @@ def test_attendance_json_save_preserves_existing_window_rules(app):
     response = client.post(endpoint, data=data, headers={'Accept': 'application/json'})
     assert response.status_code == 200 and 'redirect_url' in response.json
     assert not client.get(f'/api/v1/workspaces/activities?year=2026&record={event.id}').json['selected']['readiness']['ready']
-    event.end_date = local_now() - timedelta(minutes=1)
-    db.session.commit()
+    now = datetime(2026, 11, 22, 23, 59, 59)
+    assert client.post(endpoint, data=data, headers={'Accept': 'application/json'}).status_code == 200
+    now += timedelta(seconds=1)
     response = client.post(endpoint, data=data, headers={'Accept': 'application/json'})
-    assert response.status_code == 409 and 'read-only' in response.json['error']
+    assert response.status_code == 409 and 'midnight' in response.json['error']
 
 
 def test_edit_snapshot_keeps_real_values_and_existing_permission_rules(app):

@@ -39,6 +39,61 @@ def past_event(hub, days=20):
     return start, start + timedelta(days=1)
 
 
+def test_reuse_attached_proposal_as_activity_evidence(hub):
+    with hub.app_context():
+        event = Event(title='Evidence reuse', description='Test activity', date=local_now(),
+            end_date=local_now() + timedelta(hours=1), slots=10, category='Community',
+            campus_id=hub.extra['campuses']['Lingayen'].id, lifecycle_status='approved',
+            created_by_id=hub.extra['users']['coordinator_l'],
+            proposal_document=dict(path='plan.pdf', name='plan.pdf'))
+        db.session.add(event)
+        db.session.commit()
+        folder = Path(hub.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
+        folder.mkdir(exist_ok=True)
+        (folder / 'plan.pdf').write_bytes(b'%PDF-1.4 example')
+        client = login(hub.test_client(), hub, 'coordinator_l')
+        url = f'/workspace/activities/{event.id}/documents/upload'
+        data = dict(reuse_proposal='1', category='proposal', evidence_kind='proposal')
+        assert client.post(url, data=dict(data, category='terminal_report')).status_code == 400
+        assert client.post(url, data=data).status_code == 302
+        decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind='proposal').one()
+        assert not decision.document.get('verified_at')
+        row = db.session.get(Milestone, decision.document['milestone_id'])
+        assert (folder.parent / row.upload_path).read_bytes() == (folder / 'plan.pdf').read_bytes()
+
+
+def test_returned_evidence_requires_verified_replacement_even_after_end(hub):
+    with hub.app_context():
+        event = Event(title='Correction', description='Activity', date=local_now() - timedelta(hours=2),
+            end_date=local_now() + timedelta(hours=1), slots=10, category='Community',
+            campus_id=hub.extra['campuses']['Lingayen'].id, lifecycle_status='approved',
+            created_by_id=hub.extra['users']['coordinator_l'])
+        db.session.add(event)
+        db.session.commit()
+        base = f'/workspace/activities/{event.id}/documents/'
+        kind = 'terminal_report'
+        client = login(hub.test_client(), hub, 'coordinator_l')
+        def upload(name):
+            return client.post(base + 'upload', data=dict(category=kind, evidence_kind=kind, file=pdf(name)))
+        assert upload('original.pdf').status_code == 302
+        decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).one()
+        old = dict(kind=kind, milestone_id=decision.document['milestone_id'])
+        director = login(hub.test_client(), hub, 'director')
+        assert director.post(base + 'request-correction', data=dict(old, reason='Missing appendix')).status_code == 302
+        assert reports.evidence_gaps(event.id)
+        client = login(client, hub, 'coordinator_l')
+        assert client.post(base + 'verify', data=old).status_code == 409
+        event.end_date = local_now() - timedelta(minutes=5)
+        db.session.commit()
+        assert upload('replacement.pdf').status_code == 302
+        assert reports.evidence_gaps(event.id)
+        assert client.post(base + 'verify', data=old).status_code == 409
+        current = dict(kind=kind, milestone_id=decision.document['milestone_id'])
+        assert client.post(base + 'verify', data=current).status_code == 302
+        assert not reports.evidence_gaps(event.id)
+        assert upload('extra.pdf').status_code == 409
+
+
 def test_document_verification_is_bound_to_current_upload(hub):
     with hub.app_context():
         event = Event(title='Evidence review', description='Test activity',
@@ -214,6 +269,23 @@ def public_submit(app, call, title, **extra):
     return proposal
 
 
+def test_public_submission_retries_keep_one_private_receipt(hub):
+    with hub.app_context():
+        call = open_calls(hub, create_published_call(hub))['coordinator_l']
+        client = anon(hub)
+        url = f'/public/proposals/{call.public_token}'
+        assert client.get(url).status_code == 200
+        for _ in range(2):
+            response = client.post(url, data=data_for(title='One outreach', raw_unit_name='Extension'))
+            proposal = DepartmentProposal.query.filter_by(call_id=call.id).one()
+            assert response.status_code == 200 and proposal.receipt_token in response.text
+            assert WorkflowAction.query.filter_by(reference=proposal.reference).count() == 1
+        other = anon(hub).post(url, data=data_for(title='One outreach', raw_unit_name='Extension'))
+        assert other.status_code == 409 and proposal.receipt_token not in other.text
+        assert client.post(url, data=data_for(title='Another outreach', raw_unit_name='Extension')).status_code == 200
+        assert DepartmentProposal.query.filter_by(call_id=call.id).count() == 2
+
+
 def test_full_two_campus_journey(hub):
     """Steps 1-9: Director call through consolidated, exported and OVPREI-reported results."""
     with hub.app_context():
@@ -382,6 +454,15 @@ def test_full_two_campus_journey(hub):
 
         # 6. Activities: prefill, multiple drafts from one proposal, publication transaction.
         coord_l = login(coord_l, hub, 'coordinator_l')
+        headers = {'Accept': 'application/json'}
+        opened = coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id)}, headers=headers)
+        assert opened.status_code == 200
+        assert f'compose={lingayen.id}' in opened.json['redirect_url']
+        assert coord_l.get(opened.json['redirect_url']).status_code == 200
+        composer = coord_l.get(f'/api/v1/workspaces/activities?year={YEAR}&compose={lingayen.id}')
+        assert composer.json['start']['form']['proposal_id'] == lingayen.id
+        assert coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id),
+                            'title': 'Incomplete'}, headers=headers).status_code == 400
         prefill = coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id)})
         assert prefill.status_code == 302
         draft = FormDraft.query.filter_by(user_id=hub.extra['users']['coordinator_l'],
@@ -508,6 +589,27 @@ def test_full_two_campus_journey(hub):
         quarterly = HubReport.query.filter_by(campus_id=hub.extra['campuses']['Lingayen'].id,
                                               scope='quarterly').first()
         assert quarterly is not None and quarterly.status == 'draft'
+        ready_activity = coord_l.get(f'/api/v1/workspaces/activities?year={YEAR}&record={ended_one.event_id}').json
+        preparation = coord_l.get(f'/api/v1/workspaces/reports?year={YEAR}').json['preparation']
+        missing = next(row for row in preparation['requirements'] if row['id'] == incomplete.event_id)
+        assert missing['missing'] == 1 and missing['evidence']
+        assert 'detail=attendance' in missing['attendance_url']
+        assert 'detail=documents' in missing['evidence_url']
+        destination = ready_activity['selected']['readiness']['report_url']
+        assert f'record={quarterly.id}' in destination and f'quarter={quarterly.quarter}' in destination
+        assert ready_activity['selected']['workflow']['report_preparation_url'] == destination
+        assert coord_l.get(destination).status_code == 200
+        retry = coord_l.post('/hub/reports/quarterly/new', headers=headers,
+                             data={'year': YEAR, 'quarter': quarterly.quarter})
+        assert retry.status_code == 200 and f'record={quarterly.id}' in retry.json['redirect_url']
+        assert HubReport.query.filter_by(campus_id=quarterly.campus_id, year=YEAR,
+                                         scope='quarterly', quarter=quarterly.quarter).count() == 1
+        for partial in ({}, {'proposal': {'status': 'not_applicable', 'reason': 'Already supplied'}}):
+            quarterly.form_statuses = partial
+            db.session.commit()
+            blocked = coord_l.post(f'/hub/reports/{quarterly.id}/endorse', headers=headers)
+            assert blocked.status_code == 409 and 'form decision' in blocked.json['error']
+            assert quarterly.status == 'draft'
         assert all(event.id in quarterly.activity_ids for event in (ended_one.event, ended_two.event))
         excluded_id = ended_two.event.id
         assert coord_l.post(f'/hub/reports/{quarterly.id}/exclusions', data={
@@ -601,7 +703,21 @@ def test_full_two_campus_journey(hub):
         assert coord_u.post(f'/hub/reports/{report_u.id}/endorse').status_code == 302
 
         # Director consolidation accepts only current endorsed campus versions.
+        coord_l = login(coord_l, hub, 'coordinator_l')
+        preview_url = '/api/v1/workspaces/consolidation-preview'
+        selection = dict(year=YEAR, quarter=reports.quarter_for(end_start),
+                         report_id=[corrected.id, project.id])
+        assert coord_l.post(preview_url, data=selection).status_code == 403
         director = login(director, hub, 'director')
+        preview = director.post(preview_url, data=selection)
+        assert preview.status_code == 200
+        assert len(preview.json['overlaps']) == 1
+        assert preview.json['reported_volunteers'] is None
+        assert not corrected.consolidated and ConsolidatedReport.query.count() == 0
+        assert director.post(preview_url, data=dict(selection, report_id=[quarterly.id])).status_code == 400
+        selection['report_id'] = [corrected.id, report_u.id]
+        disjoint = director.post(preview_url, data=selection).json
+        assert disjoint['overlaps'] == []
         stale_selection = director.post('/hub/reports/consolidate', data={
             'report_id': [str(quarterly.id)], 'year': str(YEAR), 'quarter': str(reports.quarter_for(
                 end_start))})
@@ -614,6 +730,8 @@ def test_full_two_campus_journey(hub):
         assert consolidation is not None
         assert set(consolidation.selected_report_ids) == {corrected.id, report_u.id}
         assert consolidation.frozen['overall_count'] == 2
+        for key in ('overall_count', 'attendance_verified', 'reported_volunteers', 'beneficiary_encounters'):
+            assert disjoint[key] == consolidation.frozen[key]
         assert len(consolidation.frozen['sources']) == 2
 
         # Frozen PDF/XLSX exports for both a campus report and the consolidation.
@@ -644,8 +762,9 @@ def test_full_two_campus_journey(hub):
         assert coordinator_reuse.status_code == 302
         annual = HubReport.query.filter_by(campus_id=hub.extra['campuses']['Lingayen'].id,
                                            scope='annual').first()
-        assert annual.activity_ids == corrected.activity_ids
-        assert len(annual.items) == len(corrected.items)
+        assert annual.activity_ids == [row['activity_id'] for row in corrected.frozen['activities']]
+        assert excluded_id not in annual.activity_ids
+        assert {item.activity_id for item in annual.items} == set(annual.activity_ids)
 
         # 9. Analytics: three views, no double count, explicit source links.
         filters = hub_analytics.parse_filters({'year': str(YEAR), 'campus_id': str(
@@ -812,7 +931,7 @@ def test_volunteer_registration_and_attendance_rules(hub):
         assert registration.attendance_record is not None
         assert registration.attendance_record.status == 'present'
         assert not reports.attendance_gaps(link.event_id)
-        link.event.end_date = local_now() - timedelta(hours=1)
+        link.event.end_date = local_now().replace(microsecond=0)
         db.session.commit()
         coord = login(coord, hub, 'coordinator_l')
         after_end = coord.post('/attendance', data={
@@ -820,4 +939,4 @@ def test_volunteer_registration_and_attendance_rules(hub):
             'status': ['absent']})
         assert after_end.status_code in (302, 200)
         db.session.expire_all()
-        assert registration.attendance_record.status == 'present'
+        assert registration.attendance_record.status == 'absent'

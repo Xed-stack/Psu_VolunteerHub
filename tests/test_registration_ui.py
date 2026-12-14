@@ -35,7 +35,7 @@ def test_history_completed_filter_uses_verified_participation(client, record):
     db.session.commit()
     completed = client.get('/workspace/registrations?status=completed').get_data(as_text=True)
     confirmed = client.get('/workspace/registrations?status=confirmed').get_data(as_text=True)
-    assert record.event.title in completed and 'Completed ·' in completed
+    assert record.event.title in completed and 'Registration · Completed' in completed and 'Attendance · Present' in completed
     assert record.event.title not in confirmed
 
 

@@ -334,6 +334,42 @@ def test_lingayen_affiliations_are_campus_scoped_proposal_choices(app):
     assert proposal.uncatalogued and not proposal.unit_verified
 
 
+def test_revision_uses_full_philippine_day_and_requires_replacement(app, monkeypatch):
+    now = datetime(2026, 12, 14, 23, 59, 59)
+    monkeypatch.setattr('app.routes.simple_hub.local_now', lambda: now)
+    monkeypatch.setattr('app.services.activity_workflow.local_now', lambda: now)
+    call_id, _ = make_call(app, deadline=datetime(2026, 1, 1))
+    proposal_id = make_proposal(app, call_id)
+    original = db.session.get(DepartmentProposal, proposal_id)
+    original.call.year = 2026
+    db.session.commit()
+    staff = login(app.test_client(), app, 'coordinator_a')
+    path = f'/hub/proposals/{proposal_id}'
+    assert staff.post(path + '/return', data=dict(note='Fix budget', needs_new_pdf='yes',
+        return_deadline='2026-12-14')).status_code == 302
+    assert staff.post(path + '/accept').status_code == 409
+    client = login(app.test_client(), app, None)
+    status = '/public/proposals/status/receipt-a'
+    api = '/api/v1/public/status/receipt-a'
+    assert client.get(api).json['revision_open']
+    assert '11:59 PM Philippine time' in client.get(status).text
+    assert '11:59 PM Philippine time' in client.get(status + '/revise').text
+    same = client.post(status + '/revise', data=dict(
+        department_name='Office A', proponent='Juan', email='a@psu.edu', proposal=pdf('renamed.pdf')))
+    assert 'matches the previous version' in same.text
+    original.return_deadline = datetime(2026, 12, 14)
+    db.session.commit()
+    assert client.get(api).json['revision_open']
+    original.call.is_open = False
+    db.session.commit()
+    assert client.get(status + '/revise').status_code == 410
+    original.call.is_open = True
+    db.session.commit()
+    now = datetime(2026, 12, 15)
+    assert not client.get(api).json['revision_open']
+    assert client.post(status + '/revise', data={'proposal': pdf()}).status_code == 410
+
+
 def test_return_and_revision_keep_history(app):
     call_id, _ = make_call(app)
     proposal_id = make_proposal(app, call_id)
@@ -350,7 +386,7 @@ def test_return_and_revision_keep_history(app):
     anonymous = login(app.test_client(), app, None)
     revised = anonymous.post(f'/public/proposals/status/{original.receipt_token}/revise', data={
         'department_name': 'Office A', 'proponent': 'Juan', 'contact': '123',
-        'email': 'a@psu.edu', 'proposal': pdf('revised.pdf')},
+        'email': 'a@psu.edu', 'proposal': (io.BytesIO(b'%PDF-1.4 corrected budget'), 'revised.pdf')},
         content_type='multipart/form-data')
     assert revised.status_code == 302
     versions = DepartmentProposal.query.filter_by(receipt_token=original.receipt_token).order_by(

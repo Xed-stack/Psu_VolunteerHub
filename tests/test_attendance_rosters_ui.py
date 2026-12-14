@@ -16,7 +16,7 @@ from tests.html_helpers import parse_html
 def legacy_roster_templates(monkeypatch, request):
     """These parser assertions cover server templates, not the React shell."""
     if request.node.originalname not in (
-            'test_mark_everyone_attended_saves_all_pages_and_both_rosters',
+            'test_attendance_saves_only_listed_rows_in_one_roster',
             'test_workspace_roster_search_and_attendance_status_are_scoped'):
         monkeypatch.setattr('app.ui.vite_entry', lambda source: None)
 
@@ -30,7 +30,7 @@ def ongoing(app,actors):
     return reg.id
 
 
-def test_mark_everyone_attended_saves_all_pages_and_both_rosters(client,app,actors,ongoing):
+def test_attendance_saves_only_listed_rows_in_one_roster(client,app,actors,ongoing):
     sign_in(client,actors)
     for number in range(5):
         user_id=_create_user(app,email=f'bulk-{number}@rosters.test',campus_id=1,name=f'Bulk Volunteer {number}')
@@ -39,14 +39,50 @@ def test_mark_everyone_attended_saves_all_pages_and_both_rosters(client,app,acto
     db.session.add(Registration(event_id=1,user_id=cancelled_id,status='cancelled'))
     db.session.commit()
     client.post('/workspace/activities/1/external/new',data={'roster':'External Person'})
-    response=client.post('/attendance',data={'event_id':'1','mark_all_attended':'1','roster':'external'})
-    assert response.status_code==302
-    assert parse_qs(urlsplit(response.location).query)['roster']==['external']
-    active=Registration.query.filter(Registration.event_id==1,Registration.status!='cancelled').all()
-    assert len(active)==7
-    assert all(row.attendance_record and row.attendance_record.status=='present' for row in active)
-    cancelled=Registration.query.filter_by(event_id=1,user_id=cancelled_id).one()
+    assert client.post('/attendance', data={'event_id': 1, 'mark_all_attended': '1'}).status_code == 400
+    assert Attendance.query.count() == 0
+    url = f'/api/v1/workspaces/activities?year={local_now().year}&record=1&detail=attendance'
+    def roster(query=''):
+        return client.get(url + query).json['selected']['detail_data']
+    page = roster()
+    assert page['attendance_counts'] == {'unmarked': 6}
+    assert len(page['registrations']) == 5
+    external = roster('&roster=external')['registrations'][0]['id']
+    cancelled = Registration.query.filter_by(event_id=1, user_id=cancelled_id).one()
+    for invalid in (external, cancelled.id):
+        assert client.post('/attendance', data={'event_id': 1, 'registration_id': invalid, 'status': 'present'}).status_code == 403
+    filtered = roster('&roster_q=Bulk+Volunteer+1')
+    assert filtered['total'] == 1 and filtered['attendance_counts'] == {'unmarked': 6}
+    target = filtered['registrations'][0]['id']
+    assert client.post('/attendance', data={'event_id': 1, 'registration_id': target, 'status': 'absent'}).status_code == 302
+    ids = [row['id'] for row in page['registrations'] if row['id'] != target]
+    assert client.post('/attendance', data={'event_id': 1, 'registration_id': ids, 'status': ['present'] * len(ids)}).status_code == 302
+    assert roster()['attendance_counts'] == {'present': 4, 'absent': 1, 'unmarked': 1}
+    assert roster('&roster=external')['attendance_counts'] == {'unmarked': 1}
     assert cancelled.attendance_record is None
+    assert client.post('/workspace/activities/1/external', data={
+        'action': 'attendance', 'registration_id': ids[0], 'status': 'absent'}).status_code == 403
+
+
+def test_interactive_attendance_scope_and_stale_marks(client, actors, ongoing):
+    import json
+    sign_in(client, actors)
+    user = db.session.get(Registration, ongoing).user
+    user.id_number = 'PSU-1234'
+    db.session.commit()
+    url = f'/api/v1/workspaces/activities?year={local_now().year}&record=1&detail=attendance&roster_view=interactive'
+    roster = client.get(url).json['selected']['detail_data']
+    assert roster['registrations'][0]['student_id'] == 'PSU-1234'
+    assert not client.get(url + '&roster=external').json['selected']['detail_data']['registrations']
+    def save(status, previous):
+        return client.post('/attendance', data={'event_id': 1,
+            'attendance_changes': json.dumps([[ongoing, status, previous]])})
+    assert save('absent', '').status_code == 302
+    assert save('present', '').status_code == 409
+    assert Attendance.query.filter_by(registration_id=ongoing).one().status == 'absent'
+    assert save('present', 'absent').status_code == 302
+    sign_in(client, actors, 'director')
+    assert not client.get(url).json['selected']['detail_data']['registrations']
 
 
 def test_workspace_roster_search_and_attendance_status_are_scoped(client, actors, ongoing):
@@ -152,7 +188,7 @@ def test_readonly_states_have_text_and_no_save_controls(client,actors,ongoing,ph
     sign_in(client,actors)
     event=db.session.get(Event,1);now=local_now()
     if phase=='upcoming':event.date=now+timedelta(hours=1);event.end_date=now+timedelta(hours=2)
-    elif phase=='ended':event.date=now-timedelta(hours=2);event.end_date=now-timedelta(hours=1)
+    elif phase=='ended':event.date=now-timedelta(days=2);event.end_date=now-timedelta(days=1)
     elif phase=='cancelled':event.lifecycle_status='cancelled'
     else:event.end_date=None
     db.session.add(Attendance(registration_id=ongoing,event_id=1,user_id=actors['volunteer'],status='excused'));db.session.commit()
@@ -235,15 +271,44 @@ def test_internal_final_recheck_rolls_back_every_write(client,actors,ongoing,mon
     assert Attendance.query.count()==0 and db.session.get(Registration,ongoing).status=='confirmed'
 
 
-@pytest.mark.parametrize('when,allowed',[('start',True),('end',False)])
+@pytest.mark.parametrize('when,allowed', [
+    ('early', False), ('open', True), ('start', True), ('end', True),
+    ('last_second', True), ('midnight', False),
+])
 def test_internal_exact_boundaries(client,actors,ongoing,monkeypatch,when,allowed):
     sign_in(client,actors)
-    event=db.session.get(Event,1);clock=event.date if when=='start' else event.end_date
+    event = db.session.get(Event, 1)
+    midnight = event.end_date.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    clock = {
+        'early': event.date - timedelta(minutes=30, seconds=1),
+        'open': event.date - timedelta(minutes=30),
+        'start': event.date,
+        'end': event.end_date,
+        'last_second': midnight - timedelta(seconds=1),
+        'midnight': midnight,
+    }[when]
     from app.services.activity_workflow import attendance_open
     monkeypatch.setattr('app.routes.coordinator.attendance_open',lambda e,*args:attendance_open(e,clock))
     response=client.post('/attendance?event_id=1',data={'event_id':'1','registration_id':str(ongoing),'status':'present'})
     assert response.status_code==302
     assert Attendance.query.count()==(1 if allowed else 0)
+
+
+def test_external_attendance_until_midnight(client, actors, ongoing, monkeypatch):
+    sign_in(client, actors)
+    url = '/workspace/activities/1/external'
+    client.post(url + '/new', data={'roster': 'External Participant'})
+    row = Registration.query.filter(Registration.external_participant_id.isnot(None)).one()
+    event = db.session.get(Event, 1)
+    midnight = event.end_date.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    clock = midnight - timedelta(microseconds=1)
+    monkeypatch.setattr('app.services.activity_workflow.local_now', lambda: clock)
+    assert client.post(url + '/new', data={'roster': 'Late signup'}).status_code == 409
+    data = {'action': 'attendance', 'registration_id': str(row.id), 'status': 'present'}
+    assert client.post(url, data=data).status_code == 302
+    clock = midnight
+    assert client.post(url, data={**data, 'status': 'absent'}).status_code == 409
+    assert Attendance.query.filter_by(registration_id=row.id).one().status == 'present'
 
 
 def test_external_existing_record_final_recheck_and_invalid_batches(client,actors,ongoing,monkeypatch):

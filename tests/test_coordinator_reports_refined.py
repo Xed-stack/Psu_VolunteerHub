@@ -1,7 +1,12 @@
 from tests.test_consolidated_reports import app, login, make_event, make_report
 from app.models import db
 from app.models.simple_hub import HubReport, HubReportItem, ProposalCall
-from app.services import coordinator_reports
+from app.services import coordinator_reports, hub_reports
+
+
+def recorded_decisions():
+    return {kind: {'status': 'not_applicable', 'reason': 'Filed separately with the activity'}
+            for kind in hub_reports.FORM_KINDS}
 
 
 def test_progress_deduplicates_frozen_quarterly_activities_and_missing_target(app):
@@ -25,6 +30,7 @@ def test_progress_deduplicates_frozen_quarterly_activities_and_missing_target(ap
 
 def test_return_revision_is_reused_and_endorsement_preserves_old_note(app):
     previous = make_report(app, status='returned')
+    previous.form_statuses = recorded_decisions()
     previous.return_reason = 'Clarify expected beneficiary counts.'
     db.session.commit()
     client = login(app.test_client(), app, 'coordinator_a')
@@ -43,6 +49,10 @@ def test_return_revision_is_reused_and_endorsement_preserves_old_note(app):
     assert previous.status == 'superseded'
     assert previous.return_reason == 'Clarify expected beneficiary counts.'
     frozen = client.get(f'/api/v1/workspaces/reports?year=2026&quarter=4&record={revised_id}').json['selected']
+    assert selected['requirements'] == []
+    assert 'preview' not in frozen
+    for key in ('overall_count', 'attendance_verified', 'beneficiary_encounters'):
+        assert selected['preview'][key] == frozen['frozen'][key]
     assert not frozen['actions']['results'] and not frozen['actions']['endorse']
 
 
@@ -52,7 +62,11 @@ def test_readiness_uses_actual_results_and_applicability(app):
     report.form_statuses = {'client_survey': {'status': 'not_applicable', 'reason': 'No survey required.'}}
     db.session.commit()
     checks = coordinator_reports.readiness(report)
-    assert checks[0]['ok']  # Not every template is mandatory.
+    assert not checks[0]['ok'] and 'form decision' in checks[0]['label']
+    report.form_statuses = recorded_decisions()
+    db.session.commit()
+    checks = coordinator_reports.readiness(report)
+    assert checks[0]['ok']
     assert not checks[1]['ok']
     client = login(app.test_client(), app, 'coordinator_a')
     rejected = client.post(f'/hub/reports/{report.id}/endorse', headers={'Accept': 'application/json'})
@@ -87,3 +101,21 @@ def test_configured_datetime_deadline_has_overdue_state(app):
     assert response.status_code == 200
     assert response.json['deadline']['configured'] and response.json['deadline']['overdue']
     assert response.json['deadline']['reference'] == 'DEADLINE-2026-Q4'
+
+
+def test_latest_period_deadline_wins_and_overdue_starts_next_day(app, monkeypatch):
+    from datetime import datetime
+    from app.models.simple_hub import ReportingDeadline
+    campus = app.extra['campus_a']
+    now = datetime(2026, 12, 15, 23, 59, 59)
+    monkeypatch.setattr('app.routes.api_v1_reports.local_now', lambda: now)
+    for quarter, reference in [(4, 'First'), (4, 'Updated'), (None, 'Annual')]:
+        db.session.add(ReportingDeadline(campus_id=campus, year=2026, quarter=quarter,
+            endorsement_due=datetime(2026, 12, 15), reference=reference))
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = '/api/v1/workspaces/reports?year=2026&quarter=4'
+    deadline = client.get(url).json['deadline']
+    assert deadline['reference'] == 'Updated' and not deadline['overdue']
+    now = datetime(2026, 12, 16)
+    assert client.get(url).json['deadline']['overdue']

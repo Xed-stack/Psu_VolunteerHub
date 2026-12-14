@@ -1,9 +1,10 @@
+{% from 'partials/volunteer_icon.html' import icon as nav_icon with context %}
 {% macro nav_item(target, icon, label, sections) %}
   {% set active = ui_section in sections %}<a
   class="navlink {{ 'navlink--active' if active }}"
   href="{{ url_for(target) }}"
   {% if active %}aria-current="page"{% endif %}
-><span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span><span class="navlink__label">{{ label }}</span></a>
+>{{ nav_icon(icon) }}<span class="navlink__label">{{ label }}</span></a>
 {% endmacro %}
 <aside
   class="role-sidebar"
@@ -23,9 +24,9 @@
   <nav class="role-nav" aria-label="Main Navigation">
     <p class="nav-group-label">Your Workspace</p>
     {% if current_user.role == 'volunteer' %}
-      {{ nav_item('events.volunteer_dash', 'space_dashboard', 'Dashboard', ['dashboard']) }}
-      {{ nav_item('events.opportunities', 'volunteer_activism', 'Find Activities', ['activities']) }}
-      {{ nav_item('workspace.registrations', 'event_available', 'My Registrations', ['registrations']) }}
+      {{ nav_item('events.volunteer_dash', 'space_dashboard', 'Home', ['dashboard']) }}
+      {{ nav_item('events.opportunities', 'volunteer_activism', 'Find activities', ['activities']) }}
+      {{ nav_item('workspace.registrations', 'event_available', 'My activities', ['registrations']) }}
       <p class="nav-group-label mt-5">Your Account</p>
       {{ nav_item('volunteer.profile_page', 'person', 'Profile', ['profile']) }}
     {% else %}
@@ -50,5 +51,5 @@
   alt=""
   width="40"
   height="40"
->{% else %}<span class="avatar" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>{% endif %}<span class="role-user__details"><strong>{{ current_user.name }}</strong><small>{{ current_user.campus.name if current_user.campus else 'University Office' }}</small></span><form method="post" action="{{ url_for('auth.logout') }}">{% include 'partials/csrf_field.html' %}<button class="role-user__logout" type="submit"><span class="material-symbols-outlined" aria-hidden="true">logout</span>Log Out</button></form></div>
+>{% else %}<span class="avatar" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>{% endif %}<span class="role-user__details"><strong>{{ current_user.name }}</strong><small>{{ current_user.campus.name if current_user.campus else 'University Office' }}</small></span><form method="post" action="{{ url_for('auth.logout') }}">{% include 'partials/csrf_field.html' %}<button class="role-user__logout" type="submit">{{ nav_icon('logout') }}Log Out</button></form></div>
 </aside>

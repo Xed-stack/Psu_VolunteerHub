@@ -27,11 +27,11 @@
         {% include 'partials/flash_messages.html' %}
         <div class="login-card__body">
           <h1 id="login-title">Sign In</h1>
-          <p class="login-card__intro">Access your PSU Volunteer Hub account to coordinate activities, and track deliverables.</p>
+          <p class="login-card__intro">Sign in to find activities, manage registrations, or open your staff workspace.</p>
           {% if form_error %}
             <div class="auth-errors" role="alert" tabindex="-1" data-error-summary>
               <p id="login-error">{{ form_error }}</p>
-              <a href="{{ url_for('auth.forgot_password') }}">Recover Your Password</a>
+              <a href="{{ url_for('auth.forgot_password', next=request.args.get('next')) }}">Recover Your Password</a>
             </div>
           {% endif %}
           <form action="{{ url_for('auth.login', next=request.args.get('next')) }}" method="post" data-no-draft>
@@ -42,7 +42,7 @@
                 <span class="material-symbols-outlined" aria-hidden="true">badge</span>
                 <input class="input" id="identifier" name="identifier" required
                   autocomplete="username" spellcheck="false" autocapitalize="none"
-                  placeholder="Enter you Institutional Email"
+                  placeholder="Email or PSU ID number"
                   value="{{ request.form.get('identifier', '') }}"
                   aria-describedby="identifier-help{% if form_error %} login-error{% endif %}"
                   {% if form_error %}aria-invalid="true"{% endif %}>
@@ -59,11 +59,11 @@
                 <button class="login-toggle" type="button" data-toggle-password="password" aria-controls="password" aria-label="Show Password" aria-pressed="false" hidden>Show</button>
               </div>
             </div>
-            <a class="login-card__forgot" href="{{ url_for('auth.forgot_password') }}">Forgot Your Password?</a>
+            <a class="login-card__forgot" href="{{ url_for('auth.forgot_password', next=request.args.get('next')) }}">Forgot Your Password?</a>
             <button class="button button--primary button--block login-card__submit" type="submit">Sign In <span aria-hidden="true">→</span></button>
           </form>
           <p class="login-card__divider"><span>Institutional Access</span></p>
-          <p class="login-card__switch">New to the Hub? <a href="{{ url_for('auth.interests') }}">Create an Account</a></p>
+          <p class="login-card__switch">New to the Hub? <a href="{{ url_for('auth.interests', next=request.args.get('next')) }}">Create an Account</a></p>
         </div>
       </section>
     </main>
@@ -83,17 +83,17 @@
       <div class="auth-modal__card">
         <h2 id="reactivation-title">Account Deactivated</h2>
         <p id="reactivation-description">Your account is currently deactivated. You can ask the Director to review and reactivate it.</p>
-        <form method="post" action="{{ url_for('auth.request_reactivation') }}">
+        <form method="post" action="{{ url_for('auth.request_reactivation', next=request.args.get('next')) }}">
           {% include 'partials/csrf_field.html' %}
           <button class="button button--primary button--block" type="submit">Request Reactivation</button>
         </form>
-        <a class="auth-text-link" href="{{ url_for('auth.login') }}">Return to Sign In</a>
+        <a class="auth-text-link" href="{{ url_for('auth.login', next=request.args.get('next')) }}">Return to Sign In</a>
       </div>
     </dialog>
     <noscript>
       <section class="auth-notice" aria-label="Account Deactivated">
         <p>Your account is deactivated. You can request the Director’s review.</p>
-        <form method="post" action="{{ url_for('auth.request_reactivation') }}">
+        <form method="post" action="{{ url_for('auth.request_reactivation', next=request.args.get('next')) }}">
           {% include 'partials/csrf_field.html' %}
           <button class="button button--primary" type="submit">Request Reactivation</button>
         </form>

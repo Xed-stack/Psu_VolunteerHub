@@ -45,7 +45,7 @@ def test_selected_render_and_links(client, profile_user):
     assert 'Verified volunteer' not in body
     assert 'width="96" height="96"' in body
     assert 'data-profile-photo-fallback' in body
-    assert 'Registration History' in body
+    assert 'href="/workspace/registrations">My activities</a>' in body
     assert 'cosine' in body
 
 
@@ -188,7 +188,8 @@ def test_milestones_require_completed_present(app, client, profile_user, extra_a
     for registration_id, title, status in links:
         assert title in history
         details = client.get(f'/workspace/registrations/{registration_id}').get_data(as_text=True)
-        assert status.title() in details
+        label = 'Withdrawn' if status == 'cancelled' else 'Confirmed' if status == 'completed' and expected[title] != 'Eligible' else status.title()
+        assert f'<dt>Registration Status</dt><dd>{label}</dd>' in details
         certificates[title] = 'Eligible' if 'Participation verified</p>' in details else 'Not eligible'
     assert certificates == expected
     assert list(certificates.values()).count('Eligible') == 1

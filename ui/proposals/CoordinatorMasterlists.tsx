@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { MasterlistOption, ProposalWorkspace } from './main';
+import { SelectEligible } from '../shared/SelectEligible';
 import { ActionForm } from '../shared/ActionForm';
 import { ReviewNavigationGuard } from './ReviewNavigationGuard';
 import './masterlists.css';
@@ -27,6 +28,7 @@ export function CoordinatorMasterlistsBoard({ data, csrf, tabUrl, reload, refres
   const create = useRef<HTMLDialogElement>(null);
   const createTitle = useId();
   const [createCall, setCreateCall] = useState(String(data.call_id || data.masterlist_options[0]?.call_id || ''));
+  const options = data.masterlist_options.filter(option => String(option.call_id) === createCall && option.selectable !== false);
   const [createIds, setCreateIds] = useState<number[]>([]);
   const [creating, setCreating] = useState(false);
   const createLock = useRef(false);
@@ -93,7 +95,9 @@ export function CoordinatorMasterlistsBoard({ data, csrf, tabUrl, reload, refres
         <label>Campus call<select name="call_id" disabled={creating} value={createCall} onChange={event => { setCreateCall(event.target.value); setCreateIds([]); }}>
           {data.call_options.filter(call => data.masterlist_options.some(option => option.call_id === call.id)).map(call => <option key={call.id} value={call.id}>{call.label}</option>)}
         </select></label><fieldset disabled={creating}><legend>Accepted proposal revisions</legend>
-          {data.masterlist_options.filter(option => String(option.call_id) === createCall).map(option => <label className="ml-choice" key={option.id}>
+          <SelectEligible ids={options.map(option => option.id)} selected={createIds} change={setCreateIds}
+            className="pc-button pc-button--quiet" label="eligible proposals" />
+          {options.map(option => <label className="ml-choice" key={option.id}>
             <input type="checkbox" name="proposal_id" value={option.id} checked={createIds.includes(option.id)} onChange={event => setCreateIds(ids => event.target.checked ? [...ids, option.id] : ids.filter(id => id !== option.id))} />
             <span>{option.title}<small>{option.reference} · v{option.version}</small></span></label>)}
         </fieldset>{createError && <p role="alert" className="proposal-review-error">{createError}</p>}
@@ -194,6 +198,9 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
       {editable ? <form ref={membershipForm} method="post" action={m.masterlist_actions!.items!} onSubmit={save} aria-label="Draft membership">
         <input type="hidden" name="csrf_token" value={csrf} /><fieldset disabled={disabled}><legend className="ml-visually-hidden">Proposal revision membership</legend>
           {noEligible && <div className="ml-no-eligible"><strong>No eligible proposals yet</strong><p>Accept eligible proposal revisions in Submissions before preparing or endorsing a campus masterlist.</p><a className="pc-button" href={tabUrl('submissions')}>Open Submissions</a></div>}
+          <SelectEligible ids={membership.filter(option => option.selectable !== false).map(option => option.id)}
+            selected={draftIds} change={ids => { setDraftIds(ids); setFeedback(null); }}
+            className="pc-button pc-button--quiet" label="eligible proposals" />
           {membership.length ? membership.map(option => <ProposalChoice key={option.id} option={option} checked={draftIds.includes(option.id)} onChange={checked => {
             setDraftIds(ids => checked ? [...ids, option.id] : ids.filter(id => id !== option.id)); setFeedback(null);
           }} />) : null}

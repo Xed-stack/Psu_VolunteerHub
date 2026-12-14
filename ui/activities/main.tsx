@@ -10,7 +10,10 @@ import './coordinator.css';
 const LIST_PAGE_SIZE = 5;
 const COORDINATOR_PAGE_SIZE = 10;
 
-type Readiness = { ready: boolean; ended: boolean; published: boolean; cancelled: boolean;
+const attendanceHours = 'Attendance opens 30 minutes before the start and closes at midnight after the scheduled end date (Philippine time).';
+
+type Readiness = { attendance_open: boolean; attendance_transition_ms: number | null; deadline?: number;
+  report_url?: string; ready: boolean; ended: boolean; published: boolean; cancelled: boolean;
   schedule: string; attendance_complete: boolean; evidence_complete: boolean;
   attendance_gaps: string[]; evidence_gaps: string[]; pending: number; gaps: number;
   needs_action: boolean; action: string; section: string; blocker: string;
@@ -47,12 +50,12 @@ type Selected = Item & { description: string; location: string | null; slots: nu
   preview_url: string | null; report_preparation_url?: string | null;
   reference: string | null; preparation?: Preparation; edit?: EditableActivity; cancel_url?: string };
   detail: string; detail_data?: {
-    total?: number; can_edit?: boolean; attendance_open?: boolean; submit_url?: string; bulk_url?: string;
+    total?: number; can_edit?: boolean; attendance_open?: boolean; submit_url?: string; attendance_counts?: Record<string, number>;
     roster_q?: string; attendance_filter?: string; registration_filter?: string;
     aggregate_only?: boolean; external_attendance?: boolean;
     summary?: { registered: number; external: number; present: number };
     external_form?: { action: string; mark_present: boolean; agencies: Option[] };
-    registrations?: Array<{ id: number; name: string; email: string | null; kind: string;
+    registrations?: Array<{ id: number; name: string; student_id?: string | null; email: string | null; kind: string;
       registration_status: string; registered_at: string | null; attendance_status: string; attendance_default: boolean }>;
     page?: number; pages?: number;
     documents?: Array<{ id: number; filename: string; category: string; uploaded_at: string | null;
@@ -66,9 +69,9 @@ type Selected = Item & { description: string; location: string | null; slots: nu
     attendance_gaps?: number; evidence_gaps?: string[];
     roster?: Array<{ id: number; name: string; kind: string; registration_status: string;
       attendance_status: string; attendance_default: boolean }>;
-    evidence_decisions?: Array<{ kind: string; status: string; reason: string | null;
+    evidence_decisions?: Array<{ kind: string; status: string; reason: string | null; can_reuse_proposal?: boolean;
       document: { milestone_id?: number; filename?: string; download_url?: string;
-        verified_at?: string | null; correction_requested_at?: string | null;
+        verified_at?: string | null; replaces_milestone_id?: number; correction_requested_at?: string | null;
         correction_reason?: string | null } | null;
       decision_url?: string; verify_url?: string; correction_request_url?: string }>;
     details?: { location: string | null; department: string | null; campus: string | null;
@@ -175,7 +178,7 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
     <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl}
       onPage={query ? setSearchPage : undefined} />
     {payload.selected ? <div className="ac-inline-detail">
-      <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
+      <ActivityDetailScreen key={payload.selected.id + '-' + filters.detail} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'director'}
         detailUrl={detailUrl} backUrl={tabUrl('all')} page={Number(filters.detailPage)} />
     </div> : <div className="ac-detail-placeholder" role="status">
@@ -219,10 +222,16 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   useEffect(() => { setProposalId(String(payload.start?.saved_id || payload.start?.proposals[0]?.id || '')); }, [payload.year]);
   useEffect(() => { if (!filters.record) window.scrollTo({ top: listScroll.current, behavior: 'instant' }); }, [filters.record]);
   useEffect(() => {
+    if (payload.start?.form) {
+      const title = document.querySelector<HTMLElement>('.ac-compose-record h2');
+      title?.focus({preventScroll: true});
+      title?.scrollIntoView({block: 'center'});
+      return;
+    }
     if (!filters.record || payload.selected?.detail !== filters.detail) return;
     const heading = detailPanel.current?.querySelector<HTMLElement>('.av-head h2');
     if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); heading.scrollIntoView({ block: 'start', behavior: 'instant' }); }
-  }, [payload.selected]);
+  }, [payload.selected, payload.start?.form?.proposal_id]);
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
     return () => clearTimeout(timer);
@@ -284,12 +293,13 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
             <select id="activity-proposal" name="compose" required value={proposalId} onChange={event => setProposalId(event.target.value)}>
               {start.proposals.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
             </select></label>
-            <button className="ac-button" type="submit" disabled={!!(start.has_other_draft || (start.saved_id && !resumableProposal))}>{resumableProposal ? 'Resume activity' : 'Prepare activity'}</button>
+            <button className="ac-button" type="submit" disabled={!!(start.has_other_draft || (start.saved_id && !resumableProposal))}>{draftActivityId ? 'Open unpublished activity' : resumableProposal ? 'Resume saved form' : 'Prepare activity'}</button>
           </form> : <div className="ac-proposal-empty"><span>Confirmed proposal</span><p className="ac-hint">No confirmed proposals available for the selected annual cycle.</p></div>}
           {start && (start.has_other_draft || start.saved_id) && <a className="ac-action" href={start.saved_drafts_url}>Open saved drafts</a>}
         </div>
       </div>
     </header>
+    <AttendanceReminders items={items} recordUrl={recordUrl} />
     <nav className="ac-queue-tabs" aria-label="Activity queues">{queueTabs.map(([key, label, count]) =>
       <a key={key} href={queueUrl(key)} aria-current={filters.queue === key ? 'page' : undefined}>{label} <span>{count}</span></a>)}</nav>
     <form key={`${filters.year}-${filters.tab}-${filters.category}`} className="ac-filters" onSubmit={apply} aria-label="Activity filters">
@@ -314,14 +324,14 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
         <tbody>{visible.length ? visible.map(item => {
           const summary = item.summary || { registered: 0, present: 0, uploaded: 0, gaps: 0, stage: item.status, next_action: 'Edit details' };
           const ready = item.readiness;
-          const state = ready?.cancelled ? 'Cancelled' : ready?.ready ? 'Report ready' : item.status === 'draft' ? ready?.proposal ? 'Approved · Unpublished' : 'Unpublished' : ready?.ended ? 'Ended · Incomplete' : ready?.schedule === 'ongoing' ? 'Published · Ongoing' : 'Published';
+          const state = ready?.cancelled ? 'Cancelled' : ready?.ready ? ready.attendance_open ? 'Ready to draft' : 'Report ready' : item.status === 'draft' ? ready?.proposal ? 'Approved · Unpublished' : 'Unpublished' : ready?.ended ? 'Ended · Incomplete' : ready?.schedule === 'ongoing' ? 'Published · Ongoing' : 'Published';
           return <tr key={item.id} className={filters.record === String(item.id) ? 'ac-selected' : undefined}>
-            <th scope="row"><a href={recordUrl(item.id)} aria-current={filters.record === String(item.id) ? 'true' : undefined}><span className="ac-row-title">{item.title}</span>
+            <th scope="row"><a href={recordUrl(item.id, ready?.needs_action ? ready.section : undefined)} aria-current={filters.record === String(item.id) ? 'true' : undefined}><span className="ac-row-title">{item.title}</span>
               <span className="ac-row-meta">{ready?.reference || `Activity #${item.id}`} · {ready?.schedule === 'past' ? 'Ended' : ready?.schedule === 'ongoing' ? 'Ongoing' : 'Upcoming'}</span></a></th>
             <td>{ready?.unit || item.department || 'Not recorded'}</td>
             <td>{item.date ? `${formatDate(item.date)}${item.end_date && formatDate(item.end_date) !== formatDate(item.date) ? ` – ${formatDate(item.end_date)}` : ''}` : 'Not recorded'}</td>
             <td><span className={`ac-badge ${ready?.ready ? 'ac-ready' : ready?.cancelled ? 'ac-cancelled' : item.status === 'draft' ? 'ac-unpublished' : 'ac-warning'}`}>{state}</span><p className="ac-blocker">{ready?.blocker}</p></td>
-            <td><a className={`ac-action ${ready?.needs_action ? 'ac-primary-link' : ''}`} href={recordUrl(item.id, ready?.section)}>{item.status === 'draft' ? 'Review & publish' : ready?.ready ? 'View readiness' : ready?.cancelled ? 'View cancellation' : ready?.action || summary.next_action}</a></td>
+            <td><a className={`ac-action ${ready?.needs_action ? 'ac-primary-link' : ''}`} href={ready?.report_url || recordUrl(item.id, ready?.section)}>{item.status === 'draft' ? 'Review & publish' : ready?.report_url ? 'Open quarterly report' : ready?.ready ? 'View readiness' : ready?.cancelled ? 'View cancellation' : ready?.action || summary.next_action}</a></td>
           </tr>;
         }) : <tr><td colSpan={5}><div className="ac-empty"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="6" y="7" width="20" height="21" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M6 13h20M11 4v6M21 4v6M13 18l6 6m0-6-6 6" stroke="currentColor" strokeWidth="1.5"/></svg><h2>{items.length ? 'No matching activities' : `No activities for the ${filters.year} annual cycle`}</h2>
           <p>{items.length ? 'Adjust the schedule, category, queue, or search.' : 'Activities appear after preparing a confirmed proposal.'}</p>
@@ -405,17 +415,50 @@ function ActivitiesApp() {
       if (value !== null) api.searchParams.set(key, value);
     }
     if (root.dataset.role === 'coordinator') { api.searchParams.set('tab', 'all'); api.searchParams.delete('category'); }
+    if (root.dataset.role === 'coordinator' && api.searchParams.get('detail') === 'attendance') api.searchParams.set('roster_view', 'interactive');
     fetch(api, { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'application/json' } })
       .then(async response => {
         if (!response.ok) throw new Error(response.status === 401 ? 'Your session has expired. Sign in again.' : 'The activity record could not be loaded. Try again.');
         return response.json() as Promise<Payload>;
       })
-      .then(data => { setPayload(data); setBusy(false); })
+      .then(data => {
+        const received = Date.now();
+        for (const item of [...data.items, data.selected]) {
+          const ready = item?.readiness;
+          if (ready?.attendance_transition_ms != null) ready.deadline = received + ready.attendance_transition_ms;
+        }
+        setPayload(data); setBusy(false);
+      })
       .catch(error => {
         if (error.name !== 'AbortError') { setFailure({ message: error.message, signIn: root?.dataset.sessionUrl }); setBusy(false); }
       });
     return () => controller.abort();
   }, [navigation]);
+
+  useEffect(() => {
+    if (!payload || root?.dataset.role !== 'coordinator') return;
+    const records = payload.selected ? [...payload.items, payload.selected] : payload.items;
+    const next = Math.min(...records.map(row => row.readiness?.deadline ?? Infinity));
+    if (!Number.isFinite(next)) return;
+    let timer: number;
+    function check() {
+      window.clearTimeout(timer);
+      const delay = next - Date.now();
+      if (delay > 0) timer = window.setTimeout(check, Math.min(delay, 86400000));
+      else if (document.querySelector('.ac-refined form[data-inline-dirty="true"], .ac-refined form[aria-busy="true"]')) {
+        timer = window.setTimeout(check, 5000);
+      } else {
+        document.removeEventListener('visibilitychange', check);
+        setNavigation(value => value + 1);
+      }
+    }
+    document.addEventListener('visibilitychange', check);
+    check();
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [payload]);
 
   function tabUrl(tab: string) {
     const next = new URL(location.href);
@@ -623,7 +666,8 @@ function ActivitiesApp() {
               <ul>{workflow.requirements.map(requirement => <li key={requirement}>{requirement}</li>)}</ul></>}
             {workflow.publish_blockers.length > 0 && <><h4>Publish blocked</h4>
               <ul>{workflow.publish_blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul></>}
-            {workflow.attendance_missing > 0 && <p><a href={detailUrl('attendance')}>Record activity attendance</a></p>}
+            {workflow.attendance_url && selected.readiness?.section === 'attendance' &&
+              <p><a href={detailUrl('attendance')}>{selected.readiness.action}</a></p>}
             {workflow.evidence_missing_count > 0 && <p><a href={detailUrl('documents')}>Review activity documents</a></p>}
           </div>}
           {workflow?.preparation && <ActivityPreparation data={workflow.preparation} csrf={root?.dataset.csrfToken || ''} />}
@@ -793,8 +837,8 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
         defaultChecked={checked.includes(String(option.id))} /> {option.label}</label>)}</fieldset>;
   }
   return <div className="activities-page ac-compose-page">
-    <header className="ac-compose-record"><div><div className="ac-compose-ref"><span>{data.proposal_reference}</span><b>Unpublished Draft</b></div>
-      <h2>{data.proposal_title}</h2><p>{data.unit} · Confirmed proposal · Activity creation</p></div>
+    <header className="ac-compose-record"><div><div className="ac-compose-ref"><span>{data.proposal_reference}</span><b>Preparation form · Activity not yet created</b></div>
+      <h2 tabIndex={-1}>{data.proposal_title}</h2><p>{data.unit} · Confirmed proposal · Activity creation</p></div>
       <a className="ac-action" href={location.pathname}>← Back to activities</a></header>
     <ol className="av-steps ac-compose-steps" aria-label="Activity lifecycle">
       {['Preparation', 'Published', 'Participation & attendance', 'Evidence & results', 'Report ready'].map((label, index) =>
@@ -804,12 +848,12 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
       <a href="#details" aria-current="page">Details</a><a href="#participants">Participants</a><a href="#documents">Documents</a><a href="#results">Results</a>
     </nav>
     <section className="ac-compose-card ac-form-card">
-      <div className="ac-card-heading"><div><h2>Activity details</h2><p>Prefilled from {data.proposal_reference}. Saving a draft does not publish.</p></div><span className="ac-flow-badge">Unpublished draft</span></div>
-      <ActionForm action={data.action} csrf={csrf} label="Save draft" className="activities-reference-form ac-compose-form">
+      <div className="ac-card-heading"><div><h2>Activity details</h2><p>Check the details from {data.proposal_reference} before saving. The approved file stays attached.</p></div><span className="ac-flow-badge">Unpublished draft</span></div>
+      <ActionForm action={data.action} csrf={csrf} allowDraft label="Create activity" className="activities-reference-form ac-compose-form">
         <input type="hidden" name="proposal_id" value={data.proposal_id} />
         <input type="hidden" name="aop_goals_present" value="1" />
         <input type="hidden" name="pr.present.additional_agency_ids" value="1" />
-        <label>Activity title<input name="title" required maxLength={200} defaultValue={value('title') || data.proposal_title} /></label>
+        <label>Activity title<input name="title" required maxLength={200} defaultValue={data.values.title?.[0] ?? data.proposal_title} /></label>
         <label>Public activity description<textarea name="description" rows={4} maxLength={10000} required defaultValue={value('description')} /></label>
         <PhtDateTime name="date" label="Start (Philippine time)" value={composeStart} onChange={setComposeStart} mode="start" />
         <PhtDateTime name="end_date" label="End (Philippine time)" value={composeEnd} onChange={setComposeEnd} mode="end" otherValue={composeStart} />
@@ -823,7 +867,7 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
           <option value="">Choose a category</option>
           {data.categories.map(category => <option key={category}>{category}</option>)}
         </select></label>
-        <details className="ac-advanced"><summary>More activity settings</summary><div className="ac-advanced-body">
+        <details className="ac-advanced" open><summary>Registration and activity settings</summary><div className="ac-advanced-body">
         <label>Activity cover image<input name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" /></label>
         {data.cover && <p>Saved cover: {data.cover}</p>}
         {checkboxGroup('sdg_ids', 'Sustainable Development Goals', data.sdgs)}
@@ -863,7 +907,7 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
           I checked {key.replaceAll('_', ' ')} against the approved proposal.</label>)}
         <label><input type="checkbox" name="proposal_reviewed" value="yes" required /> I checked the posting details against the approved proposal.</label>
         </div></details>
-        <div className="ac-compose-actions"><button type="submit" name="save_draft" value="yes" formNoValidate>Save draft</button></div>
+        <p className="ac-hint">Save unfinished details or create an unpublished activity for review.</p>
       </ActionForm>
     </section>
     <div className="ac-compose-grid"><section className="ac-compose-card"><div className="ac-card-heading"><h2>Prefilled proposal linkage</h2><span className="ac-flow-badge ac-confirmed">Confirmed</span></div><dl className="ac-compose-kv"><div><dt>Proposal</dt><dd>{data.proposal_reference}</dd></div><div><dt>Institutional approval</dt><dd>{data.approval_reference
@@ -909,24 +953,126 @@ function ActivityPreparation({ data, csrf }: { data: Preparation; csrf: string }
   </>;
 }
 
-function useMarkAllAttended(eventId: number) {
-  const key = `attendance-mark-all-${eventId}`;
-  const read = () => {
-    try { return sessionStorage.getItem(key) === '1'; } catch { return false; }
-  };
-  const [marked, setMarked] = useState(read);
-  useEffect(() => setMarked(read()), [key]);
-  function update(value: boolean) {
-    setMarked(value);
-    try {
-      if (value) sessionStorage.setItem(key, '1');
-      else sessionStorage.removeItem(key);
-    } catch { /* Attendance still works on the current page when storage is unavailable. */ }
+type AttendanceData = NonNullable<Selected['detail_data']>;
+type AttendanceRow = NonNullable<AttendanceData['registrations']>[number];
+
+function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: AttendanceData; csrf: string }) {
+  const [changes, setChanges] = useState<Record<number, string>>({});
+  const rows = data.registrations || [];
+  const original = (row: AttendanceRow) => row.attendance_default ? '' : row.attendance_status;
+  const value = (row: AttendanceRow) => changes[row.id] ?? original(row);
+  const changed = rows.filter(row => value(row) !== original(row));
+  const [query, setQuery] = useState(data.roster_q || '');
+  const [statusFilter, setStatusFilter] = useState(data.attendance_filter || '');
+  const [registration, setRegistration] = useState(data.registration_filter || '');
+  const [size, setSize] = useState(25);
+  const [page, setPage] = useState(1);
+  const heading = useRef<HTMLDivElement>(null);
+  const term = query.trim().toLowerCase();
+  const filtered = rows.filter(row =>
+    (!term || [row.name, row.student_id, row.email].some(text => text?.toLowerCase().includes(term))) &&
+    (!statusFilter || (value(row) || 'unmarked') === statusFilter) &&
+    (!registration || row.registration_status.toLowerCase() === registration));
+  const pages = Math.max(1, Math.ceil(filtered.length / size));
+  const current = Math.min(page, pages);
+  const offset = (current - 1) * size;
+  const visible = filtered.slice(offset, offset + size);
+  const unmarked = filtered.filter(row => !value(row));
+  const onPage = visible.filter(row => !value(row));
+  function goTo(next: number) {
+    setPage(next);
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: 'start' });
   }
-  function clearAfterSubmit() {
-    try { sessionStorage.removeItem(key); } catch { /* Storage may be unavailable. */ }
+  const counts: Record<string, number> = { present: 0, absent: 0, excused: 0, unmarked: 0, ...data.attendance_counts };
+  const registered = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  for (const row of changed) {
+    counts[original(row) || 'unmarked']--;
+    counts[value(row)]++;
   }
-  return [marked, update, clearAfterSubmit] as const;
+  const roster = data.external_attendance ? 'External participants' : 'PSU volunteers';
+  const labels: Record<string, string> = { present: 'Attended', absent: 'Not attended', excused: 'Excused', '': 'Unmarked' };
+  function markPresent(targets: AttendanceRow[], scope: string) {
+    if (!targets.length || !window.confirm(roster + ' — ' + scope + '\nMark ' + targets.length +
+      ' unmarked ' + (targets.length === 1 ? 'person' : 'people') +
+      ' as attended? Existing marks stay unchanged. Review and save to confirm.')) return;
+    const next = { ...changes };
+    for (const row of targets) next[row.id] = 'present';
+    setChanges(next);
+  }
+  const entries = <ul className="attendance-rows">
+    {visible.map(row => {
+      const status = value(row);
+      return <li key={row.id}>
+        <div><strong>{row.name}</strong><small>{row.student_id && row.student_id + ' · '}{row.registration_status} · {labels[status]}
+          {!status && row.attendance_default && ' (system default: Not attended)'}</small></div>
+        {data.can_edit && <div role="group" aria-label={'Attendance for ' + row.name}>
+          {['present', 'absent'].map(mark => <button type="button" key={mark} data-mark={mark}
+            aria-pressed={status === mark} onClick={() => setChanges({ ...changes, [row.id]: status === mark ? original(row) : mark })}>
+            {status === mark && <span aria-hidden="true">✓ </span>}{labels[mark]}</button>)}
+        </div>}
+      </li>;
+    })}
+  </ul>;
+  const pager = pages > 1 && <nav className="attendance-pages" aria-label="Roster pages">
+    <button type="button" disabled={current === 1} onClick={() => goTo(current - 1)}>Previous</button>
+    <span>Page {current} of {pages}</span>
+    <button type="button" disabled={current === pages} onClick={() => goTo(current + 1)}>Next</button>
+  </nav>;
+  return <div className="attendance-editor" tabIndex={-1} ref={heading}>
+    <p>{roster} · Entire roster{changed.length > 0 ? ' including unsaved changes' : ''}</p>
+    <dl className="attendance-counts" aria-live="polite" aria-atomic="true">
+      <div><dt>Registered</dt><dd>{registered}</dd></div>
+      <div><dt>Attended</dt><dd>{counts.present}</dd></div>
+      <div><dt>Not attended</dt><dd>{counts.absent}</dd></div>
+      <div><dt>Unmarked</dt><dd>{counts.unmarked}</dd></div>
+      {counts.excused > 0 && <div><dt>Excused</dt><dd>{counts.excused}</dd></div>}
+    </dl>
+    <search className="attendance-tools" aria-label="Filter attendance">
+      <label>{data.external_attendance ? 'Name or email' : 'Name, student ID or email'}
+        <input type="search" autoComplete="off" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} /></label>
+      <label>Attendance<select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(1); }}>
+        <option value="">All</option><option value="unmarked">Unmarked</option>
+        <option value="present">Attended</option><option value="absent">Not attended</option><option value="excused">Excused</option>
+      </select></label>
+      <label>Registration<select value={registration} onChange={e => { setRegistration(e.target.value); setPage(1); }}>
+        <option value="">All</option><option value="confirmed">Confirmed</option><option value="pending">Pending</option><option value="completed">Completed</option>
+      </select></label>
+      <label>Rows<select value={size} onChange={e => { setSize(Number(e.target.value)); setPage(1); }}>
+        {[10, 25, 50, 100].map(n => <option key={n}>{n}</option>)}
+      </select></label>
+      <button type="button" aria-pressed={statusFilter === 'unmarked'} onClick={() => {
+        setStatusFilter(statusFilter === 'unmarked' ? '' : 'unmarked'); setPage(1);
+      }}>Unmarked only</button>
+      {(query || statusFilter || registration) && <button type="button" onClick={() => {
+        setQuery(''); setRegistration(''); setStatusFilter(''); setPage(1);
+      }}>Clear filters</button>}
+    </search>
+    <p role="status">{visible.length ? (offset + 1) + '–' + (offset + visible.length) + ' of ' + filtered.length : 'No matching participants.'}</p>
+    {!data.can_edit && !changed.length ? <>{entries}{pager}</> :
+      <ActionForm action={data.submit_url!} csrf={csrf} label="Save attendance" className="attendance-form"
+        hasChanges={changed.length > 0} disabled={!data.can_edit || !changed.length}
+        onSaved={() => rememberActivitySave(eventId, 'attendance')}
+        saveBar={<><span role="status">{changed.length ? changed.length + ' unsaved' : 'No changes'}</span>
+          {changed.length > 0 && <button type="button" onClick={() => setChanges({})}>Undo all</button>}</>}>
+        <input type="hidden" name="event_id" value={eventId} />
+        <input type="hidden" name="roster" value={data.external_attendance ? 'external' : 'psu'} />
+        {data.external_attendance && <><input type="hidden" name="action" value="attendance" />
+          <input type="hidden" name="workspace_view" value="1" /></>}
+        <input type="hidden" name="attendance_changes" value={JSON.stringify(changed.map(row => [row.id, value(row), original(row)]))} />
+        {data.can_edit && <div className="attendance-actions">
+          <button type="button" disabled={!unmarked.length} onClick={() => markPresent(unmarked, 'All matching pages')}>
+            Mark all {term || statusFilter || registration ? 'matching ' : ''}as attended ({unmarked.length})
+          </button>
+          {pages > 1 && <button type="button" disabled={!onPage.length} onClick={() => markPresent(onPage, 'This page only')}>
+            Mark this page ({onPage.length})
+          </button>}
+          <small>Only unmarked participants will change.</small>
+        </div>}
+        {entries}
+        {pager}
+      </ActionForm>}
+  </div>;
 }
 
 type ActivitySaveKind = 'attendance' | 'evidence' | 'activity';
@@ -946,18 +1092,62 @@ function readableRequirement(value: string) {
   return value.replace(/\b(post_evaluation|impact_analysis|terminal_report|client_survey)\b/g, kind => evidenceLabel(kind));
 }
 
+function useAttendanceClock(deadline?: number) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!deadline) return;
+    let timer: number;
+    function tick() {
+      window.clearTimeout(timer);
+      const time = Date.now();
+      setNow(time);
+      const remaining = deadline! - time;
+      if (remaining > 0) timer = window.setTimeout(tick, Math.min(remaining, remaining > 60000 ? 30000 : 1000));
+    }
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [deadline]);
+  return deadline ? Math.max(0, deadline - now) : null;
+}
+
+function AttendanceReminders({ items, recordUrl }: { items: Item[]; recordUrl: (id: number, detail: string) => string }) {
+  const pending = items.filter(({ readiness: r }) => r?.attendance_open && r.attendance_gaps.length && r.deadline);
+  const deadline = Math.min(...pending.map(item => item.readiness!.deadline!));
+  const remaining = useAttendanceClock(pending.length ? deadline : undefined);
+  if (!remaining || remaining > 3600000) return null;
+  return <aside className="av-note" aria-label="Attendance reminders">
+    <strong role="status">Save missing attendance before midnight Philippine time</strong>
+    {pending.filter(item => item.readiness!.deadline === deadline).map(item =>
+      <p key={item.id}><a className="ac-action" href={recordUrl(item.id, 'attendance')}>{item.title} · Review attendance</a></p>)}
+  </aside>;
+}
+
+function timeLeft(ms: number) {
+  if (ms <= 60000) return Math.ceil(ms / 1000) + ' sec';
+  const minutes = Math.ceil(ms / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  return [days && days + 'd', hours && hours + 'h', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
+}
+
 function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl, page }: {
   selected: Selected; detail: string; csrf: string; role: string;
   detailUrl: (detail: string, page?: number) => string; backUrl: string; page: number;
 }) {
   const workflow = selected.workflow;
   const stats = selected.summary || { registered: 0, present: 0, uploaded: 0, gaps: 0 };
-  const data = selected.detail_data;
+  const remaining = useAttendanceClock(role === 'coordinator' ? selected.readiness?.deadline : undefined);
+  const expired = remaining === 0 && selected.readiness?.attendance_open;
+  const data = expired && selected.detail_data
+    ? { ...selected.detail_data, can_edit: false, attendance_open: false }
+    : selected.detail_data;
   const cancelled = selected.status === 'cancelled';
   const draft = selected.status === 'draft';
-  const readiness = selected.readiness;
-  const label = cancelled ? 'Cancelled' : readiness?.ready ? 'Report ready' : draft ? readiness?.proposal ? 'Approved · Unpublished' : 'Unpublished' : readiness?.ended ? 'Ended · Incomplete' : readiness?.schedule === 'ongoing' ? 'Published · Ongoing' : 'Published';
-  const upcoming = readiness?.schedule === 'upcoming';
+  const readiness = expired && selected.readiness?.section === 'attendance'
+    ? { ...selected.readiness, action: 'Review attendance' } : selected.readiness;
+  const label = cancelled ? 'Cancelled' : readiness?.ready ? readiness.attendance_open ? 'Ready to draft' : 'Report ready' : draft ? readiness?.proposal ? 'Approved · Unpublished' : 'Unpublished' : readiness?.ended ? 'Ended · Incomplete' : readiness?.schedule === 'ongoing' ? 'Published · Ongoing' : 'Published';
+  const upcoming = readiness?.schedule === 'upcoming' && !readiness.attendance_open;
   const steps = [
     { label: 'Preparation', ok: !!workflow?.reference || !draft, note: workflow?.reference || 'Activity saved' },
     { label: 'Publication', ok: !!readiness?.published, note: cancelled ? 'Not applicable' : draft ? 'Action needed · Review publication checks' : 'Published to volunteers' },
@@ -971,8 +1161,30 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   const tabs: Array<[string, string]> = [['summary', role === 'coordinator' ? 'Summary' : 'Details'], ['participants', 'Participants'],
     ['attendance', 'Attendance'], ['documents', 'Documents'], ['results', 'Results']];
   const externalRoster = new URL(location.href).searchParams.get('roster') === 'external';
-  const [markAllAttended, setMarkAllAttended] = useMarkAllAttended(selected.id);
   const [savedAction, setSavedAction] = useState<ActivitySaveKind | null>(() => role === 'coordinator' ? takeActivitySave(selected.id) : null);
+  const advanceAfterSave = useRef(savedAction === 'attendance' && detail === 'attendance');
+  const firstGap = readiness?.evidence_gaps[0];
+  function focusEvidence() {
+    const row = document.querySelector<HTMLElement>('.ev-mov-form[data-blocker="true"]');
+    const upload = row?.querySelector<HTMLDetailsElement>('.ev-upload-choice');
+    if (upload) upload.open = true;
+    const target = upload?.querySelector('summary') || row?.querySelector('button') || row || document.getElementById('ev-mov-title');
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: 'center'});
+  }
+  useEffect(() => {
+    if (role !== 'coordinator' || cancelled || !selected.detail_data) return;
+    const advance = advanceAfterSave.current;
+    advanceAfterSave.current = false;
+    if (advance && detail === 'attendance' && readiness?.section === 'documents') {
+      rememberActivitySave(selected.id, 'attendance');
+      location.replace(detailUrl('documents'));
+      return;
+    }
+    if (detail !== 'documents' || !firstGap || !readiness?.ended) return;
+    const frame = requestAnimationFrame(focusEvidence);
+    return () => cancelAnimationFrame(frame);
+  }, [detail, selected.id, !!selected.detail_data, firstGap]);
   const nextIncomplete = readiness?.needs_action && !cancelled ? ({ summary: draft ? 'Publication' : 'Preparation', participants: 'Publication', attendance: 'Attendance', documents: 'Evidence & results', results: 'Report readiness' } as Record<string, string>)[readiness.section] : null;
   function rosterUrl(kind: string) {
     const next = new URL(location.href);
@@ -1016,10 +1228,12 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
     {role === 'coordinator' && <div className="av-metrics">{metrics.map(item => <div key={item.label} className="av-metric">
       <span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</div>}
     {role === 'coordinator' && readiness && <section className={`av-next-action${readiness.needs_action ? ' is-attention' : ''}`}>
-      <div><div className="av-next-heading"><h3>{readiness.needs_action ? 'Next action' : 'Current status'}</h3><span className={`av-badge av-badge--${readiness.needs_action ? 'warning' : 'info'}`}>{nextIncomplete ? `Next incomplete: ${nextIncomplete}` : cancelled ? 'Read-only cancellation record' : readiness.ready ? 'Report readiness checks passed' : 'Activity schedule'}</span></div><p>{readiness.needs_action ? 'Blocker: ' : ''}{readableRequirement(cancelled ? readiness.cancellation_reason || 'Cancelled activity · Excluded from reporting' : readiness.blocker)}</p>{cancelled && <p className="av-task-note">Cancelled activities cannot be published, edited, or included in campus reports.</p>}</div>
-      {!cancelled && detail !== readiness.section && <a className="ac-button" href={detailUrl(readiness.section)}>{readiness.ready ? 'View readiness' : readiness.action}</a>}
-      {!cancelled && detail === 'results' && readiness.ready && <button className="ac-button" type="button" onClick={() => { const heading = document.getElementById(`activity-readiness-${selected.id}`); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: 'center' }); }}>View readiness</button>}
-      {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={() => { const disclosure = document.querySelector<HTMLDetailsElement>('.ac-refined .ev-mov-form.is-missing .ev-upload-choice'); if (disclosure) { disclosure.open = true; disclosure.querySelector<HTMLElement>('summary')?.focus(); disclosure.scrollIntoView({ block: 'center' }); disclosure.querySelector<HTMLInputElement>('input[type=file]')?.click(); } else document.getElementById('ev-mov-title')?.scrollIntoView({ block: 'center' }); }}>Complete evidence</button>}
+      <div><div className="av-next-heading"><h3>{readiness.needs_action ? 'Next action' : 'Current status'}</h3><span className={`av-badge av-badge--${readiness.needs_action ? 'warning' : 'info'}`}>{nextIncomplete ? `Next incomplete: ${nextIncomplete}` : cancelled ? 'Read-only cancellation record' : readiness.ready ? readiness.attendance_open ? 'Ready to draft' : 'Report readiness checks passed' : 'Activity schedule'}</span></div><p>{readiness.needs_action ? 'Blocker: ' : ''}{readableRequirement(cancelled ? readiness.cancellation_reason || 'Cancelled activity · Excluded from reporting' : readiness.blocker)}</p>{cancelled && <p className="av-task-note">Cancelled activities cannot be published, edited, or included in campus reports.</p>}</div>
+      {!cancelled && readiness.ended && readiness.section === 'attendance' && readiness.evidence_gaps.length > 0 && detail !== 'documents' &&
+        <a className="ac-button ac-button--quiet" href={detailUrl('documents')}>Review evidence ({readiness.evidence_gaps.length})</a>}
+      {!cancelled && readiness.report_url ? <a className="ac-button" href={readiness.report_url}>Open quarterly report</a>
+        : !cancelled && detail !== readiness.section && <a className="ac-button" href={detailUrl(readiness.section)}>{readiness.action}</a>}
+      {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={focusEvidence}>Complete evidence</button>}
       {draft && detail === 'summary' && <button className="ac-button" type="button" onClick={() => { const heading = document.getElementById(`publication-checks-${selected.id}`); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: 'center' }); }}>Review &amp; publish</button>}
     </section>}
 
@@ -1065,20 +1279,30 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       </details>}
     </div>}
 
-    {(detail === 'participants' || detail === 'attendance') && <div className="av-tab">
+    {(detail === 'participants' || detail === 'attendance') && <div className="av-tab av-roster">
       {role !== 'coordinator' && <div className="av-metrics">{metrics.slice(0, 2).map(item => <div key={item.label} className="av-metric">
         <span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}
         {detail === 'participants' && <div className="av-metric"><span>External participants</span>
           <strong>{data?.summary?.external || 0}</strong><small>Included in advance registrations</small></div>}</div>}
       {detail === 'participants' && role === 'coordinator' && <div className="av-note">{data?.attendance_open
-        ? 'Attendance window open. Record attendance separately during the activity.'
-        : 'Advance registration does not create attendance. Attendance is recorded during the activity window.'}</div>}
+        ? 'Attendance is open. Record attendance separately from registration.'
+        : attendanceHours}</div>}
       {data?.aggregate_only && <div className="av-note">Named participant rosters are not returned to the Director role. Totals are aggregate only.</div>}
+      {detail === 'attendance' && remaining !== null && remaining > 0 &&
+        <div className="av-note">
+          <strong>Attendance {readiness?.attendance_open ? 'closes' : 'opens'} in <span role="timer">{timeLeft(remaining)}</span></strong>
+          {readiness?.attendance_open && remaining <= 3600000 && readiness.attendance_gaps.length > 0 &&
+            <p role="status">Save outstanding attendance before midnight Philippine time.</p>}
+        </div>}
+      {detail === 'attendance' && expired &&
+        <p role="status" className="av-note">Attendance has closed. Any unsaved changes are visible only on this page.</p>}
+      {detail === 'attendance' && role === 'coordinator' && data?.attendance_open === false && remaining === null &&
+        <p className="av-note" role="status">Attendance is read-only. {attendanceHours}</p>}
       {detail === 'attendance' && !data?.aggregate_only && <nav className="av-subtabs" aria-label="Attendance rosters">
         <a href={rosterUrl('psu')} aria-current={!externalRoster ? 'page' : undefined}>PSU volunteers</a>
         <a href={rosterUrl('external')} aria-current={externalRoster ? 'page' : undefined}>External participants</a>
       </nav>}
-      {role === 'coordinator' && <search><form method="get" action={location.pathname}
+      {detail === 'participants' && role === 'coordinator' && <search><form method="get" action={location.pathname}
         className="av-roster-filters" aria-label="Filter roster">
         {Array.from(new URL(location.href).searchParams.entries()).filter(([key]) =>
           !['roster_q', 'volunteer_search', 'attendance_status', 'registration_status', 'detail_page'].includes(key)).map(([key, value]) =>
@@ -1105,34 +1329,9 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       <section className="av-card"><div className="av-card-head"><div><h3>{detail === 'attendance' ? 'Attendance roster' : 'Participant roster'}</h3>
         {detail === 'participants' && <p>{(data?.registrations || []).length} shown of {data?.total || 0} registration records · {data?.summary?.external || 0} external participants.</p>}</div>
         {detail === 'participants' && data?.external_form && <ExternalRegistration data={data.external_form} csrf={csrf} />}</div>
-        {detail === 'attendance' && data?.submit_url ? <ActionForm action={(markAllAttended ? data.bulk_url : data.submit_url)!}
-          csrf={csrf} label="Save attendance" disabled={!data.can_edit} onSaved={() => { setMarkAllAttended(false); rememberActivitySave(selected.id, 'attendance'); }}>
-          <input type="hidden" name="event_id" value={selected.id} />
-          <input type="hidden" name="mark_all_attended" value={markAllAttended ? '1' : ''} />
-          <input type="hidden" name="roster" value={externalRoster ? 'external' : 'psu'} />
-          {data.external_attendance && <><input type="hidden" name="action" value="attendance" />
-            <input type="hidden" name="workspace_view" value="1" /></>}
-          <div className="av-table-wrap" tabIndex={0} role="region" aria-label="Attendance roster"><table>
-            <thead><tr><th scope="col">Participant</th><th scope="col">Registration</th><th scope="col">Attendance</th></tr></thead>
-            <tbody>{(data.registrations || []).map(row => <tr key={row.id}>
-              <th scope="row"><input type="hidden" name="registration_id" value={row.id} />{row.name}</th>
-              <td>{row.registration_status}</td>
-              <td><label className="activities-sr-only" htmlFor={`active-attendance-${row.id}`}>Attendance for {row.name}</label>
-              <select id={`active-attendance-${row.id}`} name="status" defaultValue={markAllAttended ? 'present' : row.attendance_status} disabled={!data.can_edit} onChange={() => setMarkAllAttended(false)}>
-                {!row.attendance_status && <option value="">Not marked</option>}<option value="present">Attended</option>
-                <option value="absent">Not Attended</option>
-                {row.attendance_status === 'excused' && <option value="excused">Excused</option>}
-              </select></td></tr>)}</tbody></table></div>
-          {!data.registrations?.length && <p role="status">No roster entries match these filters.</p>}
-          {!data.can_edit && <p role="status">Attendance is read-only outside the permitted activity window.</p>}
-          {data.can_edit && Boolean(data.registrations?.length) && <button className="av-primary av-secondary" type="button" onClick={event => {
-            event.currentTarget.form?.querySelectorAll<HTMLSelectElement>('select[name="status"]')
-              .forEach(select => { if (!select.disabled) select.value = 'present'; });
-            if (event.currentTarget.form) event.currentTarget.form.dataset.inlineDirty = 'true';
-            setMarkAllAttended(true);
-          }}>Mark everyone as attended</button>}
-          {markAllAttended && <p role="status">Everyone on the attendance roster is selected as Attended. Save attendance to record it.</p>}
-        </ActionForm> : <div className="av-table-wrap" tabIndex={0} role="region" aria-label="Participants"><table>
+        {detail === 'attendance' && data?.submit_url ? <AttendanceRoster
+          key={JSON.stringify([selected.id, data.external_attendance, data.page, data.roster_q, data.attendance_filter, data.registration_filter])}
+          eventId={selected.id} data={data} csrf={csrf} /> : <div className="av-table-wrap" tabIndex={0} role="region" aria-label="Participants"><table>
           <thead><tr><th scope="col">Participant</th><th scope="col">Account type</th><th scope="col">Registration</th><th scope="col">Attendance</th></tr></thead>
           <tbody>{(data?.registrations || []).map(row => <tr key={row.id}><th scope="row">{row.name}<span className="activities-subtext">{row.email || ''}</span></th>
             <td><span className="av-roster-badge">{row.kind}</span></td><td>{row.registration_status}{row.registered_at && <small className="activities-subtext">{formatDate(row.registered_at)}</small>}</td>
@@ -1148,7 +1347,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
           <div><dt>Attended</dt><dd>{data?.summary?.present || 0} recorded</dd></div>
           <div><dt>Venue</dt><dd>{selected.location || 'Not recorded'}</dd></div>
         </dl></section>
-        <section className="av-card"><h3>Attendance rules</h3><p>Attendance is recorded during the activity window. Registration alone does not mark someone Attended.</p></section>
+        <section className="av-card"><h3>Attendance rules</h3><p>{attendanceHours} Registration alone does not mark someone Attended.</p></section>
       </div>}
     </div>}
 
@@ -1193,10 +1392,11 @@ function evidenceLabel(kind: string) {
   return known ? known[1] : kind.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 }
 function evidenceReviewState(row: { document: { verified_at?: string | null;
-  correction_requested_at?: string | null; correction_reason?: string | null } | null }) {
+  replaces_milestone_id?: number; correction_requested_at?: string | null; correction_reason?: string | null } | null }) {
   if (row.document?.correction_requested_at) {
     return `Correction requested · ${row.document.correction_reason || 'Reason not recorded'}`;
   }
+  if (row.document?.replaces_milestone_id && !row.document.verified_at) return 'Replacement awaiting verification';
   return row.document?.verified_at ? 'Verified' : 'Uploaded';
 }
 
@@ -1209,7 +1409,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const [query, setQuery] = useState('');
   const [uploadKind, setUploadKind] = useState('report');
   const [previewDocument, setPreviewDocument] = useState<{ title: string; filename: string; url: string;
-    kind: string; milestoneId: number; verifyUrl: string; verifiedAt?: string | null } | null>(null);
+    kind: string; milestoneId: number; verifyUrl: string; canVerify: boolean; verifiedAt?: string | null } | null>(null);
   const [naKind, setNaKind] = useState<string | null>(null);
   const naDialogRef = useRef<HTMLDialogElement>(null);
   const [correctionKind, setCorrectionKind] = useState<string | null>(null);
@@ -1254,14 +1454,15 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
 
         {tab === 'movs' && <div className="ev-panel">
           <section className="ev-card ev-mov-card" aria-labelledby="ev-mov-title">
-            <div className="ev-panel-head"><div><h3 id="ev-mov-title">{role === 'coordinator' ? 'Documents & evidence' : 'Means of Verification (MOVs)'}</h3>
+            <div className="ev-panel-head"><div><h3 id="ev-mov-title" tabIndex={-1}>{role === 'coordinator' ? 'Documents & evidence' : 'Means of Verification (MOVs)'}</h3>
               <p>{role === 'coordinator' ? 'Required evidence completeness is evaluated per requirement, not by raw file count.' : 'Versioned uploads. Form applicability is decided per activity with a reason.'}</p></div>
               <span className="ev-tag">{docs.length} uploaded</span></div>
             <div className="ev-mov-forms">{(data.evidence_decisions || []).map(row => {
               const title = evidenceLabel(row.kind);
               const uploaded = Boolean(row.document);
               const formCode = ({proposal: 'F1', post_evaluation: 'F2', impact_analysis: 'F3', terminal_report: 'F4', client_survey: 'F5'} as Record<string, string>)[row.kind];
-              return <div className={`ev-mov-form ${row.status === 'not_applicable' || row.document?.verified_at ? 'is-satisfied' : uploaded ? 'is-uploaded' : 'is-missing'}`} key={row.kind}>
+              const blocker = gaps[0]?.startsWith(row.kind + ':') || (row.kind === 'terminal_report' && gaps[0]?.startsWith('Terminal report'));
+              return <div data-blocker={!!blocker} tabIndex={blocker ? -1 : undefined} className={`ev-mov-form ${row.status === 'not_applicable' || row.document?.verified_at ? 'is-satisfied' : uploaded && !row.document?.correction_requested_at ? 'is-uploaded' : 'is-missing'}`} key={row.kind}>
                 <div className="ev-mov-copy"><span className="ev-form-code">{formCode}</span><strong>{title}</strong><small>{row.status === 'not_applicable' ? `Not applicable · ${row.reason || 'Reason not recorded'}` : uploaded ? `${evidenceReviewState(row)} · ${row.document?.filename || 'Document saved'}` : row.status === 'required' ? 'Required after delivery' : 'Applicability not recorded · Decide whether this form is required'}</small></div>
                 <div className="ev-mov-actions">
                   {role === 'coordinator' && <span className={`ev-tag ev-evidence-state ${row.status === 'not_applicable' || row.document?.verified_at ? 'ev-tag--ok' : 'ev-tag--warn'}`}>{row.status === 'not_applicable' ? 'Not applicable' : uploaded ? evidenceReviewState(row) : row.status === 'required' ? 'Missing' : 'Decision needed'}</span>}
@@ -1271,10 +1472,17 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                       url.searchParams.set('inline', '1');
                       setPreviewDocument({title, filename: row.document!.filename || title, url: url.toString(),
                         kind: row.kind, milestoneId: row.document!.milestone_id!, verifyUrl: row.verify_url!,
+                        canVerify: !row.document!.correction_requested_at && (!ended || !!row.document!.replaces_milestone_id),
                         verifiedAt: row.document!.verified_at});
                       previewDialogRef.current?.showModal();
                     }}>View Document</button> : null}
-                  {canUpload && (!ended || !uploaded && (row.status === 'required' || row.kind === 'terminal_report')) && row.status !== 'not_applicable' && data.upload_url && <details className="ev-upload-choice"><summary onClick={event=>{
+                  {canUpload && !ended && !uploaded && row.can_reuse_proposal && row.status === 'required' && data.upload_url &&
+                    <ActionForm action={data.upload_url} csrf={csrf} label="Use attached proposal" onSaved={onSaved}>
+                      <input type="hidden" name="category" value="proposal" />
+                      <input type="hidden" name="evidence_kind" value="proposal" />
+                      <input type="hidden" name="reuse_proposal" value="1" />
+                    </ActionForm>}
+                  {canUpload && (!ended || row.document?.correction_requested_at || !uploaded && (row.status === 'required' || row.kind === 'terminal_report')) && row.status !== 'not_applicable' && data.upload_url && <details className="ev-upload-choice"><summary onClick={event=>{
                     const disclosure=event.currentTarget.parentElement as HTMLDetailsElement;
                     event.preventDefault(); disclosure.open=true; disclosure.querySelector<HTMLInputElement>('input[type=file]')?.click();
                   }}>{uploaded ? 'Replace file' : 'Upload evidence'}</summary><ActionForm className="ev-mov-upload-form"
@@ -1343,7 +1551,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                 <a className="ev-small-button" href={(() => { const url = new URL(previewDocument.url); url.searchParams.delete('inline'); return url.toString(); })()}>Download</a></div>
               <p className="ev-document-review-status">{previewDocument.verifiedAt
                 ? `Verified on ${formatDateTime(previewDocument.verifiedAt)}`
-                : 'Not verified. Review the document before recording verification.'}</p>
+                : previewDocument.canVerify ? 'Review the document before recording verification.' : 'This file cannot be verified.'}</p>
               {/\.pdf(?:$|\?)/i.test(previewDocument.filename)
                 ? <PdfPreview title={`${previewDocument.title} preview`} url={previewDocument.url} />
                 : /\.(png|jpe?g|webp)(?:$|\?)/i.test(previewDocument.filename)
@@ -1352,7 +1560,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             </div>}
             <footer>{previewDocument && <>
               <a className="ev-small-button" href={previewDocument.url} target="_blank" rel="noopener noreferrer">Open in Full</a>
-              {!ended && !previewDocument.verifiedAt && <form method="post" action={previewDocument.verifyUrl}>
+              {previewDocument.canVerify && !previewDocument.verifiedAt && <form method="post" action={previewDocument.verifyUrl}>
                 <input type="hidden" name="csrf_token" value={csrf} />
                 <input type="hidden" name="kind" value={previewDocument.kind} />
                 <input type="hidden" name="milestone_id" value={previewDocument.milestoneId} />
@@ -1399,7 +1607,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
           </section>}
           <div className="ev-participant-lower">
             <section className="ev-participant-card"><h3>Registration summary</h3><dl><div><dt>Advance registrations</dt><dd>{summary?.registered || 0} total ({(summary?.registered || 0) - (summary?.external || 0)} PSU accounts · {summary?.external || 0} external)</dd></div><div><dt>Recorded present</dt><dd>{summary?.present || 0} (separate from advance registration)</dd></div><div><dt>Venue</dt><dd>{meta?.location || 'Not recorded'}</dd></div></dl></section>
-            <section className="ev-participant-card"><h3>Attendance rules</h3><ul><li>Presence is recorded only during the permitted window.</li><li>Started and ended attendance locks are preserved.</li><li>Impact, satisfaction and service hours are never inferred from attendance.</li></ul></section>
+            <section className="ev-participant-card"><h3>Attendance rules</h3><ul><li>{attendanceHours}</li><li>Impact, satisfaction and service hours are never inferred from attendance.</li></ul></section>
           </div>
         </div>}
 
@@ -1492,7 +1700,6 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
 
 function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; detail: string; page: number; csrf: string }) {
   const data = selected.detail_data;
-  const [markAllAttended, setMarkAllAttended, clearMarkAllAttended] = useMarkAllAttended(selected.id);
   if (!data) return <p className="activities-empty" role="status">Loading activity details…</p>;
   const attendance = detail === 'attendance';
   function rosterUrl(kind: string) {
@@ -1516,31 +1723,7 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
     </nav>}
     <p>{data.total || 0} roster entries · page {data.page || page} of {data.pages || 1}.</p>
     {attendance && !data.can_edit && <p className="activities-empty">Attendance is read-only outside the activity window.</p>}
-    {data.registrations?.length ? attendance ? <form method="post" action={markAllAttended ? data.bulk_url : data.submit_url}
-      onChange={() => setMarkAllAttended(false)} onSubmit={clearMarkAllAttended}>
-      <input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="event_id" value={selected.id} />
-      <input type="hidden" name="mark_all_attended" value={markAllAttended ? '1' : ''} />
-      <input type="hidden" name="roster" value={data.external_attendance ? 'external' : 'psu'} />
-      {data.external_attendance && <><input type="hidden" name="action" value="attendance" />
-        <input type="hidden" name="workspace_view" value="1" /></>}
-      <div className="activities-table-wrap" role="region" aria-label="Attendance roster" tabIndex={0}><table>
-        <thead><tr><th scope="col">Participant</th><th scope="col">Registration</th><th scope="col">Attendance</th></tr></thead>
-        <tbody>{data.registrations.map(row => <tr key={row.id}>
-          <th scope="row"><input type="hidden" name="registration_id" value={row.id} />{row.name}<span className="activities-subtext">{row.email || row.kind}</span></th>
-          <td>{row.registration_status}</td><td><label className="activities-sr-only" htmlFor={`attendance-${row.id}`}>Attendance for {row.name}</label>
-            <select id={`attendance-${row.id}`} name="status" defaultValue={markAllAttended ? 'present' : row.attendance_status} disabled={!data.can_edit}>
-              {!row.attendance_status && <option value="">Not marked</option>}<option value="present">Attended</option><option value="absent">Not Attended</option>
-              {row.attendance_status === 'excused' && <option value="excused">Excused</option>}
-            </select>{row.attendance_default && <span className="activities-subtext">System default</span>}</td></tr>)}</tbody>
-      </table></div>
-      {data.can_edit && <button className="activities-button" type="button" onClick={event => {
-        event.currentTarget.form?.querySelectorAll<HTMLSelectElement>('select[name="status"]')
-          .forEach(select => { if (!select.disabled) select.value = 'present'; });
-        setMarkAllAttended(true);
-      }}>Mark everyone as attended</button>}
-      {data.can_edit && <button className="activities-button" type="submit">Save attendance</button>}
-      {markAllAttended && <p role="status">Everyone on the attendance roster is selected as Attended. Save attendance to record it.</p>}
-    </form> : <div className="activities-table-wrap" role="region" aria-label="Activity participants" tabIndex={0}><table>
+    {data.registrations?.length ? attendance ? <AttendanceRoster key={location.search} eventId={selected.id} data={data} csrf={csrf} /> : <div className="activities-table-wrap" role="region" aria-label="Activity participants" tabIndex={0}><table>
       <thead><tr><th scope="col">Participant</th><th scope="col">Type</th><th scope="col">Registration</th><th scope="col">Attendance</th></tr></thead>
       <tbody>{data.registrations.map(row => <tr key={row.id}><th scope="row">{row.name}<span className="activities-subtext">{row.email || ''}</span></th>
         <td>{row.kind}</td><td>{row.registration_status}</td><td>{row.attendance_status || 'Not marked'}{row.attendance_default ? ' (System default)' : ''}</td></tr>)}</tbody>

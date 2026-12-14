@@ -11,6 +11,7 @@ from flask_login import login_required, current_user
 from app.models.notification import Notification
 from app.models import db
 from sqlalchemy.orm import joinedload
+from sqlalchemy.exc import SQLAlchemyError
 from app.reports import parse_date_range, ReportError
 
 notifications_bp = Blueprint('notifications', __name__)
@@ -91,6 +92,18 @@ def guidance_content(note):
             return dict(text=payload['text'], url=url_for('goals.target_detail', target_id=identity))
         except (ValueError, KeyError, TypeError):
             return dict(text='This AOP notification is unavailable. Open AOP Goals for current records.', url=None)
+    if current_user.role == 'volunteer' and note.related_event_id and note.notification_type != 'campus_guidance':
+        from app.models.event import Registration
+        destination = request.full_path.rstrip('?')
+        registration = Registration.query.filter_by(
+            user_id=current_user.id, event_id=note.related_event_id).first()
+        if registration:
+            return dict(text=note.message, label='View registration',
+                        url=url_for('workspace.registration', registration_id=registration.id, return_to=destination))
+        if note.event and note.event.lifecycle_status in ('approved', 'cancelled'):
+            return dict(text=note.message, label='View activity',
+                        url=url_for('events.opportunity_detail', event_id=note.event.id, return_to=destination))
+        return dict(text=note.message, url=None, unavailable=True)
     if note.notification_type != 'campus_guidance':
         return dict(text=note.message, url=None)
     unavailable = dict(text='This guidance message is unavailable. Review your campus records for current guidance.', url=None)
@@ -172,8 +185,13 @@ def mark_read(notification_id):
     if note.user_id != current_user.id:
         flash('You cannot modify that notification.', 'error')
         return redirect(url_for('notifications.list_notifications'))
-    note.is_read = True
-    db.session.commit()
+    try:
+        note.is_read = True
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash('Could not mark this notification as read. Please try again.', 'error')
+        return return_to_notifications()
     flash('Notification marked as read.', 'success')
     return return_to_notifications()
 
@@ -181,9 +199,12 @@ def mark_read(notification_id):
 @notifications_bp.route('/notifications/read-all', methods=['POST'])
 @login_required
 def mark_all_read():
-    (Notification.query
-     .filter_by(user_id=current_user.id, is_read=False)
-     .update({'is_read': True}))
-    db.session.commit()
+    try:
+        Notification.query.filter_by(user_id=current_user.id, is_read=False).update({'is_read': True})
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash('Could not update notifications. Please try again.', 'error')
+        return return_to_notifications()
     flash('All notifications marked as read.', 'success')
     return return_to_notifications()

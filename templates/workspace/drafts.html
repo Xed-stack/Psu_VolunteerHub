@@ -28,7 +28,7 @@
   <section class="inbox-empty" aria-labelledby="drafts-empty">
     <h2 id="drafts-empty">No Saved Drafts</h2>
     <p>Your unfinished forms appear here after autosave. A successfully submitted form is removed from this list.</p>
-    <a class="btn btn--outline" href="{{ url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspace.overview') }}">{{ 'Back to Dashboard' if current_user.role == 'volunteer' else 'Back to Overview' }}</a>
+    <a class="btn btn--outline" href="{{ url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspace.overview') }}">{{ 'Back to Home' if current_user.role == 'volunteer' else 'Back to Overview' }}</a>
   </section>
   {% endif %}
 </div>

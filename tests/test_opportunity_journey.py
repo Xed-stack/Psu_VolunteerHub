@@ -48,7 +48,7 @@ def test_role_details_and_join_authorization(app, client, role):
     assert response.status_code == 200
     assert f'role-page--{role}' in response.get_data(as_text=True)
     if role == 'volunteer':
-        assert b'>Join Now</a>' in response.data
+        assert b'>Review and join</a>' in response.data
     else:
         assert b'Volunteer accounts can join activities' in response.data
         assert client.get('/opportunities/register/1').status_code == 403
@@ -72,14 +72,14 @@ def test_unavailable_review_redirects_to_details_without_writes(app, client, sta
     assert response.status_code == 302
     assert response.location == '/opportunities/1?search=help'
     body = client.get(response.location).get_data(as_text=True)
-    assert {'full': 'Full', 'closed': 'Registration closed', 'registered': 'My registrations'}[state] in body
+    assert {'full': 'Full', 'closed': 'Registration closed', 'registered': 'View registration'}[state] in body
     assert Registration.query.count() == count
 
 
 def test_list_filters_back_links_and_sign_in_return_are_whitelisted(app, client):
     query = 'search=Coding&category=Education+%26+Literacy&campus=1&campus=2&campus_mode=exclude&page=1&return_to=https://bad.example&next=//bad.example'
     body = client.get('/opportunities/1?' + query).get_data(as_text=True)
-    back = unescape(re.search(r'href="([^"]+)"[^>]*>Back to opportunities', body)[1])
+    back = unescape(re.search(r'href="([^"]+)"[^>]*>Back to Find activities', body)[1])
     assert urlsplit(back).path == '/opportunities'
     args = parse_qs(urlsplit(back).query)
     assert args['campus'] == ['1', '2'] and args['campus_mode'] == ['exclude']
@@ -108,11 +108,12 @@ def test_join_confirmation_is_database_backed_and_refresh_safe(app, client, rest
         db.session.add(Registration(user_id=uid, event_id=1, status='cancelled'))
     db.session.commit()
     response = client.post('/opportunities/register/1?search=Coding&campus=1', data={'accept_agreement': 'yes'})
-    assert response.location == '/opportunities/1?search=Coding&campus=1'
+    saved = Registration.query.filter_by(user_id=uid, event_id=1).one()
+    assert response.location == f'/workspace/registrations/{saved.id}?search=Coding&campus=1'
     body = client.get(response.location).get_data(as_text=True)
     assert ('restored for' if restore else 'You have joined') in body
-    assert event.title in body and 'My registrations' in body
-    assert '>Join Now</a>' not in body
+    assert event.title in body and 'My activities' in body and 'Withdrawal Deadline' in body
+    assert '>Review and join</a>' not in body
     record = Registration.query.filter_by(user_id=uid, event_id=1).one()
     assert record.status == 'confirmed' and record.policy_version == 'qa-v1'
     assert record.policy_accepted_at is not None
@@ -154,7 +155,8 @@ def test_stale_availability_and_expired_session_cannot_join(app, client):
     with client.session_transaction() as session:
         session['last_activity_at'] = time.time() - 1801
     response = client.post('/opportunities/register/2', data={'accept_agreement': 'yes'})
-    assert response.location.endswith('/auth/login')
+    assert urlsplit(response.location).path == '/auth/login'
+    assert parse_qs(urlsplit(response.location).query) == {'next': ['/opportunities/register/2']}
     assert Registration.query.filter_by(user_id=uid).count() == 0
 
 
@@ -166,7 +168,7 @@ def test_details_missing_long_and_escaped_content_and_zero_capacity(app, client)
     db.session.commit()
     body = client.get('/opportunities/1').get_data(as_text=True)
     for text in ['&lt;script&gt;', 'End time not provided', 'Location not provided',
-                 'No specific skills listed', 'No SDGs listed', 'Capacity not specified']:
+                 'No specific skills listed', 'No SDGs listed', 'No capacity limit']:
         assert text in body
     assert '<script>alert(1)</script>' not in body and 'No slots are currently available' not in body
     with app.app_context():
@@ -178,7 +180,7 @@ def test_details_missing_long_and_escaped_content_and_zero_capacity(app, client)
 
 def test_listing_status_text_counts_and_empty_states(app, client):
     body = client.get('/opportunities?search=Coding&campus=1').get_data(as_text=True)
-    assert 'Applied filters' in body and 'Search: Coding' in body and 'Campuses: Lingayen' in body
+    assert 'Applied Filters' in body and 'Search: Coding' in body and 'Campus: Lingayen' in body
     assert 'Showing 1–1 of 1 opportunity' in body
     assert 'View details' in body and 'Cancel by' not in body
     assert b'No opportunities match these filters.' in client.get('/opportunities?search=not-found').data

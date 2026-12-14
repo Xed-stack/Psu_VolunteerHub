@@ -1,6 +1,6 @@
 {% extends 'layouts/role_base.html' %}{% from 'workspace/components.html' import heading with context %}{% from 'workspace/reimagined_components.html' import follow_up_list with context %}
 {% from 'workspace/staff_overview_components.html' import scope_controls with context %}
-{% from 'workspace/finding_controls.html' import categories, dates with context %}
+{% from 'workspace/finding_controls.html' import categories, dates, reminder, snapshot_dates with context %}
 {% block title %}Needs Attention · PSU Volunteer Hub{% endblock %}
 {% block content %}
 {% set na_scope = current_user.campus.name if current_user.campus else 'University-Wide' %}
@@ -37,8 +37,11 @@
       <a href="{{ query_url(remove=['review_tab'],queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for Another Role <span>{{ na_waiting }}</span></a>
       <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if queue_tab=='reviewed' }}>Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
     </nav>
-    {% if reviews_ready %}
     {{ categories() }}
+    {% if current_user.role == 'director' and missing_coordinator_count %}
+      <p class="scope-note">No active Coordinator is assigned for {{ missing_coordinator_count }} {{ 'finding' if missing_coordinator_count == 1 else 'findings' }}. Reminders are unavailable for those findings.</p>
+    {% endif %}
+    {% if reviews_ready %}
     {% if current_user.role=='director' %}
     <div class="na-review-tools"><form method="get" class="needs-sort">{% from 'partials/filter_ui.html' import context_fields with context %}{{ context_fields(['sort','page','export']) }}<label for="needs-sort">Sort by</label><select id="needs-sort" name="sort" {{ 'disabled' if queue_tab=='reviewed' }}><option value="actionable" {{ 'selected' if request.args.get('sort','actionable')=='actionable' }}>Actionable first</option><option value="campus" {{ 'selected' if request.args.get('sort')=='campus' }}>Campus</option><option value="title" {{ 'selected' if request.args.get('sort')=='title' }}>Finding title</option></select><button class="na-button" {{ 'disabled' if queue_tab=='reviewed' }}>Sort</button></form><a class="na-button" href="{{ query_url(export='csv',page=1) }}">Export CSV</a></div>
     {% endif %}{% endif %}
@@ -53,9 +56,31 @@
           <th scope="row">Q-{{ '%03d'|format((page-1)*5 + loop.index) }} <span class="na-meta">{{ finding_labels.get(item.code, item.code) }}</span></th>
           <td>{{ item.campus.name if item.campus else item.campus_name|default('University-Wide',true) }}</td>
           <td><strong>{{ item.title }}</strong><span class="na-meta">{{ 'Annual Plan' if item.phase=='annual' else 'Past' if item.phase=='past' else 'Current' }}</span></td>
-          <td>{% if item.event %}{{ item.event.date.strftime('%d %b %Y') if item.event.date else 'Not recorded' }}{% else %}{{ item.date_label|default(scope) }}{% endif %}</td>
+          <td>
+            {% if item.saved_schedule %}{{ snapshot_dates(item.saved_schedule) }}
+            {% elif item.event and item.code == 'record_attendance' %}{{ dates(item.event.date, item.event.end_date) }}
+            {% elif item.event %}{{ item.event.date.strftime('%d %b %Y') if item.event.date else 'Not recorded' }}
+            {% else %}{{ item.date_label|default(scope) }}{% endif %}
+          </td>
           <td>{{ 'Reviewed' if queue_tab=='reviewed' else 'Director' if current_user.role=='director' and queue_tab!='waiting' else 'Coordinator' if item.has_coordinator else 'Director' }}</td>
           <td><a class="na-action" href="{{ item.url }}">{{ item.action_label|default('Inspect') }}</a>
+          {% if current_user.role == 'director' and item.code == 'record_attendance' and queue_tab != 'reviewed' and item.event %}
+            {% if reviews_ready and item.token is defined %}
+              {{ reminder(item) }}
+            {% elif not reviews_ready %}
+              <form method="post" action="{{ url_for('director.campus_follow_up') }}" data-no-draft>
+                {% include 'partials/csrf_field.html' %}
+                <input type="hidden" name="follow_up_campus_id" value="{{ item.campus.id }}">
+                <input type="hidden" name="goal_year" value="{{ year }}">
+                <input type="hidden" name="guidance_kind" value="record_attendance">
+                <input type="hidden" name="guidance_event_id" value="{{ item.event.id }}">
+                <input type="hidden" name="report_scope" value="{{ item.scope_query|tojson|forceescape }}">
+                <input type="hidden" name="queue_return" value="{{ request.full_path.rstrip('?') }}">
+                <button class="btn btn--outline" {{ 'disabled' if not item.has_coordinator }}>Remind Coordinator</button>
+                {% if not item.has_coordinator %}<p class="scope-note">No active Coordinator is assigned.</p>{% endif %}
+              </form>
+            {% endif %}
+          {% endif %}
           {% if reviews_ready and current_user.role=='coordinator' and item.token is defined and queue_tab!='reviewed' %}
           <details class="needs-complete"><summary>Mark reviewed</summary><form method="post" action="{{ url_for('finding_reviews.complete') }}{{ '?' ~ request.query_string.decode() if request.query_string else '' }}">
             {% include 'partials/csrf_field.html' %}<input type="hidden" name="key" value="{{ item.key }}"><input type="hidden" name="token" value="{{ item.token }}"><input type="hidden" name="revision" value="{{ item.revision }}"><input type="hidden" name="version" value="{{ item.version }}">

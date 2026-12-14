@@ -4,33 +4,28 @@ Events Routes for PSU Volunteer Hub
 Manages event listings, registrations, and the volunteer dashboard.
 """
 from flask import (Blueprint, render_template, request, redirect, url_for,
-                   flash, abort, current_app)
+                   flash, abort, current_app, jsonify)
 from flask_login import login_required, current_user
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import func
-from sqlalchemy.orm import joinedload, selectinload, load_only, with_expression
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload, selectinload, with_expression
+from sqlalchemy.exc import SQLAlchemyError
 from app.models import db
 from app.campuses import campus_query
-from app.models.event import (Event, Registration, Attendance, Campus,
-                             ExternalParticipant, CancellationRequest, capacity_query)
+from app.models.event import (Event, Registration, Campus,
+                             ExternalParticipant, capacity_query)
 from app.models.policy import ParticipationAgreementRevision
 from app.recommendation.engine import get_recommendations, bootstrap_from_event
 from app.utils.decorators import role_required
-from app.models.notification import notify, notify_campus_coordinators
+from app.models.notification import Notification, notify_campus_coordinators
 from app.utils.audit import log_activity
-from app.pagination import paginate
+from app.ui import internal_path
 from datetime import datetime
 from app.services.activity_workflow import local_now
 from calendar import Calendar
 
 events_bp = Blueprint('events', __name__, url_prefix='')
 
-CANCELLATION_REASONS = (
-    'Medical / Health Reason', 'Family Emergency', 'Academic Conflict',
-    'Work / Schedule Conflict', 'Transportation Problem',
-    'Personal Emergency', 'Other',
-)
 EXTERNAL_LINK_MAX_AGE = 60 * 60 * 24 * 30
 
 
@@ -39,20 +34,40 @@ def _listing_query():
 
     Return context is displayed only through the validated shared Back helper.
     """
-    return {key: request.args.getlist(key)
-            for key in ('page', 'search', 'category', 'campus', 'campus_mode', 'return_to')
-            if key in request.args}
+    values = {key: request.args.getlist(key)
+              for key in ('page', 'search', 'category', 'campus', 'campus_mode') if key in request.args}
+    destination = internal_path(request.args.get('return_to'))
+    if destination:
+        values['return_to'] = destination
+    return values
 
 
-def _registration_query():
-    """Keep allowed history/calendar parameters when returning from cancellation.
+def volunteer_suggestions(now, commit=False):
+    joined = Registration.query.filter(Registration.user_id == current_user.id,
+        Registration.status != 'cancelled').with_entities(Registration.event_id)
+    candidates = capacity_query(Event.query).filter(
+        Event.date > now, Event.lifecycle_status == 'approved', Event.slots > 0,
+        ~Event.id.in_(joined)).options(joinedload(Event.campus),
+        selectinload(Event.required_skills_rel)).order_by(Event.date, Event.id).all()
+    return get_recommendations(current_user.profile, [e for e in candidates if e.slots_remaining() > 0],
+                               top_n=3, campus_id=current_user.campus_id, commit=commit)
 
-    getlist preserves repeated values; arbitrary URL parameters are discarded.
-    """
-    return {key: request.args.getlist(key)
-            for key in ('status', 'campus', 'category', 'start_date', 'end_date',
-                        'show', 'page', 'calendar_year', 'calendar_month')
-            if key in request.args}
+
+def _reserve_registration_write():
+    # SQLite ignores row locks. Reserve its writer before testing capacity.
+    if request.method == 'POST' and db.engine.dialect.name == 'sqlite':
+        conn = db.session.connection()
+        if not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql('BEGIN IMMEDIATE')
+
+
+@events_bp.app_template_global()
+def volunteer_status(registration):
+    if registration.status == 'cancelled':
+        return 'Withdrawn'
+    if registration.certificate_eligible:
+        return 'Completed'
+    return 'Confirmed' if registration.status == 'completed' else (registration.status or 'pending').title()
 
 
 def _cancellation_state(registration, now=None):
@@ -64,8 +79,8 @@ def _cancellation_state(registration, now=None):
     if not available:
         message = ('This activity has been cancelled.' if registration.event.lifecycle_status == 'cancelled' else
                    'You have already withdrawn from this activity.' if registration.status == 'cancelled' else
-                   'The withdrawal deadline has passed.' if (now or local_now()) >= deadline else
                    'Withdrawal is unavailable after attendance is recorded.' if registration.attendance_record else
+                   'The withdrawal deadline has passed.' if (now or local_now()) >= deadline else
                    'This registration is no longer eligible for withdrawal.')
     return {'can_request': available, 'code': 'available' if available else 'unavailable',
             'message': message, 'deadline': deadline}
@@ -185,6 +200,15 @@ def _upsert_external_participant(id_number, campus_id, name=None, contact_number
 
 @events_bp.route('/opportunities')
 def opportunities():
+    try:
+        return _opportunities()
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception('Could not load opportunities')
+        return render_template('events/unavailable.html', retry=True), 503
+
+
+def _opportunities():
     """List upcoming positive-capacity activities, nine per page, soonest first.
 
     Validate official campus include/exclude choices; invalid scope returns
@@ -195,36 +219,8 @@ def opportunities():
     """
     page = request.args.get('page', 1, type=int)
     per_page = 9
-    campuses = campus_query().order_by(func.lower(Campus.name), Campus.name, Campus.id).all()
-    available_campuses = {campus.id for campus in campuses}
-    raw_campuses = [value.strip() for value in request.args.getlist('campus') if value.strip()]
-    requested_campuses = request.args.getlist('campus', type=int)
-    selected_campuses = set(requested_campuses) & available_campuses
-    campus_mode = request.args.get('campus_mode', 'include')
-    filter_error = None
-    if len(requested_campuses) != len(raw_campuses) or not set(requested_campuses) <= available_campuses:
-        filter_error = 'Some campus choices are unavailable. Choose campuses from the list and apply filters again.'
-    if campus_mode not in ('include', 'exclude'):
-        filter_error = 'Choose whether to show only or exclude the selected campuses, then apply filters again.'
-        campus_mode = 'include'
-    category = (request.args.get('category', type=str) or '').strip() or None
-    search = (request.args.get('search', type=str) or '').strip()[:200] or None
-    now = local_now()
-    query = Event.query.filter(Event.date >= now, Event.slots > 0, Event.lifecycle_status == 'approved')
-    upcoming_query = query
-    if filter_error:
-        query = query.filter(db.false())
-    elif selected_campuses:
-        if campus_mode == 'exclude':
-            query = query.filter(db.or_(Event.campus_id.is_(None),
-                                       Event.campus_id.notin_(selected_campuses)))
-        else:
-            query = query.filter(Event.campus_id.in_(selected_campuses))
-    if category:
-        query = query.filter(Event.category == category)
-    if search:
-        query = query.filter(Event.title.icontains(search, autoescape=True)
-                             | Event.description.icontains(search, autoescape=True))
+    query, upcoming_query, filters = opportunity_filters()
+    filter_error = filters['filter_error']
     upcoming_count, filtered_count = db.session.query(
         upcoming_query.with_entities(func.count(Event.id)).scalar_subquery(),
         query.with_entities(func.count(Event.id)).scalar_subquery()).one()
@@ -245,23 +241,17 @@ def opportunities():
     registered_event_ids = {event.id for event in events
                             if event.viewer_registration_status not in (None, 'cancelled')}
     return render_template('volunteer/Volunteer_opportunities.html',
-                           events=events, campuses=campuses,
+                           events=events, **filters,
                            categories=categories,
                            current_page=pagination.page,
                            total_pages=pagination.pages,
                            total_count=pagination.total,
-                           selected_campuses=sorted(selected_campuses),
-                           campus_mode=campus_mode,
-                           filter_error=filter_error,
-                           selected_category=category,
                            selected_status='upcoming',
-                           search_query=search,
                            registered_event_ids=registered_event_ids,
                            opportunity_states={event.id: _opportunity_state(
-                               event, now=now, registration_status=event.viewer_registration_status)
+                               event, now=filters['now'], registration_status=event.viewer_registration_status)
                                for event in events},
                            listing_query=_listing_query(), upcoming_count=upcoming_count,
-                           has_filters=bool(search or category or raw_campuses or filter_error),
                            first_result=(pagination.page - 1) * per_page + 1 if pagination.total else 0,
                            last_result=min(pagination.page * per_page, pagination.total)), 400 if filter_error else 200
 
@@ -275,7 +265,7 @@ def opportunity_detail(event_id):
     event = capacity_query(Event.query).options(joinedload(Event.campus)).filter(
         Event.id == event_id, Event.lifecycle_status.in_(('approved', 'cancelled'))).first()
     if event is None:
-        abort(404)
+        return render_template('events/unavailable.html'), 404
     registration = None
     if current_user.is_authenticated and current_user.role == 'volunteer':
         registration = Registration.query.filter_by(
@@ -301,14 +291,33 @@ def register_for_event(event_id):
     acceptance times and exact policy versions. Queue audit, empty-profile
     bootstrap, and campus notifications with signup, then commit together.
     """
+    try:
+        result = _join(event_id)
+        if request.method == 'POST' and request.headers.get('X-Volunteer-Join') == '1':
+            if getattr(result, 'location', None):
+                return jsonify(destination=result.location)
+            flash('Please review the participation requirements and confirm again.', 'error')
+            return jsonify(destination=url_for('events.register_for_event', event_id=event_id, **_listing_query()))
+        return result
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception('Registration response unavailable')
+        if request.headers.get('X-Volunteer-Join') == '1':
+            return jsonify(error='Registration could not be confirmed.'), 503
+        flash('We could not confirm the result. Check your registration before joining again.', 'error')
+        return redirect(url_for('events.opportunity_detail', event_id=event_id, **_listing_query()))
+
+
+def _join(event_id):
+    _reserve_registration_write()
     event = (Event.query.filter_by(id=event_id).with_for_update().first() if request.method == 'POST'
              else capacity_query(Event.query).options(joinedload(Event.campus)).filter_by(id=event_id).first())
     if event is None:
-        abort(404)
+        return render_template('events/unavailable.html'), 404
     listing_query = _listing_query()
     details_url = url_for('events.opportunity_detail', event_id=event.id, **listing_query)
     if event.lifecycle_status != 'approved' or event.date <= local_now():
-        flash('This activity has already started and cannot accept registrations.', 'error')
+        flash('Registration is closed because this activity has started or is no longer available.', 'error')
         return redirect(details_url)
     agreement = _agreement_for(event)
     if agreement is None:
@@ -329,7 +338,11 @@ def register_for_event(event_id):
     accepted_agreement = request.method == 'POST' and request.form.get('accept_agreement') == 'yes'
     accepted_nda = request.method == 'POST' and request.form.get('accept_nda') == 'yes'
     if request.method == 'POST':
-        if not accepted_agreement:
+        if (request.form.get('agreement_version', agreement['version']) != agreement['version']
+                or event.nda_required and request.form.get('nda_version', event.nda_version or '') != (event.nda_version or '')):
+            errors['accept_agreement'] = 'Requirements changed. Review the current agreements and confirm again.'
+            accepted_agreement = accepted_nda = False
+        elif not accepted_agreement:
             errors['accept_agreement'] = 'Accept the Participation Agreement to join.'
         if event.nda_required and not accepted_nda:
             errors['accept_nda'] = 'Accept the Non-Disclosure Agreement to join.'
@@ -376,14 +389,24 @@ def register_for_event(event_id):
 @login_required
 @role_required('volunteer')
 def cancel_registration(registration_id):
+    _reserve_registration_write()
     registration = Registration.query.filter_by(id=registration_id, user_id=current_user.id).with_for_update().first_or_404()
-    if not _cancellation_state(registration)['can_request']:
-        abort(409, description='Withdrawal is unavailable after the deadline or attendance entry.')
+    state = _cancellation_state(registration)
+    if not state['can_request']:
+        flash(state['message'], 'error')
+        return render_template('workspace/registration.html', registration=registration,
+                               withdrawal=state, can_withdraw=False, now=local_now()), 409
     if request.method == 'GET':
         return render_template('workspace/withdraw.html', registration=registration)
-    registration.status = 'cancelled'
-    log_activity('volunteer_withdrawn', registration, {'event_id': registration.event_id})
-    db.session.commit()
+    try:
+        registration.status = 'cancelled'
+        log_activity('volunteer_withdrawn', registration, {'event_id': registration.event_id})
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash('We could not confirm withdrawal. Check the current status before trying again.', 'error')
+        return redirect(url_for('workspace.registration', registration_id=registration_id,
+                                return_to=request.args.get('return_to')))
     flash('You have withdrawn. Your place is available to another volunteer.', 'success')
     from app.ui import linked_url
     return redirect(linked_url('workspace.registration', registration_id=registration.id))
@@ -393,66 +416,19 @@ def cancel_registration(registration_id):
 @login_required
 @role_required('volunteer')
 def volunteer_dash():
-    """Assemble volunteer's suggestions, signup history, and future calendar.
-
-    Suggestions use upcoming candidates and save logs at final page commit.
-    History filters/pagination affect history only, not summary or calendar.
-    Summary total counts all signup statuses; Active/New label is not earned
-    certification. Calendar shows future pending and confirmed signups for the selected month.
-    Cancellation states explain review availability without changing signups.
-    """
-    profile = current_user.profile
-    candidates = Event.query.filter(Event.date >= local_now(), Event.lifecycle_status == 'approved').options(
-        load_only(Event.id, Event.title, Event.location, Event.date, Event.category, Event.campus_id, Event.lifecycle_status),
-        joinedload(Event.campus), selectinload(Event.required_skills_rel)
-    ).order_by(Event.date, Event.id).all()
-    recommendations = get_recommendations(
-        profile, candidates, campus_id=current_user.campus_id, commit=False)
-    total_activities = Registration.query.filter_by(
-        user_id=current_user.id).count()
-    cert_level = 'Active' if total_activities else 'New'
-    user_stats = {'total_activities': total_activities, 'cert_level': cert_level}
     now = local_now()
-    upcoming = Registration.query.filter_by(user_id=current_user.id).join(Event).filter(
-        Event.date >= now, Registration.status.in_(('pending', 'confirmed'))
-    ).options(joinedload(Registration.event)).order_by(Event.date.asc(), Registration.id).limit(5).all()
-    recent_activity = Registration.query.filter_by(user_id=current_user.id).order_by(
-        Registration.registered_at.desc(), Registration.id.desc()).options(joinedload(Registration.event)).limit(5).all()
-    registrations = Registration.query.filter_by(user_id=current_user.id).join(Event).options(
-        joinedload(Registration.event).joinedload(Event.campus),
-        joinedload(Registration.cancellation_request).joinedload(CancellationRequest.reviewed_by),
-        joinedload(Registration.attendance_record))
-    status_filter = request.args.get('status', '').strip()
-    campus_filter = request.args.get('campus', type=int)
-    category_filter = request.args.get('category', '').strip()
-    start_filter = request.args.get('start_date', '').strip()
-    end_filter = request.args.get('end_date', '').strip()
-    filtered_registrations = registrations
-    if status_filter:
-        filtered_registrations = filtered_registrations.filter(Registration.status == status_filter)
-    if campus_filter:
-        filtered_registrations = filtered_registrations.filter(Event.campus_id == campus_filter)
-    if category_filter:
-        filtered_registrations = filtered_registrations.filter(Event.category == category_filter)
     try:
-        if start_filter:
-            start = datetime.fromisoformat(start_filter)
-            filtered_registrations = filtered_registrations.filter(Event.date >= start)
-        if end_filter:
-            end = datetime.fromisoformat(end_filter).replace(hour=23, minute=59, second=59)
-            filtered_registrations = filtered_registrations.filter(Event.date <= end)
-    except ValueError:
-        flash('Use valid dates for registration history filters.', 'error')
-    per_page = min(100, max(25, request.args.get('show', 25, type=int) or 25))
-    pagination = paginate(filtered_registrations.order_by(Registration.registered_at.desc(), Registration.id.desc()), per_page)
-    shown = len(pagination.items)
-    registration_items = [
-        {
-            'registration': r,
-            'cancellation_state': _cancellation_state(r, now),
-            'cancellation_status': r.cancellation_request.status if r.cancellation_request else None,
-        }
-        for r in pagination.items]
+        recommendations = volunteer_suggestions(now, commit=True)
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception('Volunteer recommendations unavailable')
+        recommendations = None
+    registrations = Registration.query.filter_by(user_id=current_user.id).join(Event).filter(
+        Event.lifecycle_status == 'approved', Registration.status.in_(('pending', 'confirmed')),
+        Event.date > now).options(joinedload(Registration.event)).order_by(Event.date, Registration.id)
+    upcoming = registrations.limit(5).all()
+    updates = Notification.query.filter_by(user_id=current_user.id).order_by(
+        Notification.is_read, Notification.created_at.desc(), Notification.id.desc()).limit(3).all()
     first_commitment = upcoming[0].event.date if upcoming else now
     year = request.args.get('calendar_year', first_commitment.year, type=int) or first_commitment.year
     month = request.args.get('calendar_month', first_commitment.month, type=int) or first_commitment.month
@@ -460,8 +436,7 @@ def volunteer_dash():
         year, month = now.year, now.month
     month_start = datetime(year, month, 1)
     month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
-    active_calendar = registrations.filter(Registration.status.in_(('pending', 'confirmed')), Event.date > now,
-                                           Event.date >= month_start, Event.date < month_end).all()
+    active_calendar = registrations.filter(Event.date >= month_start, Event.date < month_end).all()
     events_by_day = {}
     for registration in active_calendar:
         if registration.event.date.year == year and registration.event.date.month == month:
@@ -469,32 +444,13 @@ def volunteer_dash():
     calendar_weeks = Calendar(firstweekday=0).monthdayscalendar(year, month)
     previous_year, previous_month = (year - 1, 12) if month == 1 else (year, month - 1)
     next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
-    campuses = campus_query().order_by(Campus.name).all()
-    categories = [row[0] for row in db.session.query(Event.category).join(Registration).filter(
-        Registration.user_id == current_user.id, Event.category.isnot(None)).distinct().order_by(Event.category).all()]
-    upcoming_schedule = [{'event': r.event, 'date': r.event.date, 'registration_id':r.id}
-                         for r in upcoming]
-    certification = {'level': cert_level}
-    response = render_template('workspace/volunteer.html', default_view='calendar' if upcoming else 'recommended',
+    return render_template('workspace/volunteer.html', upcoming=upcoming, updates=updates,
                            recommendations=recommendations,
-                           user_stats=user_stats,
-                           recent_activity=recent_activity,
-                           registration_items=registration_items,
-                           registration_total=pagination.total, shown_registrations=shown, pagination=pagination,
-                           has_registrations=bool(total_activities), dashboard_query=_registration_query(),
-                           registration_filters={'status': status_filter, 'campus': campus_filter,
-                                                 'category': category_filter, 'start_date': start_filter,
-                                                 'end_date': end_filter},
-                           campuses=campuses, categories=categories,
                            calendar_year=year, calendar_month=month,
                            calendar_month_name=datetime(year, month, 1).strftime('%B %Y'),
                            calendar_weeks=calendar_weeks, calendar_events=events_by_day,
                            previous_calendar=(previous_year, previous_month),
-                           next_calendar=(next_year, next_month),
-                           upcoming_schedule=upcoming_schedule,
-                           certification=certification)
-    db.session.commit()
-    return response
+                           next_calendar=(next_year, next_month))
 
 
 def _dismiss_first_use_guide():
@@ -532,7 +488,7 @@ def event_join(event_id):
     """Redirect retired public join links to sign-in, never create a signup here."""
     event = db.session.get(Event, event_id)
     if event is None:
-        abort(404)
+        return render_template('events/unavailable.html'), 404
     return redirect(url_for(
         'auth.login', next=url_for('events.register_for_event', event_id=event.id)))
 
@@ -553,7 +509,7 @@ def external_registration_manage(token):
         registration=registration,
         token=token,
         can_cancel=_external_cancellation_available(registration),
-        reasons=CANCELLATION_REASONS,
+        withdrawal=_cancellation_state(registration),
     )
 
 
@@ -562,12 +518,57 @@ def external_registration_cancel(token):
     try:
         registration = _external_registration_from_token(token)
     except (BadSignature, SignatureExpired):
-        abort(404)
+        return render_template('events/external_registration_unavailable.html'), 404
+    _reserve_registration_write()
     registration = Registration.query.filter_by(id=registration.id).populate_existing().with_for_update().first_or_404()
-    if not _external_cancellation_available(registration):
-        abort(409, description='Withdrawal is unavailable.')
-    registration.status = 'cancelled'
-    log_activity('external_withdrawn', registration, {'event_id': registration.event_id})
-    db.session.commit()
+    state = _cancellation_state(registration)
+    if not state['can_request']:
+        return render_template('events/external_registration_manage.html', token=token,
+                               registration=registration, withdrawal=state, can_cancel=False), 409
+    try:
+        registration.status = 'cancelled'
+        log_activity('external_withdrawn', registration, {'event_id': registration.event_id})
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash('We could not confirm withdrawal. Check the current status before trying again.', 'error')
+        return redirect(url_for('events.external_registration_manage', token=token))
     flash('You have withdrawn from the activity.', 'success')
     return redirect(url_for('events.external_registration_manage', token=token))
+
+
+def opportunity_filters():
+    campuses = campus_query().order_by(func.lower(Campus.name), Campus.name, Campus.id).all()
+    available_campuses = {campus.id for campus in campuses}
+    raw_campuses = [value.strip() for value in request.args.getlist('campus') if value.strip()]
+    requested_campuses = request.args.getlist('campus', type=int)
+    selected_campuses = set(requested_campuses) & available_campuses
+    campus_mode = request.args.get('campus_mode', 'include')
+    filter_error = None
+    if len(requested_campuses) != len(raw_campuses) or not set(requested_campuses) <= available_campuses:
+        filter_error = 'Some campus choices are unavailable. Choose campuses from the list and apply filters again.'
+    if campus_mode not in ('include', 'exclude'):
+        filter_error = 'Choose whether to show only or exclude the selected campuses, then apply filters again.'
+        campus_mode = 'include'
+    category = (request.args.get('category', type=str) or '').strip() or None
+    search = (request.args.get('search', type=str) or '').strip()[:200] or None
+    now = local_now()
+    query = Event.query.filter(Event.date >= now, Event.slots > 0, Event.lifecycle_status == 'approved')
+    upcoming_query = query
+    if filter_error:
+        query = query.filter(db.false())
+    elif selected_campuses:
+        if campus_mode == 'exclude':
+            query = query.filter(db.or_(Event.campus_id.is_(None),
+                                       Event.campus_id.notin_(selected_campuses)))
+        else:
+            query = query.filter(Event.campus_id.in_(selected_campuses))
+    if category:
+        query = query.filter(Event.category == category)
+    if search:
+        query = query.filter(Event.title.icontains(search, autoescape=True)
+                             | Event.description.icontains(search, autoescape=True))
+    return query, upcoming_query, dict(
+        campuses=campuses, selected_campuses=sorted(selected_campuses), campus_mode=campus_mode,
+        filter_error=filter_error, selected_category=category, search_query=search, now=now,
+        has_filters=bool(search or category or raw_campuses or filter_error))

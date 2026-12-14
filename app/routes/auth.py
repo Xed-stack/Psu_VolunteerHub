@@ -6,6 +6,7 @@ Handles login, registration, and logout.
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app, jsonify
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy import or_
+from sqlalchemy.exc import SQLAlchemyError
 from datetime import datetime, timedelta
 from hashlib import sha256
 from urllib.parse import unquote
@@ -178,8 +179,8 @@ def login():
             session['password_reset_hash'] = recovery.token_hash
             if _wants_json():
                 return jsonify(error='Use the temporary password to set a new password.',
-                               reset_url=url_for('auth.reset_password')), 401
-            return redirect(url_for('auth.reset_password'))
+                               reset_url=url_for('auth.reset_password', next=request.args.get('next'))), 401
+            return redirect(url_for('auth.reset_password', next=request.args.get('next')))
 
         session.pop('password_reset_hash', None)
         login_user(user, remember=False)
@@ -266,13 +267,13 @@ def request_reactivation():
         if _wants_json():
             return jsonify(error=message), 400
         flash(message, 'error')
-        return redirect(url_for('auth.login'))
+        return redirect(url_for('auth.login', next=request.args.get('next')))
     if user.reactivation_requested_at:
         message = 'Your reactivation request is already pending review.'
         if _wants_json():
             return jsonify(ok=True, message=message, pending=True)
         flash(message, 'warning')
-        return redirect(url_for('auth.login'))
+        return redirect(url_for('auth.login', next=request.args.get('next')))
 
     user.reactivation_requested_at = datetime.utcnow()
     db.session.add(AuthSecurityEvent(
@@ -291,7 +292,7 @@ def request_reactivation():
     if _wants_json():
         return jsonify(ok=True, message=message)
     flash(message, 'success')
-    return redirect(url_for('auth.login'))
+    return redirect(url_for('auth.login', next=request.args.get('next')))
 
 
 @auth_bp.route('/interests', methods=['GET', 'POST'])
@@ -311,7 +312,7 @@ def interests():
             if not skills:
                 errors['skills'] = 'Select at least one skill.'
         if not errors:
-            return redirect(url_for('auth.register'))
+            return redirect(url_for('auth.register', next=request.args.get('next')))
 
     return render_template(
         'interests.html', interests_data=interests_data, errors=errors,
@@ -324,7 +325,7 @@ def interests():
 @auth_bp.route('/skills', methods=['GET', 'POST'])
 def skills():
     """Compatibility endpoint for the former separate skills step."""
-    return redirect(url_for('auth.interests'))
+    return redirect(url_for('auth.interests', next=request.args.get('next')))
 
 
 @auth_bp.route('/complete-sex', methods=['GET', 'POST'])
@@ -332,7 +333,7 @@ def skills():
 def complete_sex():
     """Collect the required demographic field from pre-existing volunteers."""
     if current_user.role != 'volunteer' or current_user.sex:
-        return redirect(url_for('dashboard'))
+        return redirect(_safe_next_url(session.pop('sex_next', None)))
     if request.method == 'POST':
         sex = request.form.get('sex', '').strip().lower()
         if sex not in SEXES:
@@ -344,9 +345,9 @@ def complete_sex():
             current_user.sex = sex
             db.session.commit()
             if _wants_json():
-                return jsonify(ok=True, next=url_for('dashboard'))
+                return jsonify(ok=True, next=_safe_next_url(session.pop('sex_next', None)))
             flash('Profile information updated.', 'success')
-            return redirect(url_for('dashboard'))
+            return redirect(_safe_next_url(session.pop('sex_next', None)))
     return render_template('auth/complete_sex.html')
 
 
@@ -460,55 +461,33 @@ def register():
         # can only be assigned through the protected Admin interface.
         assigned_role = 'volunteer'
 
-        # 3. Create User record
-        user = User(
-            name=full_name,
-            email=email,
-            id_number=id_number,
-            role=assigned_role,
-            volunteer_type=volunteer_type,
-            sex=sex,
-            college_affiliation=college_affiliation,
-            campus_id=campus_obj.id if campus_obj else None
-        )
-        user.set_password(password)
-        db.session.add(user)
-
-        # 4. Attach Interest records carried over from the onboarding wizard
-        #    (steps 1 & 2 stored them in the session).
-        if selected_interest_ids:
-            interest_ids = [
-                int(i_id) for i_id in selected_interest_ids if str(i_id).isdigit()]
-            chosen_interests = Interest.query.filter(
-                Interest.id.in_(interest_ids)).all()
-
-            # Populates user_interests pivot table automatically
+        try:
+            user = User(name=full_name, email=email, id_number=id_number, role=assigned_role,
+                        volunteer_type=volunteer_type, sex=sex, college_affiliation=college_affiliation,
+                        campus_id=campus_obj.id)
+            user.set_password(password)
             user.interests.extend(chosen_interests)
-
-        # 4b. Attach Skill records carried over from the onboarding wizard
-        if selected_skill_ids:
-            skill_ids = [
-                int(s_id) for s_id in selected_skill_ids if str(s_id).isdigit()]
-            chosen_skills = Skill.query.filter(
-                Skill.id.in_(skill_ids)).all()
             user.skills.extend(chosen_skills)
-
-        # 5. Commit to MySQL
-        db.session.flush()
-
-        # Create a VolunteerProfile for volunteers so the recommendation
-        # engine can cold-start instead of showing nothing.
-        if assigned_role == 'volunteer':
+            db.session.add(user)
+            db.session.flush()
             from app.models.user import VolunteerProfile
             db.session.add(VolunteerProfile(user_id=user.id))
-        if active_terms:
-            db.session.add(TermsAcceptance(
-                user_id=user.id, revision_id=active_terms.id))
-        if active_privacy:
-            db.session.add(PrivacyAcknowledgement(
-                user_id=user.id, revision_id=active_privacy.id))
-
-        db.session.commit()
+            if active_terms:
+                db.session.add(TermsAcceptance(user_id=user.id, revision_id=active_terms.id))
+            if active_privacy:
+                db.session.add(PrivacyAcknowledgement(user_id=user.id, revision_id=active_privacy.id))
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            message = 'We could not confirm account creation. Try signing in before registering again.'
+            if _wants_json():
+                return jsonify(ok=False, error=message), 503
+            flash(message, 'error')
+            return render_template('Signup.html', campuses=campuses, interests=interests, skills=skills,
+                                   college_affiliations=college_affiliations,
+                                   campus_affiliation_options=campus_affiliation_options,
+                                   password_min=password_min, active_terms=active_terms,
+                                   active_privacy=active_privacy, errors={}), 503
 
         # Clear session keys after successful registration
         session.pop('selected_interests', None)
@@ -516,9 +495,9 @@ def register():
         session['clear_signup_draft'] = True
 
         if _wants_json():
-            return jsonify(ok=True, role=assigned_role, next=url_for('auth.login'))
+            return jsonify(ok=True, role=assigned_role, next=url_for('auth.login', next=request.args.get('next')))
         flash('Account created successfully! Please log in.', 'success')
-        return redirect(url_for('auth.login'))
+        return redirect(url_for('auth.login', next=request.args.get('next')))
 
     return render_template('Signup.html', campuses=campuses,
                            interests=interests, skills=skills,
@@ -545,7 +524,7 @@ def forgot_password():
             if _wants_json():
                 return jsonify(ok=True, message=generic)
             flash(generic, 'info')
-            return redirect(url_for('auth.login'))
+            return redirect(url_for('auth.login', next=request.args.get('next')))
         for action in actions:
             db.session.add(AuthSecurityEvent(
                 action=action, subject_hash=_throttle_key(action, email)))
@@ -572,7 +551,7 @@ def forgot_password():
         if _wants_json():
             return jsonify(ok=True, message=generic)
         flash(generic, 'info')
-        return redirect(url_for('auth.login'))
+        return redirect(url_for('auth.login', next=request.args.get('next')))
     return render_template('auth/forgot_password.html', errors={})
 
 
@@ -610,9 +589,9 @@ def reset_password(token):
         message = 'This password reset is invalid or has expired. Request another temporary password.'
         if _wants_json():
             return jsonify(error=message, reason='expired',
-                           forgot_url=url_for('auth.forgot_password')), 410
+                           forgot_url=url_for('auth.forgot_password', next=request.args.get('next'))), 410
         flash(message, 'error')
-        return redirect(url_for('auth.forgot_password'))
+        return redirect(url_for('auth.forgot_password', next=request.args.get('next')))
     if request.method == 'GET' and _wants_json():
         return jsonify(ok=True, password_min=_password_min_length())
     errors = {}
@@ -639,9 +618,9 @@ def reset_password(token):
                 message = 'This password reset has expired or was already used. Request another temporary password.'
                 if _wants_json():
                     return jsonify(error=message, reason='expired',
-                                   forgot_url=url_for('auth.forgot_password')), 410
+                                   forgot_url=url_for('auth.forgot_password', next=request.args.get('next'))), 410
                 flash(message, 'error')
-                return redirect(url_for('auth.forgot_password'))
+                return redirect(url_for('auth.forgot_password', next=request.args.get('next')))
             record.user.set_password(password)
             record.user.auth_version += 1
             PasswordResetToken.query.filter_by(user_id=record.user_id, used_at=None).update(
@@ -649,9 +628,9 @@ def reset_password(token):
             db.session.commit()
             session.pop('password_reset_hash', None)
             if _wants_json():
-                return jsonify(ok=True, next=url_for('auth.login'))
+                return jsonify(ok=True, next=url_for('auth.login', next=request.args.get('next')))
             flash('Password reset. Please sign in.', 'success')
-            return redirect(url_for('auth.login'))
+            return redirect(url_for('auth.login', next=request.args.get('next')))
     return render_template('auth/reset_password.html', password_min=_password_min_length(), errors=errors)
 
 

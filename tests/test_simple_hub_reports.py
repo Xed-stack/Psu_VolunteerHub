@@ -83,6 +83,8 @@ def make_report(app, status='draft', events=None, version=1, source=None):
     report = HubReport(reference=f'QR-TEST-{version}', version=version, campus_id=app.extra['campus_a'],
         year=2026, quarter=4, scope='quarterly', title='Quarterly report', status=status,
         activity_ids=[event.id for event in events], replaces_id=source.id if source else None,
+        form_statuses={kind: {'status': 'not_applicable', 'reason': 'Filed with the activity'}
+                       for kind in reports.FORM_KINDS},
         expected={'beneficiaries': '120', 'beneficiary_groups': 'Residents',
                   'volunteers': '20', 'services': 'Health outreach', 'outcomes': 'Improved access'},
         actual={'beneficiaries': '135', 'beneficiary_groups': 'Residents',
@@ -98,6 +100,94 @@ def make_report(app, status='draft', events=None, version=1, source=None):
                            actor_id=app.extra['users']['coordinator_a'])
     db.session.commit()
     return report
+
+
+def test_approved_posting_defaults(app):
+    from types import SimpleNamespace
+    from zipfile import ZipFile
+    from app.services.hub_activity import posting_defaults
+    from app.models.event import SdgGoal
+    from app.routes.proposal import stored_record
+    goal = SdgGoal.query.filter_by(number=4).first()
+    if not goal:
+        goal = SdgGoal(number=4, name='Education')
+        db.session.add(goal)
+        db.session.flush()
+    path = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals' / 'approved.docx'
+    lines = ['Title: Old title', 'Location: Campus', 'Public Activity Description: Plant trees',
+             'Volunteer Slots: 15', 'Estimated Number of Volunteers: 12', 'Target Participants: 26',
+             'Start Date: 2026-12-12 11:00', 'End Date: 2026-12-12 14:30', 'SDGs: 4']
+    with ZipFile(path, 'w') as archive:
+        archive.writestr('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            + ''.join(f'<w:p><w:r><w:t>{text}</w:t></w:r></w:p>' for text in lines) + '</w:document>')
+    proposal = SimpleNamespace(document={'path': path.name, 'name': path.name}, title='Approved title')
+    defaults = posting_defaults(proposal)
+    assert defaults['title'] == ['Approved title']
+    assert defaults['location'] == ['Campus'] and defaults['description'] == ['Plant trees']
+    assert defaults['slots'] == ['15'] and defaults['target_participants'] == ['26']
+    assert defaults['sdg_ids'] == [str(goal.id)]
+    assert defaults['date'] == ['2026-12-12T11:00'] and defaults['end_date'] == ['2026-12-12T14:30']
+    assert stored_record(defaults)['volunteer_count'] == '12'
+
+
+def test_reuse_only_included_verified_files(app):
+    from app.models.workspace import ActivityProposal
+    event = make_event(app)
+    event.proposal_document = {'name': 'plan.pdf', 'path': 'evidence.pdf'}
+    db.session.add(ActivityProposal(event_id=event.id, content={'volunteer_count': '12'}))
+    report = make_report(app, events=[event])
+    row = Milestone.query.filter_by(event_id=event.id).one()
+    row.upload_path = 'milestones/result.pdf'
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'milestones'
+    folder.mkdir(exist_ok=True)
+    source = folder / 'result.pdf'
+    source.write_bytes(b'%PDF-1.4 activity result')
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id).one()
+    decision.document = dict(name=row.filename, milestone_id=row.id)
+    db.session.commit()
+    choices, expected, present = reports.draft_inputs(report)
+    assert 'proposal' in choices and 'terminal_report' not in choices
+    assert expected == {'volunteers': '12'} and present == 1
+    assert report.expected['volunteers'] == '20'
+    decision.document = dict(decision.document, verified_at='2026-11-12')
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/hub/reports/{report.id}/forms'
+    data = {'forms.terminal_report.status': 'required', 'forms.terminal_report.reason': 'Results',
+            'forms.terminal_report.reuse': f'proposal-{event.id}'}
+    assert client.post(url, data=data).status_code == 409
+    data['forms.terminal_report.reuse'] = f'milestone-{row.id}'
+    report.exclusions = [dict(activity_id=event.id, reason='Excluded')]
+    db.session.commit()
+    assert client.post(url, data=data).status_code == 409
+    report.exclusions = []
+    db.session.commit()
+    assert client.post(url, data=data).status_code == 302
+    copy = report.form_statuses['terminal_report']['document']
+    saved = folder.parent / 'proposals' / copy['path']
+    assert saved.read_bytes() == source.read_bytes()
+    source.write_bytes(b'%PDF-1.4 changed')
+    assert saved.read_bytes() != source.read_bytes()
+    login(client, app, 'coordinator_b')
+    assert client.post(url, data=data).status_code in (403, 404)
+
+
+def test_annual_consolidation_csv_preserves_quarterly_exclusions(app):
+    included, excluded = make_event(app), make_event(app, 'Excluded activity')
+    report = make_report(app, events=[included, excluded])
+    report.exclusions = [dict(activity_id=excluded.id, reason='Filed elsewhere')]
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    assert client.post(f'/hub/reports/{report.id}/endorse').status_code == 302
+    assert client.post('/hub/reports/annual/new', data=dict(
+        title='Annual', year=report.year, source_report_id=report.id)).status_code == 302
+    annual = HubReport.query.filter_by(scope='annual').one()
+    assert annual.activity_ids == [included.id]
+    assert client.post(f'/hub/reports/{annual.id}/endorse').status_code == 302
+    package = reports.build_consolidation([report, annual], report.year)
+    assert package.frozen['overall_count'] == 1
+    csv = reports.export_consolidation_csv(package.frozen).getvalue()
+    assert b'Excluded activity' not in csv and included.title.encode() in csv
 
 
 def test_form_requirement_logic(app):
@@ -146,6 +236,65 @@ def test_expected_actual_separation_and_attendance_distinction(app):
         assert frozen['attendance_verified'] == 1
         assert 'impact' not in str(frozen['expected']).lower()
         assert 'satisfaction' not in str(frozen['attendance_verified'])
+
+
+def test_eligibility_and_attendance_lock_across_report_scopes(app, monkeypatch):
+    from app.services import coordinator_reports
+    event = make_event(app)
+    report = make_report(app, events=[event])
+    client = login(app.test_client(), app, 'coordinator_a')
+    headers = {'Accept': 'application/json'}
+    now = datetime(2026, 11, 11, 23, 59, 59)
+    for module in ('app.services.coordinator_reports', 'app.routes.hub_reports', 'app.routes.api_v1_reports'):
+        monkeypatch.setattr(module + '.local_now', lambda: now)
+    path = f'/hub/reports/{report.id}/endorse'
+    for scope in ('annual', 'project', 'quarterly'):
+        report.scope = scope
+        report.quarter = 4 if scope == 'quarterly' else None
+        db.session.commit()
+        assert 'midnight' in coordinator_reports.readiness(report)[-1]['label']
+        result = client.post(path, headers=headers)
+        assert result.status_code == 409 and 'midnight' in result.json['error']
+        assert report.status == 'draft' and not report.frozen
+    project = dict(title='Completed project', activity_id=event.id, year=2026)
+    assert client.post('/hub/reports/project/new', data=project, headers=headers).status_code == 200
+    record = Attendance.query.filter_by(event_id=event.id).one()
+    record.status = 'absent'
+    db.session.commit()
+    now = datetime(2026, 11, 12)
+    assert all(check['ok'] for check in coordinator_reports.readiness(report))
+    assert client.post(path, headers=headers).status_code == 200
+    assert report.frozen['attendance_verified'] == 0
+    annual = dict(title='Annual', source_report_id=report.id, year=2026)
+    url = '/hub/reports/annual/new'
+    assert client.post(url, data=dict(annual, year=2025), headers=headers).status_code == 400
+    first = client.post(url, data=annual, headers=headers)
+    retry = client.post(url, data=dict(annual, title='Retry'), headers=headers)
+    assert first.status_code == retry.status_code == 200
+    assert first.json['redirect_url'] == retry.json['redirect_url']
+    assert HubReport.query.filter_by(scope='annual').one().title == 'Annual'
+
+
+def test_project_rechecks_completion_year_and_evidence(app, monkeypatch):
+    now = datetime(2026, 11, 12)
+    monkeypatch.setattr('app.routes.hub_reports.local_now', lambda: now)
+    event = make_event(app)
+    client = login(app.test_client(), app, 'coordinator_a')
+    data = dict(title='Project', year=2026, activity_id=event.id)
+    url = '/hub/reports/project/new'
+    assert client.post(url, data=dict(data, year=2025)).status_code == 400
+    assert client.post(url, data=data).status_code == 302
+    project = HubReport.query.filter_by(scope='project').one()
+    for end in (None, event.date, datetime(2026, 11, 14)):
+        event.end_date = end
+        db.session.commit()
+        assert client.post(url, data=data).status_code == 400
+        assert client.post(f'/hub/reports/{project.id}/endorse').status_code == 409
+    event.end_date = datetime(2026, 11, 11)
+    ActivityEvidenceDecision.query.filter_by(activity_id=event.id).one().document = None
+    db.session.commit()
+    assert client.post(url, data=data).status_code == 400
+    assert client.post(f'/hub/reports/{project.id}/endorse').status_code == 409
 
 
 def test_project_report_and_quarter_assignment(app):
@@ -231,14 +380,14 @@ def test_endorsement_freeze_return_revision_and_privacy(app):
 def test_endorsement_rechecks_required_documents_and_freezes_endorsed_identity(app):
     with app.app_context():
         report = make_report(app)
-        report.form_statuses = {'terminal_report': {'status': 'required', 'reason': 'Campus report'}}
+        report.form_statuses = {**report.form_statuses, 'terminal_report': {'status': 'required', 'reason': 'Campus report'}}
         db.session.commit()
         coordinator = login(app.test_client(), app, 'coordinator_a')
         rejected = coordinator.post(f'/hub/reports/{report.id}/endorse')
         assert rejected.status_code == 409
         assert report.status == 'draft' and not report.frozen
 
-        report.form_statuses = {'terminal_report': {'status': 'required', 'reason': 'Campus report',
+        report.form_statuses = {**report.form_statuses, 'terminal_report': {'status': 'required', 'reason': 'Campus report',
             'document': {'name': 'evidence.pdf', 'path': 'evidence.pdf'}}}
         db.session.commit()
         assert coordinator.post(f'/hub/reports/{report.id}/endorse').status_code == 302

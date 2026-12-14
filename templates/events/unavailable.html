@@ -1,0 +1,15 @@
+{% extends 'layouts/role_base.html' if current_user.is_authenticated else 'layouts/public_base.html' %}
+{% block title %}Activities unavailable · PSU Volunteer Hub{% endblock %}
+{% block content %}
+{% if not current_user.is_authenticated %}{% include 'partials/opportunity_public_nav.html' %}<main id="main-content">{% endif %}
+<div class="journey-page"><section class="journey-surface">
+{% if retry %}
+<h1>Activities could not be loaded</h1><p>Your filters are still in place.</p>
+<a class="btn btn--primary" href="{{ query_url(page=request.args.get('page')) }}">Try again</a>
+{% else %}
+<h1>Activity unavailable</h1><p>This activity is no longer available to view.</p>
+<a class="btn btn--primary" href="{{ back_url('events.opportunities') }}">Go back</a>
+{% endif %}
+</section></div>
+{% if not current_user.is_authenticated %}</main>{% endif %}
+{% endblock %}

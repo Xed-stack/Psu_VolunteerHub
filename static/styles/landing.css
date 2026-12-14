@@ -1,0 +1,115 @@
+/* Public landing page */
+.psu-home {
+  --line: 1px solid #c8d0e4;
+  --tint: #edf1ff;
+  --blue: #00458e;
+  --navy: #001b40;
+  --wrap: min(1152px, 89%);
+  color: var(--navy);
+  font: 400 14px/1.5 Inter, Arial, sans-serif;
+}
+body.public-page .psu-home .public-nav {padding: 5px 3%; border-bottom: 2px solid #ffc425}
+body.public-page .psu-home .public-nav a,
+.psu-home .landing-footer a:not(.btn) {color:white}
+.psu-home .landing-footer h2,.psu-home .landing-university {color:#ffcb29}
+.psu-home .landing-hero {min-height:0; padding-block: 22px}
+.psu-home .landing-hero__content,.psu-home .landing-hero__footer {
+  width:var(--wrap); margin:auto; padding:0;
+}
+.psu-home .landing-hero__scrim {background:linear-gradient(90deg,#001b40f5,#001b40c9 50%,#001b405c)}
+.psu-home .landing-hero h1 {font:750 clamp(28px,3vw,36px)/1.15 Inter,Arial,sans-serif; max-width:15em; margin:8px 0; color:white}
+.psu-home .landing-hero__description {font:500 16px/1.5 Inter,Arial,sans-serif; margin:0; max-width:60ch; color:white}
+.home-actions {display:flex; flex-wrap:wrap; gap:10px; margin:12px 0 6px}
+.psu-home .landing-hero__footer {margin-top:10px}
+.psu-home .landing-photo-caption {background:var(--navy); border:1px solid #667991; padding:9px 14px; border-radius:7px}
+.psu-home .landing-photo-caption strong {display:block; color:#ffca25; font-size:12px}
+.psu-home .landing-section {
+  width:var(--wrap); margin:30px auto; padding:0; border:0; background:transparent; box-shadow:none;
+}
+.psu-home .landing-section:is(.public-results,.home-guide,.home-history) {
+  padding:clamp(16px,2vw,24px); background:white; border:var(--line); border-radius:12px;
+}
+.psu-home .landing-section h2 {font:650 24px/1.25 Inter,Arial,sans-serif; color:var(--navy)}
+.psu-home .landing-section h3 {font:600 16px/1.4 Inter,Arial,sans-serif; color:var(--navy)}
+.psu-home .section-top {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:0; margin:0 0 14px; border:0; gap:10px}
+.psu-home .public-results {margin-top:22px; font-variant-numeric:tabular-nums}
+.public-results form,.home-note,.public-results dl>div,.campus-chart,.home-card,.home-history dl>div {
+  padding:15px; border:var(--line); border-radius:8px; background:white;
+}
+.home-grid,.home-history dl,.public-results form {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
+.public-results form {grid-template-columns:1fr 2fr 1fr; align-items:end; gap:10px; padding:12px; margin-top:14px}
+.public-results label {display:grid; gap:5px; min-width:0; font-weight:600; font-size:13px}
+.public-results select {width:100%; min-width:0; height:44px; background-color:white; border:var(--line); border-radius:7px; padding-inline:10px; font:400 15px Inter,Arial,sans-serif}
+.home-scope,.public-results [role=status]:not(:empty) {margin:14px 0}
+.home-scope strong {display:inline-block; padding:3px 8px; background:#dce5ff; margin-right:6px; border-radius:4px; font-size:12px}
+.public-results form,.public-results dl>div,.home-note,.psu-home .landing-section.home-history {background:var(--tint)}
+.psu-home dt {font-size:13px; font-weight:500}
+.psu-home dd {margin:4px 0 0; font-size:30px; font-weight:700; line-height:1.25}
+.public-results dl>div:nth-child(2) dd {color:var(--blue)}
+.public-results dl>div:last-child dd,.psu-home .landing-activity-capacity {color:#096932}
+.psu-home dd small {display:block; font:400 13px/1.4 Inter,Arial,sans-serif; margin-top:6px; color:#263d61}
+.campus-chart,.home-note,.home-guide .home-grid,.home-history dl {margin-top:16px}
+.campus-chart ul {padding:0; margin:8px 0 0; list-style:none}
+.campus-chart li {display:grid; grid-template-columns:24% 1fr 12%; align-items:center; gap:10px; padding-block:3px}
+.campus-chart strong,.missing {text-align:right}
+.missing {grid-column:2/-1; color:#475673}
+.campus-chart meter {width:100%; height:11px; appearance:none; border:0; border-radius:8px; background:#dfe5f3}
+.campus-chart meter::-webkit-meter-bar {background:#dfe5f3; height:11px; border:none}
+.campus-chart meter::-webkit-meter-optimum-value {background:var(--blue); border-radius:8px}
+.campus-chart meter::-moz-meter-bar {background:var(--blue); border-radius:8px}
+.home-card,.home-body {display:flex; flex-direction:column; min-width:0; overflow-wrap:anywhere}
+.home-card {padding:0}
+.home-body {padding:16px; gap:6px; flex:1}
+.home-body a {color:#003873; text-decoration:underline; text-underline-offset:3px}
+.home-body .journey-meta,.home-body time,.home-body p {font-size:13px}
+.home-body .landing-activity-capacity,.home-body .text-link {margin-top:auto; padding-top:10px}
+.home-media img {width:100%; aspect-ratio:2/1; object-fit:cover; border-radius:8px 8px 0 0}
+.psu-home .landing-event-art {display:block; height:auto; min-height:0; background:var(--tint); border-radius:8px 8px 0 0; color:var(--blue); padding:12px 16px; font-weight:600}
+.home-guide article {display:flex; gap:10px}
+.home-guide article span {color:var(--blue); font-weight:700; background:var(--tint); border-radius:50%; flex:0 0 28px; text-align:center; line-height:28px; height:28px}
+.psu-home .landing-hero__content {display:block}
+.psu-home .landing-hero__content p {margin-block:6px; line-height:1.45}
+.psu-home .landing-hero-controls button {font-size:19px}
+@media(min-width:960px) {
+  .psu-home .landing-hero__content {padding-right:38%}
+  .psu-home .landing-hero__footer {position:absolute; right:max(5.5%, (100% - 1152px)/2); bottom:28px; width:auto; flex-direction:column; align-items:end; gap:12px}
+  .psu-home .landing-hero-dots {display:none}
+  .psu-home .landing-photo-caption {margin:0; line-height:1.5}
+}
+@media(max-width:959px) {
+  .psu-home .landing-photo-caption {display:none}
+}
+.home-history dl {grid-template-columns:1fr 1fr}
+.home-history .btn {margin-top:12px}
+.psu-home :focus-visible {outline:3px solid #2371cc; outline-offset:3px}
+.psu-home :is(nav,.landing-hero,.landing-footer) :focus-visible {outline-color:#ffca25}
+@media(max-width:900px) {
+  .psu-home {--wrap:94%}
+  .psu-home .public-nav,.psu-home .public-nav__links {flex-wrap:wrap; gap:0}
+  body.public-page .psu-home .public-nav a {padding-inline:8px}
+  .home-grid {gap:10px}
+}
+@media(max-width:720px) {
+  .psu-home {--wrap:calc(100% - 28px)}
+  .psu-home .public-nav__links {display:flex; justify-content:center; width:100%}
+  body.public-page .psu-home .public-nav {position:relative; padding:5px}
+  body.public-page .psu-home .public-nav .btn {position:absolute; top:5px; right:12px}
+  .psu-home .public-brand {max-width:calc(100% - 100px)}
+  .psu-home .landing-hero__scrim {background:#001b40cb}
+  body.public-page .psu-home .public-nav a {font-size:13px; padding-inline:6px}
+  .psu-home .landing-hero {padding:18px 0 10px}
+  .psu-home .landing-photo-caption,.psu-home .landing-hero-dots {display:none}
+  .psu-home .landing-hero__footer {justify-content:start}
+  .psu-home .landing-hero-controls button {width:44px; height:44px}
+  .psu-home .landing-hero__description {font-size:14px}
+  body.public-page .psu-home .home-actions a {font-size:13px; padding-inline:9px}
+  .psu-home .landing-section {margin-block:18px}
+  .psu-home .landing-section h2 {font-size:21px}
+  .home-grid,.home-history dl {grid-template-columns:1fr}
+  .public-results form {grid-template-columns:1fr 1.6fr}
+  .public-results button {grid-column:1/-1}
+  .public-results select {font-size:16px; padding-inline:4px}
+  .campus-chart li {grid-template-columns:35% 1fr 15%; gap:5px; font-size:13px}
+  .home-scope strong {display:block; width:fit-content; margin-bottom:6px}
+  .psu-home .landing-footer a {display:inline-flex; min-height:44px; align-items:center}
+}

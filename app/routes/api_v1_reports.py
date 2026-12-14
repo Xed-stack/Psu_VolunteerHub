@@ -9,9 +9,36 @@ from app.models.simple_hub import ConsolidatedReport, HubReport, HubReportItem, 
 from app.services import hub_analytics, hub_reports
 from app.services import hub_tracking
 from app.services import coordinator_reports
-from app.services.activity_workflow import local_now
+from app.services.activity_workflow import attendance_close, attendance_open, local_now
 
 api_v1_reports_bp = Blueprint('api_v1_reports', __name__, url_prefix='/api/v1')
+
+
+@api_v1_reports_bp.post('/workspaces/consolidation-preview')
+def consolidation_preview():
+    if not current_user.is_authenticated:
+        return _error('Sign in to preview a consolidation.', 401)
+    if current_user.role != 'director':
+        return _error('Only the Director can preview a consolidation.', 403)
+    year = request.form.get('year', type=int)
+    quarter = request.form.get('quarter', type=int)
+    raw_ids = request.form.getlist('report_id')
+    ids = set(request.form.getlist('report_id', type=int))
+    if (not year or not 2000 <= year <= 9998 or quarter not in range(5)
+            or not ids or len(ids) != len(raw_ids)):
+        return _error('Choose a valid period and source reports.', 400)
+    rows = HubReport.query.filter(HubReport.id.in_(ids)).all()
+    if len(rows) != len(ids):
+        return _error('Refresh the list and select current reports.', 400)
+    try:
+        snapshot, overlaps, _ = hub_reports.consolidation_snapshot(rows, year, quarter or None)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    response = jsonify(overlaps=overlaps, excluded_count=len(snapshot['exclusions']),
+                       **{key: snapshot[key] for key in ('overall_count', 'attendance_verified',
+                           'beneficiary_encounters', 'reported_volunteers')})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @api_v1_reports_bp.get('/workspaces/report-review')
@@ -133,6 +160,21 @@ def workspace_reports():
             selection_url=url_for('workspaces.reports', tab='reports', year=year,
                 quarter=quarter, campus_id=campus_id or '', record=row.id, view='react'))
 
+    requirements = {}
+
+    def requirement(event):
+        if event.id not in requirements:
+            missing = len(hub_reports.attendance_gaps(event.id))
+            gaps = hub_reports.evidence_gaps(event.id)
+            params = dict(year=event.date.year, record=event.id, view='react')
+            requirements[event.id] = dict(
+                id=event.id, title=event.title, quarter=hub_reports.quarter_for(event.date),
+                missing=missing, evidence=gaps, locked=not event.end_date or attendance_close(event) <= now,
+                attendance_url=url_for('workspaces.activities', detail='attendance', **params),
+                evidence_url=url_for('workspaces.activities', detail='documents', **params)
+            ) if missing or gaps else None
+        return requirements[event.id]
+
     selected_row = report_row(selected) if selected is not None else None
     if selected_row is not None:
         saved = selected.frozen or {}
@@ -156,6 +198,21 @@ def workspace_reports():
         from app.routes.hub_reports import _form_urls
         receipt = OvpreiReceipt.query.filter_by(submission_id=selected.id).first()
         selected_row['readiness_checks'] = coordinator_reports.readiness(selected) if editable else []
+        if editable:
+            files, expected, present = hub_reports.draft_inputs(selected)
+            snapshot = hub_reports.build_frozen(selected)
+            selected_row['preview'] = {key: snapshot[key] for key in (
+                'overall_count', 'conducted_count', 'participated_count', 'attendance_verified',
+                'reported_volunteers', 'beneficiary_encounters')}
+            selected_row['requirements'] = [gap for item in included_items
+                if item.event and (gap := requirement(item.event))]
+            closes = [attendance_close(item.event) for item in included_items
+                      if item.event and attendance_open(item.event, now)]
+            if closes:
+                selected_row['attendance_lock_ms'] = int((max(closes) - now).total_seconds() * 1000) + 1
+            selected_row.update(expected_defaults=expected, recorded_present=present,
+                reuse_options={kind: [dict(id=key, label=file['label']) for key, file in options.items()]
+                               for kind, options in files.items()})
         selected_row.update(
             expected=selected.expected or {}, actual=selected.actual or {},
             form_statuses={kind: {key: value[key] for key in ('status', 'reason') if key in value}
@@ -181,7 +238,9 @@ def workspace_reports():
                       snapshot_items.get(item.activity_id, {}).get('unit')),
                 readiness_note=('Attendance incomplete' if hub_reports.attendance_gaps(item.activity_id) else
                     '; '.join(hub_reports.evidence_gaps(item.activity_id)) or 'Applicable activity requirements satisfied') if editable else None,
-                evidence_versions=snapshot_items.get(item.activity_id, {}).get('evidence_versions', item.evidence_versions or {}),
+                evidence_versions={kind: {k: doc[k] for k in ('name', 'version') if k in doc}
+                    for kind, doc in snapshot_items.get(item.activity_id, {}).get(
+                        'evidence_versions', item.evidence_versions or {}).items() if isinstance(doc, dict)},
                 activity_url=url_for('workspaces.activities', year=item.event.date.year if item.event else selected.year, record=item.activity_id, detail=('attendance' if editable and hub_reports.attendance_gaps(item.activity_id) else 'documents'), view='react'),
                 category=item.category, conducted=item.conducted,
                 participated=item.participated,
@@ -318,13 +377,13 @@ def workspace_reports():
         annual_progress = coordinator_reports.progress(campus_id, year)
         history = [report_row(row) for row in HubReport.query.filter_by(
             campus_id=campus_id, year=year, status='superseded').order_by(HubReport.id.desc()).all()]
-        from sqlalchemy import extract
-        activities = Event.query.filter_by(campus_id=campus_id, lifecycle_status='approved').filter(
-            extract('year', Event.date) == year).order_by(Event.date.desc(), Event.id.desc()).all()
+        ended = hub_reports.ended_activities(campus_id, year, None, now)[::-1]
+        activities = [event for event in ended if not requirement(event)]
         reusable = hub_reports.current_reports(HubReport.query.filter_by(
             campus_id=campus_id, year=year).filter(
                 HubReport.status.in_(('endorsed', 'submitted'))).order_by(HubReport.id.desc()).all())
         preparation = dict(
+            requirements=[requirements[event.id] for event in ended if requirements[event.id]],
             quarterly_url=url_for('hub_reports.quarterly_new'),
             project_url=url_for('hub_reports.project_new'),
             annual_url=url_for('hub_reports.annual_new'),
@@ -419,7 +478,7 @@ def workspace_analytics():
 
     ended_query = Event.query.filter(
         Event.lifecycle_status == 'approved',
-        Event.end_date.isnot(None), Event.end_date <= now,
+        Event.end_date > Event.date, Event.end_date <= now,
         extract('year', Event.date) == year)
     if campus:
         ended_query = ended_query.filter(Event.campus_id == campus)

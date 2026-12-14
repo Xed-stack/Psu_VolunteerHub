@@ -7,7 +7,7 @@
   <nav class="onboarding-progress" aria-label="Account Creation Progress">
     <ol>
       <li {% if onboarding_step == 1 %}aria-current="step"{% endif %}>
-        {% if onboarding_step == 2 %}<a href="{{ url_for('auth.interests') }}">{% else %}<span>{% endif %}
+        {% if onboarding_step == 2 %}<a href="{{ url_for('auth.interests', next=request.args.get('next')) }}">{% else %}<span>{% endif %}
           <span class="onboarding-progress__number" aria-hidden="true">1</span> Interests and Skills
         {% if onboarding_step == 2 %}</a>{% else %}</span>{% endif %}
       </li>

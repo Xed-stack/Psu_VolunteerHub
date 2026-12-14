@@ -72,10 +72,13 @@ def test_quick_reminder_preserves_assessment_and_recommendation(client,app,actor
 
 
 @pytest.mark.parametrize('enabled',[False,True])
-def test_stale_reminder_at_end_never_sends(client,app,actors,ongoing,enabled):
+def test_stale_reminder_after_midnight_never_sends(client,app,actors,ongoing,enabled):
     app.config['FINDING_REVIEWS_ENABLED']=enabled
     sign_in(client,actors,'director');form=reminder_form(client)
-    db.session.get(Event,1).end_date=local_now();db.session.commit()
+    event = db.session.get(Event, 1)
+    event.date = local_now() - timedelta(days=2)
+    event.end_date = local_now() - timedelta(days=1)
+    db.session.commit()
     response=client.post(form.attrs['action'],data=MultiDict(form_values(form)))
     assert response.status_code in (302,400,409)
     assert Notification.query.filter_by(notification_type='campus_guidance').count()==0
@@ -108,7 +111,8 @@ def test_review_history_schedule_uses_saved_snapshot(client,app,review_case):
 
 
 @pytest.mark.parametrize('external',[False,True])
-def test_attendance_choices_bulk_and_legacy_preservation(client,actors,ongoing,external):
+def test_attendance_choices_bulk_and_legacy_preservation(client,actors,ongoing,external,monkeypatch):
+    monkeypatch.setattr('app.ui.vite_entry', lambda source: None)
     sign_in(client,actors)
     reg=db.session.get(Registration,ongoing)
     if external:

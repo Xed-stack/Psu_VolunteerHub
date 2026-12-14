@@ -65,7 +65,7 @@ def test_current_activity_eligibility_is_preserved(client,app,start,end,status,f
         end_date=now+timedelta(hours=end) if end is not None else None,lifecycle_status=status,campus_id=1,slots=20))
     db.session.commit()
     with patch('app.services.activity_workflow.local_now',return_value=now):text=client.get('/').get_data(as_text=True)
-    events=text.split('id="upcoming-title"',1)[1].split('class="landing-impact"',1)[0]
+    events=text.split('id="upcoming-title"',1)[1].split('id="stories-title"',1)[0]
     stories=text.split('id="stories-title"',1)[1]
     assert ('Authored Boundary Title' in events)==featured
     assert ('Authored Boundary Title' in stories)==completed

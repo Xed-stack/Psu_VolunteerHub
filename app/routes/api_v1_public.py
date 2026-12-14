@@ -51,10 +51,7 @@ def status(token):
     if proposal is None:
         return _error('No submission was found for this private receipt.', 404)
     call = db.session.get(ProposalCall, proposal.call_id)
-    now = datetime.utcnow()
-    revision_open = bool(proposal.status == 'returned' and call and call.is_open
-                         and not (call.deadline_at and now > call.deadline_at)
-                         and not (proposal.return_deadline and now > proposal.return_deadline))
+    revision_open = tracking.revision_open(proposal, call)
     doc_token = docs.make_token('proposal', proposal, public=True)
     timeline = [dict(action=entry.action, stage=entry.stage,
                      created_at=entry.created_at.isoformat() if entry.created_at else None,
@@ -72,7 +69,7 @@ def status(token):
         title=proposal.title or proposal.department_name, status=proposal.status,
         state=tracking.tracking_state(proposal)['stage'],
         note=proposal.decision_note or 'Receipt confirms submission only; it is separate from acceptance and approval.',
-        deadline=proposal.return_deadline.isoformat() if proposal.return_deadline else None,
+        deadline=tracking.correction_deadline(proposal).isoformat() + '+08:00' if proposal.return_deadline else None,
         requires_new_pdf=bool(proposal.requires_new_pdf),
         revision_open=revision_open,
         revise_url=url_for('public.revise', token=token),

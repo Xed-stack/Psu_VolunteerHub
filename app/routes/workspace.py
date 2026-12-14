@@ -18,7 +18,7 @@ from app.models.user import User, Skill
 from app.models.event import Event, Registration, Attendance, Campus, ExternalParticipant, SdgGoal
 from app.models.workspace import FormDraft, PartnerAgency, PartnerAgreement, ExternalGroup
 from app.models.notification import notify
-from app.services.activity_workflow import attendance_open, external_registration_open, local_now, save_document
+from app.services.activity_workflow import ATTENDANCE_HOURS, attendance_open, external_registration_open, local_now, save_document
 from app.utils.decorators import roles_required, role_required
 from app.utils.audit import log_activity
 
@@ -962,19 +962,19 @@ def external(event_id):
             errors['roster'] = 'External registration is closed. These participants were not saved.'
             return entry_response(409,editable=False)
         if not adding and not attendance_open(event):
-            abort(409, description='External attendance can only be recorded while the activity is ongoing.')
+            abort(409, description=ATTENDANCE_HOURS)
         if adding and request.form.get('mark_present') == 'yes' and not attendance_open(event):
-            errors['roster'] = 'Names can be registered now, but attendance opens only when the activity is ongoing. Submit names without marking attendance.'
+            errors['roster'] = ATTENDANCE_HOURS + ' Submit names without marking attendance.'
             return entry_response(409)
         if request.form.get('action') == 'attendance':
-            ids = request.form.getlist('registration_id', type=int)
-            statuses = request.form.getlist('status')
-            if len(ids) > 100 or len(ids) != len(set(ids)) or len(statuses) != len(ids):
-                abort(400)
+            from app.services.activity_workflow import attendance_changes, attendance_conflict
+            ids, statuses, expected = attendance_changes(request.form)
             rows = Registration.query.filter(Registration.id.in_(ids), Registration.event_id == event.id,
                 Registration.external_participant_id.isnot(None), Registration.status != 'cancelled').with_for_update().all()
             if len(rows) != len(ids):
                 abort(403)
+            if attendance_conflict(rows, expected):
+                return jsonify(error='Attendance changed elsewhere. Reload the roster and review your marks. Nothing was saved.'), 409
             values = dict(zip(ids, statuses))
             for row in rows:
                 status = values[row.id]
@@ -1148,7 +1148,7 @@ def finding_advice():
     if item is None:
         abort(404, description='This finding is no longer present in the selected scope.')
     advice = {
-        'record_attendance': 'Ask the campus Coordinator to record attendance during the event window, before it ends.',
+        'record_attendance': 'Ask the campus Coordinator to record attendance before midnight on the scheduled end date.',
         'pending_attendance': 'Attendance is locked. Keep the missing outcomes visible and ask the Coordinator to document the gap. Do not infer absence or change historical attendance.',
         'schedule_limit': 'Attendance remains read-only because the end time was not recorded. Ask the Coordinator to document the limitation and include an exact end time when planning future activities.',
         'missed_targets': 'Review participant outreach, timing and the recorded target with the campus Coordinator before planning the next activity. Do not change the completed activity to match its target.',
@@ -1698,6 +1698,9 @@ def document_decision(event_id):
     if decision is None:
         decision = ActivityEvidenceDecision(activity_id=event.id, kind=kind)
         db.session.add(decision)
+    from app.services.hub_reports import correction_gaps
+    if correction_gaps([decision]):
+        abort(409, description='Resolve the requested correction before changing applicability.')
     decision.status = status
     decision.reason = reason
     decision.document = None
@@ -1718,14 +1721,16 @@ def verify_activity_document(event_id):
     from app.services.hub_reports import FORM_KINDS
     event = owned_event(event_id)
     from app.services.activity_workflow import activity_ended
-    if activity_ended(event):
-        abort(409, description='Document verification is locked after the activity ends.')
     kind = request.form.get('kind', '').strip()
     milestone_id = request.form.get('milestone_id', type=int)
     if kind not in FORM_KINDS or not milestone_id:
         abort(400)
     decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).first_or_404()
     document = decision.document
+    if document and document.get('correction_requested_at'):
+        abort(409, description='Replace the returned file before verifying it.')
+    if activity_ended(event) and not (document or {}).get('replaces_milestone_id'):
+        abort(409, description='Only corrected replacements can be verified after the activity ends.')
     milestone = db.session.get(Milestone, milestone_id)
     if (decision.status != 'required' or not document or not milestone
             or milestone.event_id != event.id or milestone.category != kind):

@@ -12,13 +12,14 @@
 <main id="main-content" class="public-form-page" tabindex="-1"><div class="public-card">
   <h1 id="proposal-heading">{{ heading }}</h1>
   <p>{{ 'Submit your completed institutional proposal form. No account is needed.' if not previous else 'Submit a revised proposal. Earlier versions are retained.' }}</p>
-  {% if call %}<p class="scope-note">Campus: {{ campus_name }} · Planning year: {{ planning_year or 'Not set' }} · Submission closes: {{ call.deadline_at.strftime('%d %b %Y, %I:%M %p') if call.deadline_at else 'Not set' }}</p>{% endif %}
+  {% if call %}<p class="scope-note">Campus: {{ campus_name }} · Planning year: {{ planning_year or 'Not set' }} · {{ 'Corrections due' if previous else 'Submission closes' }}: {{ local_deadline.strftime('%d %b %Y, %I:%M %p Philippine time') if local_deadline else 'Not set' }}</p>{% endif %}
   {% if attempted and errors %}<p class="hub-state hub-state--error" role="alert">Submission not saved. Review the highlighted fields below and try again.</p>{% endif %}
   {{ form_errors(errors) }}
   <p class="hub-state" role="status" aria-live="polite" data-submit-state hidden>Preparing submission…</p>
   <form method="post" enctype="multipart/form-data" class="hub-form" aria-labelledby="proposal-heading" data-public-submit data-no-draft>
     {% include 'partials/csrf_field.html' %}
-    <label class="field"><span>Completed proposal (PDF or DOCX, 10 MB maximum)</span><input type="file" name="proposal" {{ field_state('proposal') }} accept=".pdf,.docx" {% if not previous or previous.requires_new_pdf %}required{% endif %}></label>{{ field_error('proposal') }}
+    {% set pdf_required = previous and previous.requires_new_pdf %}
+    <label class="field"><span>{{ 'Replacement PDF' if pdf_required else 'Completed proposal (PDF or DOCX)' }}, 10 MB maximum</span><input type="file" name="proposal" {{ field_state('proposal') }} accept="{{ '.pdf' if pdf_required else '.pdf,.docx' }}" {% if not previous or pdf_required %}required{% endif %}></label>{{ field_error('proposal') }}
     {% if previous and not previous.requires_new_pdf %}<p class="scope-note">Leave the file empty to reuse the previous proposal document.</p>{% endif %}
     <label class="field"><span>College, department or office</span><select name="unit_id" {{ field_state('unit_id') }}>
       <option value="">Other / not listed</option>
@@ -45,6 +46,9 @@
       state.textContent = file && file.files && file.files.length
         ? 'Uploading proposal…' : 'Saving submission…';
       state.hidden = false;
+    });
+    window.addEventListener('pageshow', function () {
+      state.hidden = true;
     });
   })();
   </script>

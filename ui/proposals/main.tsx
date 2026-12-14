@@ -911,12 +911,15 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
   const backUrl = tabUrl('submissions');
   const newerId = selected.newer_revision_url ? Number(new URL(selected.newer_revision_url, location.href).searchParams.get('record')) : null;
   const position = rows.findIndex(row => row.id === selected.id);
+  const pending = [...rows.slice(position + 1), ...rows.slice(0, Math.max(0, position))]
+    .find(row => row.id !== selected.id && (row as ProposalRow & {review_state?: string}).review_state === 'Pending Review');
   const editable = !selected.newer_revision_url && !!Object.keys(selected.review || {}).length;
   const tone = ['accepted', 'confirmed'].includes(selected.status || '') ? 'success'
     : selected.status === 'endorsed' ? 'info' : ['returned', 'rejected'].includes(selected.status || '') ? 'danger' : 'warning';
   const findingsRecorded = selected.findings && [selected.findings.campus_owned, selected.findings.complete, selected.findings.aligned].every(value => typeof value === 'boolean');
   const stateMessage = selected.newer_revision_url ? 'This revision has been superseded. Open the newer revision to continue review.'
-    : selected.status === 'returned' ? 'Returned for correction. The latest revision can still be reviewed under the existing campus review rules.'
+    : selected.status === 'returned' && selected.requires_new_pdf ? 'Waiting for a replacement PDF. Review the new revision before accepting this proposal.'
+    : selected.status === 'returned' ? 'Returned for correction. The department can reuse the current attachment.'
     : selected.status === 'endorsed' ? 'Included in an endorsed campus masterlist. Awaiting institutional approval; campus review is read-only.'
     : selected.status === 'confirmed' ? 'Institutional approval confirmed. Review decisions for this revision are read-only.'
     : selected.status === 'accepted' ? 'Accepted for consolidation. Include this revision in the campus masterlist; acceptance is not endorsement.'
@@ -934,7 +937,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
   return <section className="cd-detail" aria-label="Proposal review detail">
     {stateMessage && <div className="pc-notice cd-state-notice" role="status"><strong>{state}</strong><p>{stateMessage}</p>
       {selected.newer_revision_url && <a className="pc-button pc-button--quiet" href={newerId ? recordUrl({ id: newerId }) : selected.newer_revision_url}>View newer revision →</a>}
-      {selected.return_deadline && <p>Correction deadline: {formatDate(selected.return_deadline)} · {selected.requires_new_pdf ? 'Replacement PDF required' : 'Correction note only'}</p>}
+      {selected.return_deadline && <p>Correction deadline: {formatDate(selected.return_deadline)}, 11:59 PM Philippine time · {selected.requires_new_pdf ? 'Replacement PDF required' : 'Correction note only'}</p>}
       {selected.rejection_reason && <p>{selected.rejection_reason}</p>}
     </div>}
     <header className="cd-head">
@@ -1011,6 +1014,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
           <div className="cd-card-head"><div><h3 id="cd-decision-title" tabIndex={-1}>Record your review decision</h3>
             <p>{editable ? 'Record findings, then accept this revision or expand an alternative decision.' : 'Review the saved findings and permitted next steps.'}</p></div></div>
           {editable ? <ReviewForms key={selected.id} actions={selected.review || {}} findings={selected.findings}
+          nextReview={pending ? recordUrl(pending) : undefined}
             csrf={csrf} refreshing={refreshing} reload={reload} cycleYear={data.year} onSaved={onSaved} />
             : <div className="cd-readonly"><strong>Review is read-only</strong>
               {selected.findings ? <dl className="cd-facts">
@@ -1182,7 +1186,9 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     {actions.record_approval && !actions.confirm && <button type="button" className="pc-button" disabled>Confirm institutional approval</button>}
     {actions.confirm && <PostAction action={actions.confirm} csrf={csrf} label="Confirm institutional approval" field="confirmation_reference" />}
     </div>
-    {actions.record_approval && !actions.confirm && <p>Complete approval evidence for every included revision to enable confirmation.</p>}
+    {actions.record_approval && !actions.confirm && <p>{selected.readiness?.checks.some(check => check.key === 'duplicate')
+      ? 'A proposal revision belongs to another active masterlist. Return this list for correction.'
+      : 'Complete approval evidence for every included revision to enable confirmation.'}</p>}
     {selected.confirmation_reference && <p><strong>Confirmation reference</strong> {selected.confirmation_reference}</p>}
     {selected.return_note && <p><strong>Director note</strong> {selected.return_note}</p>}
     {selected.previous_return_note && <p><strong>Previous correction request</strong> {selected.previous_return_note}</p>}

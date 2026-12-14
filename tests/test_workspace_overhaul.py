@@ -135,8 +135,8 @@ def test_attendance_window_server_and_external(client, app, actors, phase):
     with app.app_context():
         event = db.session.get(Event, 1)
         now = local_now()
-        event.date = now + timedelta(hours=1) if phase == 'future' else now - timedelta(hours=2)
-        event.end_date = None if phase == 'legacy' else now - timedelta(hours=1) if phase == 'ended' else now + timedelta(hours=1)
+        event.date = now + timedelta(hours=1) if phase == 'future' else now - timedelta(days=2) if phase == 'ended' else now - timedelta(hours=2)
+        event.end_date = None if phase == 'legacy' else now - timedelta(days=1) if phase == 'ended' else now + timedelta(hours=1)
         event.lifecycle_status = 'cancelled' if phase == 'cancelled' else 'approved'
         reg = Registration(user_id=actors['volunteer'], event_id=1, status='confirmed')
         db.session.add(reg)

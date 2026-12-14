@@ -10,7 +10,7 @@
         <p id="preferences-hint">{% if selections_required %}Choose at least one interest and one related skill. {% endif %}Your selections help us recommend relevant activities.</p>
       </header>
       {{ error_summary(errors, preferences=true) }}
-      <form action="{{ url_for('auth.interests') }}" method="post" data-onboarding-preferences data-warn-unsaved="false">
+      <form action="{{ url_for('auth.interests', next=request.args.get('next')) }}" method="post" data-onboarding-preferences data-warn-unsaved="false">
         {% include 'partials/csrf_field.html' %}
         <p class="onboarding-selection-count" role="status" data-selection-count hidden></p>
         <div class="choice-grid" id="preferences" tabindex="-1" aria-describedby="preferences-hint">
@@ -63,7 +63,7 @@
         <div class="form-actions">
           <a
             class="button button--secondary"
-            href="{{ url_for('auth.login') }}"
+            href="{{ url_for('auth.login', next=request.args.get('next')) }}"
           >Back to Sign In</a>
           <button class="button button--primary" type="submit">Continue to Account Details</button>
         </div>

@@ -11,47 +11,39 @@
       <a href="{{ url_for('help_page') }}">Help</a>
     </div>
   </nav>
-  <main class="public-main public-main--records">
+  <main id="main-content" class="public-main public-main--records">
     <section class="panel guest-registration">
       <header class="page-heading">
         <div>
           <h1>External Volunteer Registration</h1>
-          <p>Your registration details and cancellation option are managed from this secure link.</p>
+          <p>Manage your registration with this private link. All times are Philippine time.</p>
         </div>
       </header>
       {% include 'partials/flash_messages.html' %}
       <dl class="event-facts event-facts--dialog">
         <div><dt>Activity</dt><dd>{{ registration.event.title }}</dd></div>
-        <div><dt>Status</dt><dd>{{ registration.status|title }}</dd></div>
+        {% if registration.event.lifecycle_status == "cancelled" %}<div><dt>Activity status</dt><dd>Activity cancelled</dd></div>{% endif %}
+        <div><dt>Registration status</dt><dd>{{ volunteer_status(registration) }}</dd></div>
+        <div><dt>Location</dt><dd>{{ registration.event.location or "Not recorded" }}</dd></div>
         <div><dt>Campus</dt><dd>{{ registration.event.campus.name if registration.event.campus else 'PSU' }}</dd></div>
         <div><dt>Starts</dt><dd>{{ registration.event.date.strftime('%B %d, %Y at %I:%M %p') }}</dd></div>
-        <div><dt>Cancellation Deadline</dt><dd>{{ (registration.event.cancellation_deadline or registration.event.date).strftime('%B %d, %Y at %I:%M %p') }}</dd></div>
+        <div><dt>Withdrawal deadline</dt><dd>{{ (registration.event.cancellation_deadline or registration.event.date).strftime('%B %d, %Y at %I:%M %p') }}</dd></div>
       </dl>
       <p class="guest-registration__reference"><strong>Reference:</strong> {{ registration.external_participant.id_number }}</p>
       {% if registration.cancellation_request %}
-        <p class="guest-registration__note">Cancellation request status: <strong>{{ registration.cancellation_request.status|title }}</strong>.</p>
-      {% elif can_cancel %}
+        <p class="guest-registration__note">Historical cancellation decision: <strong>{{ registration.cancellation_request.status|title }}</strong>.</p>
+      {% endif %}
+      {% if can_cancel %}
         <section class="policy-panel" aria-labelledby="cancel-title">
           <h2 id="cancel-title">Withdraw</h2>
-          <p class="guest-registration__note">A campus coordinator will review your request before the registration is cancelled.</p>
-          <form method="post" action="{{ url_for('events.external_registration_cancel', token=token) }}">
+          <p class="guest-registration__note">Confirm withdrawal to release your place immediately.</p>
+          <form data-no-draft method="post" action="{{ url_for('events.external_registration_cancel', token=token) }}">
             {% include 'partials/csrf_field.html' %}
-            <label class="field">
-              Reason
-              <select class="select" name="reason" required>
-                <option value="">Choose a Reason</option>
-                {% for reason in reasons %}<option value="{{ reason }}">{{ reason }}</option>{% endfor %}
-              </select>
-            </label>
-            <label class="field">
-              Details for Other Reasons (Optional Otherwise)
-              <textarea class="input" name="details" rows="3"></textarea>
-            </label>
-            <button class="button button--secondary" type="submit">Withdraw</button>
+            <button class="button button--secondary" type="submit">Confirm withdrawal</button>
           </form>
         </section>
       {% else %}
-        <p class="guest-registration__note">Cancellation is no longer available because the deadline passed, attendance was recorded, or the registration is closed.</p>
+        <p class="guest-registration__note">{{ withdrawal.message }}</p>
       {% endif %}
     </section>
   </main>

@@ -8,10 +8,10 @@
   const steps = {
     volunteer: [
       ['recommendations', 'Find Your Next Activity', 'Recommendations use your selected interests and show your preferred campus first. Open an activity to review its schedule and details.'],
-      ['calendar', 'Follow Your Commitments', 'The calendar shows upcoming registrations. It becomes your starting view when you have an active upcoming registration.'],
+      ['calendar', 'Follow Your Commitments', 'The calendar shows upcoming registrations. Choose a month to check your schedule.'],
       ['opportunities', 'Review Details Before Registering', 'Browse all activities, read the participation agreement, and confirm only when the schedule works for you.'],
-      ['registrations', 'Check Registration History', 'Open a registration to review its schedule, recorded participation, and exact withdrawal deadline. You can withdraw directly while eligible.'],
-      ['profile', 'Keep Your Profile Current', 'Use Update Your Profile beside Recent Participation to maintain your interests, skills, and preferred campus.'],
+      ['registrations', 'My activities', 'Open a registration to review its schedule, recorded participation, and exact withdrawal deadline. You can withdraw directly while eligible.'],
+      ['profile', 'Keep Your Profile Current', 'Open Profile to update your interests, skills, and preferred campus.'],
     ],
     coordinator: [
       ['overview-scope', 'Choose Your Reporting Scope', 'Choose the calendar year and evaluation period, then Apply. Your campus is fixed to your account. Annual AOP figures use the selected year independently of activity-period and participant filters.'],

@@ -19,6 +19,7 @@
     >
   <link rel="stylesheet" href="{{ url_for('static', filename='styles/app.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='styles/compact-auth.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles/volunteer-journey.css') }}">
   </head>
   <body class="auth-page{% block auth_page_class %}{% endblock %}" {% if session.pop('clear_signup_draft', false) %}data-clear-signup-draft{% endif %}>
     <a class="auth-skip-link" href="#main-content">Skip to Main Content</a>

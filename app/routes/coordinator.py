@@ -29,7 +29,8 @@ from app.dashboard import summarize_report, resolve_period, dashboard_evidence, 
 from app.reports import (
     build_events_report, batched_events_report, render_csv, render_pdf, ReportError, parse_date_range)
 from datetime import datetime, timedelta
-from app.services.activity_workflow import attendance_open, external_registration_open, local_now
+from app.services.activity_workflow import (ATTENDANCE_HOURS, attendance_close, attendance_open,
+                                            attendance_start, external_registration_open, local_now)
 
 coordinator_bp = Blueprint('coordinator', __name__, url_prefix='')
 
@@ -84,11 +85,13 @@ def _attendance_state(event, now):
         return {'kind': 'locked', 'label': 'End time not recorded · read-only', 'time': event.date}
     if event.lifecycle_status == 'cancelled':
         return {'kind': 'locked', 'label': 'Activity cancelled · read-only', 'time': event.date}
-    if now < event.date:
-        return {'kind': 'locked', 'label': 'Attendance opens at activity start', 'time': event.date}
-    if now >= event.end_date:
-        return {'kind': 'closed', 'label': 'Attendance locked', 'time': event.end_date}
-    return {'kind': 'active', 'label': 'Attendance open', 'time': event.end_date}
+    if event.lifecycle_status != 'approved' or event.end_date <= event.date:
+        return {'kind': 'locked', 'label': 'Attendance unavailable', 'time': event.date}
+    if now < attendance_start(event):
+        return {'kind': 'locked', 'label': 'Attendance opens', 'time': attendance_start(event)}
+    if not attendance_open(event, now):
+        return {'kind': 'closed', 'label': 'Attendance locked', 'time': attendance_close(event)}
+    return {'kind': 'active', 'label': 'Attendance open', 'time': attendance_close(event)}
 
 
 def _save_event_cover(file):
@@ -512,9 +515,10 @@ def attendance():
     """Search/page campus roster and save only submitted attendance choices.
 
     Internal non-cancelled registrations are alphabetical, 15 per page.
-    Writes require the owned activity to be ongoing and are rechecked before
+    Writes require an open attendance window and are rechecked before
     commit. Blank choices leave evidence unchanged. Participation completion
-    is derived from recorded presence after the event; no post-event editing.
+    is derived from recorded presence after the event. Attendance locks at
+    midnight following the scheduled end date in Philippine time.
     """
     now = local_now()
     selected_event_id = request.args.get('event_id', type=int)
@@ -577,45 +581,31 @@ def attendance():
         registrations = pagination.items
     if request.method == 'POST':
         event_id = request.form.get('event_id', type=int)
-        reg_ids = request.form.getlist('registration_id')
-        statuses = request.form.getlist('status')
-        bulk_choice = request.form.get('mark_all_attended', '')
-        if bulk_choice not in ('', '1') or (len(reg_ids) > 50 and bulk_choice != '1'):
-            abort(400)
+        from app.services.activity_workflow import attendance_changes, attendance_conflict
+        reg_ids, statuses, expected = attendance_changes(request.form)
         selected_event = Event.query.filter_by(
             id=event_id, campus_id=current_user.campus_id).populate_existing().with_for_update().first()
         if selected_event is None:
             abort(403)
-        if bulk_choice == '1':
-            roster_rows = Registration.query.filter(
+        registrations_by_id = {
+            registration.id: registration
+            for registration in Registration.query.filter(
+                Registration.id.in_(reg_ids or [-1]),
+                Registration.user_id.isnot(None),
+                Registration.external_participant_id.is_(None),
                 Registration.event_id == selected_event.id,
                 Registration.status != 'cancelled',
             ).options(joinedload(Registration.attendance_record)).populate_existing().with_for_update().all()
-            reg_ids = [str(row.id) for row in roster_rows]
-            statuses = ['present'] * len(roster_rows)
-            registrations_by_id = {row.id: row for row in roster_rows}
-        else:
-            try:
-                registration_ids = [int(value) for value in reg_ids]
-            except (TypeError, ValueError):
-                abort(400)
-            if len(registration_ids) != len(set(registration_ids)):
-                abort(400)
-            registrations_by_id = {
-                registration.id: registration
-                for registration in Registration.query.filter(
-                    Registration.id.in_(registration_ids or [-1]),
-                    Registration.event_id == selected_event.id,
-                    Registration.status != 'cancelled',
-                ).options(joinedload(Registration.attendance_record)).populate_existing().with_for_update().all()
-            }
-            if len(registrations_by_id) != len(registration_ids):
-                abort(403)
+        }
+        if len(registrations_by_id) != len(reg_ids):
+            abort(403)
+        if attendance_conflict(registrations_by_id.values(), expected):
+            return jsonify(error='Attendance changed elsewhere. Reload the roster and review your marks. Nothing was saved.'), 409
         now = local_now()
         if not attendance_open(selected_event, now):
             if request.accept_mimetypes.best == 'application/json':
-                return jsonify(error='Attendance is editable only while the activity is ongoing. Ended or unscheduled activities are read-only.'), 409
-            flash('Attendance is editable only while the activity is ongoing. Ended or unscheduled activities are read-only.', 'error')
+                return jsonify(error=ATTENDANCE_HOURS), 409
+            flash(ATTENDANCE_HOURS, 'error')
             from app.ui import roster_link
             return redirect(roster_link('coordinator.attendance', selected_event.id))
         activity_ended = now >= (selected_event.end_date or selected_event.date)
@@ -645,7 +635,7 @@ def attendance():
             db.session.execute(insert(Attendance).values(attendance_inserts))
         if not attendance_open(selected_event):
             db.session.rollback()
-            abort(409, description='The activity ended before attendance was saved.')
+            abort(409, description='Attendance closed before your changes were saved.')
         db.session.commit()
         flash('Attendance saved. Recorded presence confirms participation when the activity ends.', 'success')
         if request.accept_mimetypes.best == 'application/json':
@@ -659,7 +649,7 @@ def attendance():
                 **({'roster': 'external'} if request.form.get('roster') == 'external' else {})))
         from app.ui import roster_link
         return redirect(roster_link('coordinator.attendance', event_id, activity_search=search))
-    attendance_opens_at = selected_event.date if selected_event else None
+    attendance_opens_at = attendance_start(selected_event) if selected_event else None
     attendance_counts = {'registered': len(registrations), 'present': 0,
                          'absent': 0, 'excused': 0, 'unmarked': 0}
     from app.services.attendance_state import state
@@ -703,17 +693,29 @@ def upload_milestone(event_id):
             abort(409, description='Choose a missing evidence requirement for an ended activity.')
         existing = ActivityEvidenceDecision.query.filter_by(
             activity_id=event.id, kind=evidence_kind).first()
-        if (existing and (existing.document or existing.status != 'required') or
+        if (existing and (existing.status != 'required' or
+                (existing.document and not existing.document.get('correction_requested_at'))) or
                 existing is None and evidence_kind != 'terminal_report'):
             abort(409, description='Only a missing required document can be uploaded after the activity ends.')
     from app.services.activity_documents import form_context,form_failure,consume_draft,form_success
     form_context(event,'upload')
-    if 'file' not in request.files:
-        return form_failure(event,'upload',{'file':'Select a supporting evidence file.'})
-    file = request.files['file']
-    if file.filename == '':
+    file = request.files.get('file')
+    if request.form.get('reuse_proposal') == '1':
+        from io import BytesIO
+        from werkzeug.datastructures import FileStorage
+        from app.services.hub_documents import private_file
+        proposal = event.proposal_document or {}
+        if evidence_kind != 'proposal' or request.form.get('category') != 'proposal' or file:
+            abort(400, description='Use the attached proposal only for proposal evidence.')
+        path = private_file(proposal.get('path'))
+        if not path or not proposal.get('name'):
+            abort(409, description='The attached proposal is unavailable. Upload a file instead.')
+        file = FileStorage(BytesIO(path.read_bytes()), filename=proposal['name'])
+    if not file:
         return form_failure(event,'upload',{'file':'Select a supporting evidence file.'})
     category = request.form.get('category', 'photo')
+    if evidence_kind in FORM_KINDS and category != evidence_kind:
+        abort(400, description='Choose the matching evidence form.')
     if activity_ended(event) and category != evidence_kind:
         abort(409, description='The upload must match the missing evidence requirement.')
     try:
@@ -745,7 +747,11 @@ def upload_milestone(event_id):
             decision.reason = None
             decision.decided_by_id = current_user.id
             db.session.flush()
-            decision.document = {'name': secure_filename(file.filename), 'milestone_id': milestone.id}
+            previous = decision.document or {}
+            document = {'name': secure_filename(file.filename), 'milestone_id': milestone.id}
+            if previous.get('correction_requested_at') or previous.get('replaces_milestone_id'):
+                document['replaces_milestone_id'] = previous.get('milestone_id')
+            decision.document = document
         consumed=consume_draft(event,'upload')
         db.session.commit()
     except (OSError,SQLAlchemyError):

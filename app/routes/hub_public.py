@@ -1,11 +1,14 @@
 """Public department submission and private receipt status. No account is required."""
+import hashlib
+import hmac
+import json
 import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from flask import Blueprint, abort, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, redirect, render_template, request, session, url_for
 
 from app.models import db
 from app.models.event import Campus
@@ -42,7 +45,21 @@ def _call(token):
     return ProposalCall.query.filter_by(public_token=token).first_or_404()
 
 
-def _submission(call, values, document, previous=None):
+def _submission_keys(call, values, upload):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: upload.stream.read(65536), b''):
+        digest.update(chunk)
+        if upload.stream.tell() > 10 * 1024 * 1024:
+            raise ValueError('Documents must be 10 MB or smaller.')
+    upload.stream.seek(0)
+    data = json.dumps([call.id, values, digest.hexdigest()], sort_keys=True).encode()
+    key = current_app.secret_key
+    fingerprint = hmac.new(key.encode() if isinstance(key, str) else key, data, hashlib.sha256).hexdigest()
+    receipt = hmac.new(bytes.fromhex(fingerprint), session['proposal_sender'].encode(), hashlib.sha256)
+    return fingerprint, receipt.hexdigest()
+
+
+def _submission(call, values, document, previous=None, receipt_key=None):
     unit = db.session.get(ImplementingUnit, values['unit_id']) if values['unit_id'] else None
     uncatalogued = unit is None
     proposal = DepartmentProposal(
@@ -56,7 +73,7 @@ def _submission(call, values, document, previous=None):
         raw_unit_name=values['raw_unit_name'] if uncatalogued else None,
         college=values['college'] or None, department=values['department'] or None,
         uncatalogued=uncatalogued, unit_verified=False,
-        receipt_token=previous.receipt_token if previous else secrets.token_urlsafe(24),
+        receipt_token=previous.receipt_token if previous else receipt_key or secrets.token_urlsafe(24),
         replaces_id=previous.id if previous else None)
     db.session.add(proposal)
     db.session.flush()
@@ -114,7 +131,11 @@ def _form_context(call, values, errors, heading, previous=None, document_error=N
     affiliations = [name for name in campus_affiliations(campus)
                     if name not in {unit.name for unit in units}]
     year = call.year or (call.memorandum.year if call.memorandum else None)
+    deadline = tracking.correction_deadline(previous) if previous else None
+    if not deadline and call.deadline_at:
+        deadline = call.deadline_at + timedelta(hours=8)
     return dict(call=call, values=values, errors=errors, heading=heading, previous=previous,
+                local_deadline=deadline,
                 campus_name=campus.name if campus else 'Your campus',
                 planning_year=year, units=units, affiliations=affiliations, attempted=attempted)
 
@@ -127,19 +148,42 @@ def submit(token):
         return render_template('public/closed.html', call=call), 410
     if now < (call.opens_at or now):
         return render_template('public/closed.html', call=call), 410
+    session.setdefault('proposal_sender', secrets.token_urlsafe(24))
     if request.method == 'POST':
         if _limited(f'submit:{call.id}:{request.remote_addr or "unknown"}'):
             abort(429, description='Too many submissions. Wait a moment and try again.')
         values = _form_values()
         errors = _validate(values, call)
         try:
-            document, extracted = save_document(request.files.get('proposal'))
+            upload = request.files.get('proposal')
+            if not upload or not upload.filename:
+                raise ValueError('Choose a PDF or DOCX document.')
+            if errors:
+                raise ValueError('Choose the proposal file again after correcting the fields below.')
+            fingerprint, receipt_key = _submission_keys(call, values, upload)
+            tracking.reserve_sqlite_writer()
+            call = ProposalCall.query.filter_by(id=call.id).populate_existing().with_for_update().one()
+            existing = DepartmentProposal.query.filter_by(call_id=call.id, version=1).filter(
+                DepartmentProposal.document['submission_fingerprint'].as_string() == fingerprint
+            ).with_for_update().first()
+            if existing:
+                if not hmac.compare_digest(existing.receipt_token, receipt_key):
+                    errors['proposal'] = ('This proposal has already been submitted. Use the original '
+                                          'receipt or contact your campus coordinator.')
+                    return render_template('public/form.html', **_form_context(
+                        call, values, errors, 'Submit a Department Proposal', attempted=True)), 409
+                return render_template('public/receipt.html', proposal=existing, call=call,
+                    status_url=url_for('public.status', token=existing.receipt_token))
+            if not call.is_open or not call.deadline_at or datetime.utcnow() > call.deadline_at:
+                return render_template('public/closed.html', call=call), 410
+            document, extracted = save_document(upload)
+            document['submission_fingerprint'] = fingerprint
             values['title'] = values['title'] or extracted.get('title', '')
         except ValueError as exc:
             errors['proposal'] = str(exc)
             document = None
         if not errors:
-            proposal = _submission(call, values, document)
+            proposal = _submission(call, values, document, receipt_key=receipt_key)
             notify_campus_coordinators(call.campus_id, 'New department proposal submitted',
                 workflow_message(f'{proposal.reference} v{proposal.version} from {proposal.department_name} is ready for review.',
                     'proposal', proposal.id, call.campus_id), 'workflow', commit=False)
@@ -166,10 +210,7 @@ def status(token):
         DepartmentProposal.version).all()
     doc_token = docs.make_token('proposal', proposal, public=True)
     call = db.session.get(ProposalCall, proposal.call_id)
-    now = datetime.utcnow()
-    revision_open = bool(proposal.status == 'returned' and call and call.is_open
-        and not (call.deadline_at and now > call.deadline_at)
-        and not (proposal.return_deadline and now > proposal.return_deadline))
+    revision_open = tracking.revision_open(proposal, call)
     return render_template('public/status.html', proposal=proposal, versions=versions,
         view_url=docs.viewer_url(doc_token, request.full_path.rstrip('?')),
         download_url=url_for('hub.document_download', token=doc_token),
@@ -182,10 +223,7 @@ def revise(token):
     previous = DepartmentProposal.query.filter_by(receipt_token=token).order_by(
         DepartmentProposal.version.desc()).first_or_404()
     call = db.session.get(ProposalCall, previous.call_id)
-    now = datetime.utcnow()
-    if (previous.status != 'returned' or not call.is_open
-            or now > (call.deadline_at or now)
-            or (previous.return_deadline and now > previous.return_deadline)):
+    if not tracking.revision_open(previous, call):
         return render_template('public/closed.html', call=call, revision=True), 410
     if request.method == 'POST':
         if _limited(f'revise:{previous.id}:{request.remote_addr or "unknown"}'):
@@ -202,8 +240,17 @@ def revise(token):
             values['title'] = previous.title or ''
         upload = request.files.get('proposal')
         document = previous.document
-        if upload and upload.filename:
+        if previous.requires_new_pdf and upload and not upload.filename.lower().endswith('.pdf'):
+            errors['proposal'] = 'Choose a replacement PDF for this correction.'
+        elif upload and upload.filename:
             try:
+                if previous.requires_new_pdf:
+                    original = docs.private_file((previous.document or {}).get('path'))
+                    if original and original.is_file():
+                        content = upload.stream.read(10 * 1024 * 1024 + 1)
+                        upload.stream.seek(0)
+                        if content == original.read_bytes():
+                            raise ValueError('This PDF matches the previous version. Choose the corrected PDF.')
                 document, extracted = save_document(upload)
                 values['title'] = (request.form.get('title', '').strip()
                                    or extracted.get('title', '') or values['title'])
