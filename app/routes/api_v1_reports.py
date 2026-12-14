@@ -199,6 +199,12 @@ def workspace_reports():
         receipt = OvpreiReceipt.query.filter_by(submission_id=selected.id).first()
         selected_row['readiness_checks'] = coordinator_reports.readiness(selected) if editable else []
         if editable:
+            selected_row['draft_url'] = url_for('hub_reports.save_draft', report_id=selected.id)
+            selected_row['draft_revision'] = hub_reports.draft_revision(selected)
+            selected_row['draft_owner'] = current_user.id
+            selected_row['recovery_url'] = url_for('hub_reports.save_recovery', report_id=selected.id)
+            selected_row['recovery'] = hub_reports.recovery_state(
+                selected, current_user.id, selected_row['draft_revision'])
             files, expected, present = hub_reports.draft_inputs(selected)
             snapshot = hub_reports.build_frozen(selected)
             selected_row['preview'] = {key: snapshot[key] for key in (
@@ -335,6 +341,8 @@ def workspace_reports():
                     consolidation_id=consolidation.id, format='pdf') if current_user.role == 'director' else None),
                 xlsx_url=(url_for('hub_reports.consolidation_export',
                     consolidation_id=consolidation.id, format='xlsx') if current_user.role == 'director' else None),
+                zip_url=(url_for('hub_reports.consolidation_export',
+                    consolidation_id=consolidation.id, format='zip') if current_user.role == 'director' else None),
                 csv_url=(url_for('hub_reports.consolidation_export',
                     consolidation_id=consolidation.id, format='csv') if current_user.role == 'director' else None))
 
@@ -458,12 +466,12 @@ def workspace_analytics():
 
     import statistics
     from datetime import datetime
-    from sqlalchemy import extract, or_
+    from sqlalchemy import extract
     from app.models.simple_hub import (ProposalCall, DepartmentProposal,
                                        ProposalMasterlist, ProposalMasterlistItem)
 
     call_ids = [row.id for row in ProposalCall.query.filter(
-        or_(ProposalCall.year == year, ProposalCall.year.is_(None)))]
+        hub_tracking.call_cycle() == year)]
     proposal_query = DepartmentProposal.query.filter(
         DepartmentProposal.call_id.in_(call_ids or [-1]))
     if campus:
@@ -556,6 +564,7 @@ def workspace_analytics():
     drilldowns = records(filters, campus, proposals, ended, endorsed['attendance_verified']) if coordinator else None
     response = jsonify(
         year=year, quarter=quarter, campus_id=campus,
+        year_options=hub_reports.reporting_years(year, now.year, campus),
         activity_categories=category_choices(),
         campus_name=(current_user.campus.name if coordinator and current_user.campus else None),
         campuses=[dict(id=row.id, name=row.name) for row in campuses],

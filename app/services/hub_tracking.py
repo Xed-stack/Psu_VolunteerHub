@@ -1,11 +1,12 @@
 """Automatic tracking and approval coverage for the Simple Hub proposal flow."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import url_for
 from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models import db
+from app.services.activity_workflow import local_now
 from app.models.event import Campus
 from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
                                    ProposalMasterlist, ProposalMasterlistItem, ApprovalRecord, HubActivityLink,
@@ -178,7 +179,7 @@ def visible_records(user, limit=50):
             url = url_for('hub.call_detail', call_id=row.id)
         elif name == 'ProposalCall':
             if user.role in ('director', 'admin'):
-                year = row.year or (row.memorandum.year if row.memorandum else None)
+                year = cycle_for(row)
                 url = url_for('workspaces.annual', tab='submissions',
                               year=year, call_id=row.id)
             else:
@@ -270,6 +271,44 @@ def masterlist_readiness(masterlist):
     return dict(checks=checks, can_endorse=masterlist.status == 'draft' and all(row['ok'] for row in checks))
 
 
+def _local_year(timestamp):
+    """Convert a UTC timestamp to its Philippine year on SQLite and MySQL."""
+    rollover = db.and_(db.extract('month', timestamp) == 12,
+                       db.extract('day', timestamp) == 31,
+                       db.extract('hour', timestamp) >= 16)
+    return db.extract('year', timestamp) + db.case((rollover, 1), else_=0)
+
+
+def memorandum_year():
+    recorded = db.func.coalesce(CallMemorandum.released_at, CallMemorandum.created_at)
+    return db.func.coalesce(CallMemorandum.year, _local_year(recorded))
+
+
+def call_cycle():
+    """Resolve legacy calls without counting them in every reporting year."""
+    related_year = db.select(memorandum_year()).where(
+        CallMemorandum.id == ProposalCall.memorandum_id).correlate(ProposalCall).scalar_subquery()
+    recorded = db.func.coalesce(ProposalCall.opens_at, ProposalCall.created_at)
+    return db.func.coalesce(ProposalCall.year, related_year, _local_year(recorded))
+
+
+def memo_cycle(memo):
+    return memo.year or ((memo.released_at or memo.created_at) + timedelta(hours=8)).year
+
+
+def cycle_for(call):
+    if call.year:
+        return call.year
+    if call.memorandum:
+        return memo_cycle(call.memorandum)
+    return ((call.opens_at or call.created_at) + timedelta(hours=8)).year
+
+
+def call_published(year):
+    return CallMemorandum.query.filter(memorandum_year() == year,
+        CallMemorandum.status.in_(['released', 'published'])).first() is not None
+
+
 def next_reference(model, prefix, year=None):
     """Choose a reference while holding a lock until the caller commits its insert."""
     from app.models.user import SystemSetting
@@ -287,7 +326,7 @@ def next_reference(model, prefix, year=None):
         lock = insert(lock_table).values(key=lock_key, value='')
         db.session.execute(lock.on_duplicate_key_update(value=lock_table.c.value))
 
-    stem = f'{prefix}-{year or datetime.utcnow().year}'
+    stem = f'{prefix}-{year or local_now().year}'
     # Use a current read on MySQL, even if this transaction has read other rows.
     used = set(db.session.scalars(db.select(model.reference)
         .where(model.reference.like(stem + '-%')).with_for_update()))

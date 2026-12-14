@@ -202,8 +202,10 @@ def workspace_overview():
         reporting.append(dict(campus=row['campus'], status=status,
             deadline=row['deadline'], url=_url(row['url'], filters)))
 
+    from app.services.coordinator_home import attendance_reminders
+    reminders = attendance_reminders(campus_id, now) if current_user.role == 'coordinator' else []
     response = jsonify(
-        role=current_user.role,
+        role=current_user.role, attendance_reminders=reminders,
         scope=dict(campus_id=campus_id, campus_name=campus_name,
                    label=campus_name or 'All campuses'),
         period=dict(year=year, quarter=quarter, label=f'Q{quarter} {year}',

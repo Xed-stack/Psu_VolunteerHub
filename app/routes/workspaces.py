@@ -42,9 +42,9 @@ def _home_context(year, campus_id, quarter=0):
     queues = hub_tracking.feed(current_user, limit=6)
 
     proposals = DepartmentProposal.query.join(ProposalCall).filter(
-        ProposalCall.year == year).all()
+        hub_tracking.call_cycle() == year).all()
     masterlists = ProposalMasterlist.query.join(ProposalCall).filter(
-        ProposalCall.year == year).all()
+        hub_tracking.call_cycle() == year).all()
     coordinators = {row.campus_id: row.name for row in User.query.filter_by(
         role='coordinator').all() if row.campus_id}
     commitments = {row['campus']: row['note'] for row in comparison['commitments']}
@@ -115,15 +115,14 @@ def home():
     elif current_user.role == 'director':
         from app.services.director_home import overview
         context['director_home'] = overview(campus_id, year, quarter, context['comparison'])
-    from app.models.simple_hub import CallMemorandum
-    annual_call_2027_published = CallMemorandum.query.filter(
-        CallMemorandum.year == 2027,
-        CallMemorandum.status.in_(['released', 'published'])).first() is not None
+    elif current_user.role == 'admin':
+        from app.services import hub_reports, hub_tracking
+        context.update(cycle_years=hub_reports.reporting_years(year, local_now().year, campus_id),
+                       call_published=hub_tracking.call_published(year))
     template = ('workspaces/director_home.html' if current_user.role == 'director' else
                 'workspaces/home.html' if is_director else 'workspaces/coordinator_home.html')
     return render_template(template, ui_page_title='Home',
         campus_id=campus_id, year=year, quarter=quarter, is_director=is_director,
-        annual_call_2027_published=annual_call_2027_published,
         **context)
 
 

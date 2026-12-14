@@ -582,17 +582,19 @@ def attendance():
     if request.method == 'POST':
         event_id = request.form.get('event_id', type=int)
         from app.services.activity_workflow import attendance_changes, attendance_conflict
+        from app.services import hub_tracking, roster_identity
         reg_ids, statuses, expected = attendance_changes(request.form)
+        hub_tracking.reserve_sqlite_writer()
         selected_event = Event.query.filter_by(
             id=event_id, campus_id=current_user.campus_id).populate_existing().with_for_update().first()
         if selected_event is None:
             abort(403)
+        mixed = request.form.get('roster') == 'all' and 'attendance_changes' in request.form
+        scope = () if mixed else (Registration.user_id.isnot(None), Registration.external_participant_id.is_(None))
         registrations_by_id = {
             registration.id: registration
             for registration in Registration.query.filter(
-                Registration.id.in_(reg_ids or [-1]),
-                Registration.user_id.isnot(None),
-                Registration.external_participant_id.is_(None),
+                Registration.id.in_(reg_ids or [-1]), *scope,
                 Registration.event_id == selected_event.id,
                 Registration.status != 'cancelled',
             ).options(joinedload(Registration.attendance_record)).populate_existing().with_for_update().all()
@@ -608,7 +610,8 @@ def attendance():
             flash(ATTENDANCE_HOURS, 'error')
             from app.ui import roster_link
             return redirect(roster_link('coordinator.attendance', selected_event.id))
-        activity_ended = now >= (selected_event.end_date or selected_event.date)
+        if roster_identity.repeated_presence(selected_event.id, dict(zip(reg_ids, statuses))):
+            return jsonify(error='Two attended entries share an email. Review the roster. No marks saved.'), 409
         registration_updates, attendance_updates, attendance_inserts = [], [], []
         for i, reg_id in enumerate(reg_ids):
             reg = registrations_by_id[int(reg_id)]
@@ -619,12 +622,13 @@ def attendance():
                 continue
             if status not in {'present', 'absent'}:
                 abort(400)
-            registration_updates.append(dict(id=reg.id, status='confirmed'))
+            if reg.external_participant_id is None:
+                registration_updates.append(dict(id=reg.id, status='confirmed'))
             existing = reg.attendance_record
             if existing:
                 attendance_updates.append(dict(id=existing.id, status=status))
             else:
-                attendance_inserts.append(dict(registration_id=reg.id, user_id=reg.user_id,
+                attendance_inserts.append(dict(registration_id=reg.id, user_id=None if reg.external_participant_id else reg.user_id,
                                               event_id=reg.event_id, status=status))
         for model, changes in ((Registration, registration_updates), (Attendance, attendance_updates)):
             if changes:
@@ -638,15 +642,12 @@ def attendance():
             abort(409, description='Attendance closed before your changes were saved.')
         db.session.commit()
         flash('Attendance saved. Recorded presence confirms participation when the activity ends.', 'success')
+        from app.ui import roster_workspace_url, vite_entry
+        destination = roster_workspace_url(selected_event, 'attendance')
         if request.accept_mimetypes.best == 'application/json':
-            return jsonify(redirect_url=url_for('workspaces.activities', tab='all', year=selected_event.date.year,
-                record=event_id, detail='attendance', view='react',
-                **({'roster': 'external'} if request.form.get('roster') == 'external' else {})))
-        from app.ui import vite_entry
+            return jsonify(redirect_url=destination)
         if vite_entry('ui/activities/main.tsx'):
-            return redirect(url_for('workspaces.activities', tab='all', year=selected_event.date.year,
-                record=event_id, detail='attendance', view='react',
-                **({'roster': 'external'} if request.form.get('roster') == 'external' else {})))
+            return redirect(destination)
         from app.ui import roster_link
         return redirect(roster_link('coordinator.attendance', event_id, activity_search=search))
     attendance_opens_at = attendance_start(selected_event) if selected_event else None

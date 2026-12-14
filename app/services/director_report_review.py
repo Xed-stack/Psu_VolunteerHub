@@ -37,6 +37,44 @@ def _decision(entry):
                 note=entry.action, recorded_at=entry.created_at.isoformat() if entry.created_at else None)
 
 
+def _revision_changes(report):
+    if not report.replaces_id:
+        return None
+    old = HubReport.query.filter_by(id=report.replaces_id, reference=report.reference,
+                                   campus_id=report.campus_id).first()
+    if not old or not old.frozen or not report.frozen:
+        return None
+
+    def fields(snapshot):
+        for section in ('expected', 'actual'):
+            for key, value in (snapshot.get(section) or {}).items():
+                yield f"{section.title()} · {key.replace('_', ' ')}", value
+        for key, form in (snapshot.get('form_statuses') or {}).items():
+            label = hub_reports.FORM_LABELS.get(key, key)
+            yield f'Form · {label}', [form.get('status'), form.get('reason'), (form.get('document') or {}).get('name')]
+        for entry in snapshot.get('exclusions') or []:
+            yield f"Excluded activity {entry.get('activity_id')}", entry.get('reason')
+        for entry in snapshot.get('activities') or []:
+            label = entry.get('reference') or str(entry.get('activity_id'))
+            for key in ('title', 'start', 'category', 'categories', 'conducted', 'participated',
+                        'beneficiary_encounters', 'recorded_present', 'distinct_person_supported'):
+                yield f"{label} · {key.replace('_', ' ')}", entry.get(key)
+            for kind, file in (entry.get('evidence_versions') or {}).items():
+                yield f"{label} · {hub_reports.FORM_LABELS.get(kind, kind)}", [file.get('name'), file.get('version')]
+
+    def show(value):
+        if isinstance(value, list):
+            return ' · '.join(str(item) for item in value if item is not None and item != '') or 'None'
+        if isinstance(value, bool):
+            return 'Yes' if value else 'No'
+        return 'None' if value is None or value == '' else str(value)
+
+    before, after = dict(fields(old.frozen)), dict(fields(report.frozen))
+    return dict(version=old.version, rows=[
+        dict(label=key, before=show(before.get(key)), after=show(after.get(key)))
+        for key in sorted(before.keys() | after.keys()) if before.get(key) != after.get(key)])
+
+
 def describe(report, can_return=False):
     saved = report.frozen or {}
     findings, checks, activities = [], [], []
@@ -105,6 +143,7 @@ def describe(report, can_return=False):
         endorsed_by=next((row['actor'] for row in history if row['version'] == report.version and row['action'] == 'report_endorsed'), None),
         deadline=dict(label=deadline.get('label'), reference=deadline.get('reference')),
         findings=findings, checks=checks, history=history, activities=activities,
+        revision=_revision_changes(report),
         can_consolidate=not source_error and not findings,
         consolidation_note=source_error,
         return_url=url_for('hub_reports.return_report', report_id=report.id) if can_return and report.status == 'endorsed' else None,

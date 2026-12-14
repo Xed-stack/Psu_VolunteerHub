@@ -109,10 +109,9 @@ def workspace_proposals():
                  for row in Campus.query.order_by(Campus.name).all()]
                 if current_user.role in ('director', 'admin') else [])
     campus_names = {row.id: row.name for row in Campus.query.all()}
-    call_query = ProposalCall.query.filter(
-        db.or_(ProposalCall.year == year,
-               db.and_(ProposalCall.year.is_(None),
-                       ProposalCall.memorandum.has(CallMemorandum.year == year))))
+    memo_year = tracking.memorandum_year()
+    call_year = tracking.call_cycle()
+    call_query = ProposalCall.query.filter(call_year == year)
     if campus_id:
         call_query = call_query.filter_by(campus_id=campus_id)
     call_options = [dict(id=row.id,
@@ -123,13 +122,6 @@ def workspace_proposals():
     call_form = None
     filter_counts = {}
     masterlist_options = []
-    memo_year = db.func.coalesce(CallMemorandum.year,
-        db.extract('year', CallMemorandum.released_at), db.extract('year', CallMemorandum.created_at))
-    related_memo_year = db.select(memo_year).where(
-        CallMemorandum.id == ProposalCall.memorandum_id).scalar_subquery()
-    call_year = db.func.coalesce(ProposalCall.year, related_memo_year,
-        db.extract('year', ProposalCall.opens_at), db.extract('year', ProposalCall.created_at))
-
     if tab == 'call':
         memos = CallMemorandum.query.filter(memo_year == year).order_by(
             CallMemorandum.id.desc()).all()
@@ -196,7 +188,7 @@ def workspace_proposals():
                 returned=sum(status == 'returned' for status in statuses),
                 rejected=sum(status == 'rejected' for status in statuses))
             rows.append(dict(id=memo.id, reference=memo.reference, version=memo.version,
-                title=memo.title, year=memo.year, target_campuses=sorted(targets),
+                title=memo.title, year=year, target_campuses=sorted(targets),
                 submission_summary=submission_summary,
                 status_label='Published' if memo.status == 'released' else memo.status.replace('_', ' ').title(),
                 planning_reference_title=memo.planning_reference_title,
@@ -263,7 +255,7 @@ def workspace_proposals():
                         tab='call', year=year, record=memo.id, view='react')),
                     download_url=url_for('hub.document_download', token=token))
             selected = dict(kind='call', id=memo.id, reference=memo.reference,
-                version=memo.version, title=memo.title, year=memo.year,
+                version=memo.version, title=memo.title, year=year,
                 status_label='Published' if memo.status == 'released' else memo.status.replace('_', ' ').title(),
                 target_campuses=[campus_names.get(identity, 'Campus unavailable') for identity in target_ids],
                 target_campus_ids=target_ids, call_actions=call_actions,
@@ -600,10 +592,9 @@ def workspace_proposals():
         reporting_deadline = deadline_for(campus_id, year)['label']
 
     if current_user.role == 'coordinator':
-        cycle_years = sorted({year, local_now().year, local_now().year + 1} | {
-            row.year or (row.memorandum.year if row.memorandum else None)
-            for row in ProposalCall.query.filter_by(campus_id=campus_id)
-            if row.year or (row.memorandum and row.memorandum.year)}, reverse=True)
+        years = {int(value) for value, in db.session.query(call_year).select_from(ProposalCall)
+                 .filter(ProposalCall.campus_id == campus_id).distinct() if value is not None}
+        cycle_years = sorted(years | {year, now.year, now.year + 1}, reverse=True)
     response = jsonify(role=current_user.role,
         cycle_years=cycle_years, reporting_deadline=reporting_deadline,
         next_annual_call=next_annual_call,

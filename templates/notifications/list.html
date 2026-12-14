@@ -15,6 +15,15 @@
       <a class="inbox-help" href="{{ url_for('help_page', slug='notifications') }}">Notification Help</a>
     </div>
   </header>
+  {% if attendance_reminders %}
+  <section aria-labelledby="attendance-reminders">
+    <h2 id="attendance-reminders">Attendance reminders</h2>
+    {% for reminder in attendance_reminders %}
+      <p><a class="btn btn--outline" href="{{ reminder.url }}">{{ reminder.title }} · {{ reminder.missing }} unmarked</a>
+        {{ reminder.when }} (Philippine time)</p>
+    {% endfor %}
+  </section>
+  {% endif %}
   <nav class="inbox-tabs" aria-label="Notification Views">
     <a href="{{ url_for('notifications.list_notifications', view='all') }}" {% if view == 'all' %}aria-current="page"{% endif %}>All</a>
     <a href="{{ url_for('notifications.list_notifications', view='unread') }}" {% if view == 'unread' %}aria-current="page"{% endif %}>Unread <span class="inbox-count">{{ unread }}</span></a>

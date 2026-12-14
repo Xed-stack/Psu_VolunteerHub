@@ -39,8 +39,8 @@ def workspace():
     if not current_user.is_authenticated:
         return _error('Sign in to view saved drafts.', 401)
     rows = FormDraft.query.filter_by(
-        user_id=current_user.id, campus_id=current_user.campus_id).order_by(
-        FormDraft.updated_at.desc()).limit(250).all()
+        user_id=current_user.id, campus_id=current_user.campus_id).filter(
+        ~FormDraft.key.startswith('report-recovery:')).order_by(FormDraft.updated_at.desc()).limit(250).all()
 
     def draft_row(row):
         payload = row.payload or {}
@@ -56,6 +56,8 @@ def workspace():
         if key == 'activity:new':
             kind = 'Activities'
             title = payload.get('title') or 'New activity'
+            if isinstance(title, list):
+                title = title[0] if title else 'New activity'
             proposal_id = payload.get('_hub_proposal_id')
             missing = [name for name in ('title', 'description', 'date', 'location', 'category')
                        if not payload.get(name)]
@@ -68,7 +70,7 @@ def workspace():
             path = key[5:]
             endpoint = None
             try:
-                endpoint, _ = current_app.url_map.bind('').match(urlsplit(path).path, method='GET')
+                endpoint, values = current_app.url_map.bind('').match(urlsplit(path).path, method='GET')
             except HTTPException:
                 endpoint = None
             label = LABELS.get(endpoint, 'Unfinished Form')
@@ -82,6 +84,10 @@ def workspace():
                 blockers = 'Report draft not yet endorsed'
                 exclusions = 'Campus-private until endorsed'
             resume_url = path
+            if endpoint in ('workspace.partners', 'workspace.partner', 'workspace.activity_documents'):
+                destination = {'workspace.partners': 'workspace.partner_new',
+                               'workspace.partner': 'workspace.agreement_new'}.get(endpoint, endpoint)
+                resume_url = url_for(destination, resume=key, **values)
 
         campus = db.session.get(Campus, row.campus_id)
         return dict(id=row.id, key=key, type=kind, title=title, reference=reference,

@@ -1,0 +1,155 @@
+PAGE 1:\n
+Director
+Coordinator
+Department
+(No Account)
+Start
++
+Director issues memorandum
+for proposals
+Coordinator receives memorandum
+Issue campus memorandum and set deadline
+Open public proposal submission portal
+Department accesses public link
+Provide department information and submit proposal PDF
+Coordinator receives proposals
+Legend
+Director
+☐ Coordinator
+☐ Department
+☐ Volunteer
+☐ Data Analytics
+Rejection
+Coordinator
+Director
+Coordinator
+Volunteer
+Coordinator
+Coordinator
+Director
+Valid
+proposal?
+No
+Return or
+reject proposal
+Yes
+Accept proposal and consolidate masterlist
+Endorse masterlist to Director
+Director receives endorsed masterlist
+In-house review of proposal PDFs
+Approved?
+Yes
+Send approval notification
+Coordinator receives approval
+Create and publish activity
+수
+No
+Volunteer views published activity and registers
+Manage registrations
+Volunteer participates in the activity
+Record attendance and complete activity
+Upload narrative or terminal report
+Γ7
+Generate quarterly report
+Review results and attachments
+Endorse
+report?
+Yes
+No
+Director receives endorsed quarterly report
+Review campus accomplishments
+Consolidated analytics and decision-making
+End
+Keep report
+private
+\nPAGE 2:\nDirector Workflow
+Start
+Login
+Director Dashboard
+Create and release memorandum
+Distribute to campus
+coordinators
+Receive endorsed proposal
+masterlist
+Review proposal PDFs
+Approve proposal?
+No
+Yes
+Reject proposal
+Approve proposal
+Notify coordinator
+Wait for activity implementation
+Receive endorsed quarterly
+reports
+Review campus accomplishments
+Consolidated data analytics
+Evaluation and decision-making
+End
+Volunteer Workflow
+Start
+Has account?
+No
+Create account
+Yes
+Login
+Volunteer Dashboard
+Browse published activities
+View activity details
+No
+Interested?
+Yes
+Register for activity
+Participate in activity
+Coordinator records attendance
+View participation history
+End
+\nPAGE 3:\nCoordinator Workflow
+Start
+Login
+Coordinator Dashboard
+Receive Director memorandum
+Create departmental
+Set submission deadline
+Open public proposal submission
+Collect department proposals
+Valid proposal?
+Accept proposal
+Reject proposal
+Consolidate proposal masterlist
+Endorse masterlist to Director
+Director approved?
+No
+Mark proposal rejected
+Create activity details
+Publish activity
+Manage volunteer registrations
+Conduct activity
+Record attendance
+Complete activity
+Upload narrative or terminal
+report
+Generate quarterly report
+Review data and attachments
+Endorse report?
+Submit report to Director
+Save private report
+End
+\nPAGE 4:\n
+Department Workflow
+Start
+Receive call for proposals
+Access public submission link
+Submission still open?
+No
+Yes
+Enter department information
+Submission unavailable
+End
+Upload proposal PDF
+No
+Required fields complete?
+Yes
+Submit proposal
+Receive submission confirmation
+Proposal forwarded to
+Coordinator

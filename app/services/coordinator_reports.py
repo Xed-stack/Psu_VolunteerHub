@@ -1,7 +1,7 @@
 """Coordinator report presentation using existing endorsement rules and saved versions."""
 from app.models import db
 from app.models.simple_hub import HubReport, ProposalCall
-from app.services import hub_reports
+from app.services import hub_reports, hub_tracking
 from app.services.activity_workflow import local_now
 
 
@@ -41,8 +41,8 @@ def progress(campus_id, year):
         else:
             activities.update(item.activity_id for item in report.items
                               if item.activity_id not in hub_reports.excluded_ids(report))
-    calls = ProposalCall.query.filter_by(campus_id=campus_id).order_by(ProposalCall.id.desc()).all()
-    call = next((row for row in calls if (row.year or (row.memorandum.year if row.memorandum else None)) == year), None)
+    call = ProposalCall.query.filter_by(campus_id=campus_id).filter(
+        hub_tracking.call_cycle() == year).order_by(ProposalCall.id.desc()).first()
     return dict(actual=len(activities), target=call.campus_commitment if call else None,
                 endorsed_reports=len(released))
 

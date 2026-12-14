@@ -10,7 +10,10 @@ import './coordinator.css';
 import { DirectorReportReview } from './DirectorReportReview';
 import { DirectorReportsBoard, type DirectorDirectory } from './DirectorReportsBoard';
 
-export type Report = { id: number; reference: string; version: number; title: string;
+export type RecoveryEntries = [string, [string, string][]][];
+export type Report = {
+  recovery_url?: string; recovery?: {entries: RecoveryEntries; token: string} | null;
+  draft_url?: string; draft_owner?: number; draft_revision?: string; id: number; reference: string; version: number; title: string;
   campus: string; scope: string; year: number; quarter: number | null; status: string;
   saved_on: string | null; endorsed_on: string | null; submitted_on: string | null;
   receipt_recorded: boolean; url: string; selection_url: string;
@@ -154,7 +157,7 @@ function ReportsApp() {
       filters={filters} csrf={csrf} backUrl={backToReports()} />;
   }
   if (screen === 'reports' && data) {
-    if (role === 'coordinator') return <CoordinatorReports data={data} filters={filters} apply={apply} csrf={csrf} backUrl={backToReports()} onRefresh={() => setRefresh(value => value + 1)} editor={selected?.status === 'Draft' ? <ReportEditor key={selected.id} report={selected} csrf={csrf} /> : null} />;
+    if (role === 'coordinator') return <CoordinatorReports data={data} filters={filters} apply={apply} csrf={csrf} backUrl={backToReports()} onRefresh={() => setRefresh(value => value + 1)} editor={selected?.status === 'Draft' ? <ReportEditor key={selected.draft_revision || selected.id} report={selected} csrf={csrf} /> : null} />;
     return <div className="reports-workspace" aria-busy={busy}>
       <DirectorReportsBoard data={data} filters={filters} apply={apply} />
       {selected && <section className="reports-inline-detail" aria-label="Selected campus report">
@@ -586,7 +589,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
           <label>Reason<input name={`forms.${kind}.reason`} maxLength={2000} defaultValue={report.form_statuses[kind]?.reason || ''} /></label>
           {report.reuse_options?.[kind]?.length && <label>Use activity document
             <select name={`forms.${kind}.reuse`} value={reuse[kind] || ''}
-              onChange={event => setReuse({...reuse, [kind]: event.target.value})}>
+              onChange={event => { const value = event.target.value; setReuse(previous => ({...previous, [kind]: value})); }}>
               <option value="">{report.form_urls[kind] ? 'Keep current file or upload a replacement' : 'Upload a new file'}</option>
               {report.reuse_options[kind].map(file => <option key={file.id} value={file.id}>{file.label}</option>)}
             </select></label>}

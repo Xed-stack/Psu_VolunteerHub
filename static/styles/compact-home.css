@@ -58,8 +58,8 @@
 .coordinator-home .ch-table tbody td, .coordinator-home .ch-table tbody th { padding: 14px 16px; overflow-wrap: anywhere; }
 .coordinator-home .ch-table tbody tr:first-child th, .coordinator-home .ch-table tbody tr:first-child td { border-top: 0; }
 .coordinator-home .ch-table .actions { display: table-cell; }
-.coordinator-home .ch-table .actions a { min-height: 44px; background: white; }
-.coordinator-home .ch-table .actions a.co-home-primary { background: #00408b; color: white; border-color: #00408b; }
+.coordinator-home .ch-table .actions :is(a, button) { min-height: 44px; background: white; }
+.coordinator-home .ch-table .actions :is(a, button).co-home-primary { background: #00408b; color: white; border-color: #00408b; }
 .coordinator-home .ch-table td strong { font-weight: 600; }
 .co-home-ref { display: block; color: #00408b; font-size: 12px; margin-bottom: 4px; }
 .coordinator-home a { text-underline-offset: 3px; }
@@ -149,8 +149,8 @@
 .ch-filter select:focus-visible { outline: 2px solid #00408b; outline-offset: 1px; }
 .ch-hint { margin: 0; color: #424752; font: 400 12px/16px Inter, sans-serif; }
 .ch-table .actions { text-align: right; }
-.ch-table .actions a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border: 1px solid #c2c6d4; border-radius: 8px; color: #00408b; font: 600 12px/16px Inter, sans-serif; text-decoration: none; }
-.ch-table .actions a:hover { border-color: #00408b; }
+.ch-table .actions :is(a, button) { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border: 1px solid #c2c6d4; border-radius: 8px; color: #00408b; font: 600 12px/16px Inter, sans-serif; text-decoration: none; }
+.ch-table .actions :is(a, button):hover { border-color: #00408b; }
 .ch-target { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 24px; padding: 20px 24px; border-radius: 12px; background: #001a41; color: #fff; }
 .ch-target-kicker { margin: 0 0 6px; color: #afc3e8; font: 700 11px/16px Inter, sans-serif; letter-spacing: .6px; }
 .ch-target h2 { margin: 0 0 4px; color: #fff; font: 600 20px/28px Inter, sans-serif; }

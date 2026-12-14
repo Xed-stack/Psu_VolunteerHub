@@ -555,11 +555,11 @@ function AdminWorkspace({ data }: { data: StaffData }) {
 
   return <div className="ad-board">
     <div className="ad-head">
-      <div><div className="ad-eyebrow"><span className="ad-badge">Director &amp; Admin Scope</span>
-        <span>An Admin-only account does not gain proposal approval authority.</span></div>
-        <h2>Administrator Workspace</h2></div>
+      <div><div className="ad-eyebrow"><span className="ad-badge">Director access</span>
+        <span>Manage accounts, system settings, and activity logs.</span></div>
+        <h2>Director administration</h2></div>
     </div>
-    <nav className="ad-tabs" aria-label="Administrator Sections">{tabs.map(([key, label]) =>
+    <nav className="ad-tabs" aria-label="Director administration sections">{tabs.map(([key, label]) =>
       <a key={key} href={sectionLink({ tab: key })} aria-current={tab === key ? 'page' : undefined}>{label}</a>)}
     </nav>
 
@@ -797,7 +797,7 @@ function Drafts({ data }: { data: StaffData }) {
 
 function screenTitle(screen: string) {
   return ({ partners: 'Partners & MOAs', aop: 'AOP Goals', management: 'Management',
-    help: 'Help and Guides', admin: 'Administrator', drafts: 'Saved Drafts' } as Record<string, string>)[screen] || 'Workspace';
+    help: 'Help and Guides', admin: 'Director administration', drafts: 'Saved Drafts' } as Record<string, string>)[screen] || 'Workspace';
 }
 
 if (root) createRoot(root).render(<StaffApp />);

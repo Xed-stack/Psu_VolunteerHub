@@ -63,7 +63,7 @@ def _submission(call, values, document, previous=None, receipt_key=None):
     unit = db.session.get(ImplementingUnit, values['unit_id']) if values['unit_id'] else None
     uncatalogued = unit is None
     proposal = DepartmentProposal(
-        reference=tracking.next_reference(DepartmentProposal, 'DP'),
+        reference=tracking.next_reference(DepartmentProposal, 'DP', year=tracking.cycle_for(call)),
         version=(previous.version + 1) if previous else 1,
         call_id=call.id, campus_id=call.campus_id,
         department_name=values['department_name'], proponent=values['proponent'],
@@ -130,7 +130,7 @@ def _form_context(call, values, errors, heading, previous=None, document_error=N
         ImplementingUnit.kind, ImplementingUnit.name).all()
     affiliations = [name for name in campus_affiliations(campus)
                     if name not in {unit.name for unit in units}]
-    year = call.year or (call.memorandum.year if call.memorandum else None)
+    year = tracking.cycle_for(call)
     deadline = tracking.correction_deadline(previous) if previous else None
     if not deadline and call.deadline_at:
         deadline = call.deadline_at + timedelta(hours=8)

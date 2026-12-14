@@ -5,7 +5,7 @@ import './consolidation.css';
 type Source = { reference: string; version: number; campus: string; campus_id: number; period: string; activity_count: number | null; url: string | null };
 export type SavedPackage = { id: number; reference: string; version: number; year: number;
   quarter: number | null; status: string; frozen: Record<string, any>; sources: Source[];
-  endorse_url: string | null; workflow_url: string | null; pdf_url: string | null; xlsx_url: string | null; csv_url: string | null;
+  endorse_url: string | null; workflow_url: string | null; pdf_url: string | null; xlsx_url: string | null; csv_url: string | null; zip_url?: string | null;
   receipt_urls: null | { name: string; file: string; view: string; download: string } };
 const value = (n: unknown) => n === null || n === undefined || n === '' ? 'Not recorded' : typeof n === 'number' ? n.toLocaleString() : String(n);
 const date = (s: string) => s ? new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(s)) : 'Not recorded';

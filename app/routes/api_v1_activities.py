@@ -216,10 +216,13 @@ def workspace_activities():
             summary = dict(registered=noncancelled.count(),
                 external=noncancelled.filter(Registration.external_participant_id.isnot(None)).count(),
                 present=noncancelled.filter(Registration.attendance_record.has(Attendance.status == 'present')).count())
+            full_roster = (detail == 'attendance' and role == 'coordinator'
+                       and request.args.get('roster_view') == 'interactive')
+            unified = role == 'coordinator' and request.args.get('roster') == 'all'
             external_attendance = request.args.get('roster') == 'external'
             attendance_counts = None
             if detail == 'attendance':
-                roster_query = noncancelled.filter(Registration.external_participant_id.isnot(None)
+                roster_query = noncancelled if unified else noncancelled.filter(Registration.external_participant_id.isnot(None)
                     if external_attendance else Registration.user_id.isnot(None))
                 if role == 'coordinator':
                     totals = roster_query.outerjoin(Attendance, Attendance.registration_id == Registration.id).with_entities(
@@ -234,15 +237,16 @@ def workspace_activities():
                 abort(400, description='Choose a valid attendance filter.')
             if role != 'coordinator' and (roster_search or attendance_filter or registration_filter):
                 abort(403)
-            full_roster = detail == 'attendance' and role == 'coordinator' and request.args.get('roster_view') == 'interactive'
             if registration_filter and not full_roster:
                 roster_query = roster_query.filter(Registration.status == registration_filter)
             if roster_search and not full_roster:
                 roster_query = roster_query.filter(or_(
                     Registration.user.has(or_(User.name.icontains(roster_search, autoescape=True),
+                                               User.id_number.icontains(roster_search, autoescape=True),
                                                User.email.icontains(roster_search, autoescape=True))),
                     Registration.external_participant.has(or_(
                         ExternalParticipant.name.icontains(roster_search, autoescape=True),
+                        ExternalParticipant.id_number.icontains(roster_search, autoescape=True),
                         ExternalParticipant.email.icontains(roster_search, autoescape=True)))))
             if attendance_filter and not full_roster:
                 roster_query = roster_filter(roster_query, attendance_filter, selected, now)
@@ -250,7 +254,7 @@ def workspace_activities():
             page_size = max(1, total) if full_roster else 5
             if full_roster:
                 roster_query = roster_query.options(selectinload(Registration.attendance_record),
-                    selectinload(Registration.external_participant if external_attendance else Registration.user))
+                    selectinload(Registration.external_participant), selectinload(Registration.user))
             pages = max(1, (total + page_size - 1) // page_size)
             detail_page = min(detail_page, pages)
             registrations = roster_query.order_by(Registration.id.desc()).offset(
@@ -261,6 +265,7 @@ def workspace_activities():
                 mark = state(row, now)
                 return dict(id=row.id,
                     student_id=row.user.id_number if full_roster and not external_attendance and row.user else None,
+                    external_reference=(row.external_participant.id_number if full_roster and unified and row.external_participant else None),
                     name=(row.participant.name if row.participant and row.participant.name else
                           'External participant' if row.external_participant_id else 'Volunteer'),
                     email=(row.participant.email if row.participant else None),
@@ -314,6 +319,7 @@ def workspace_activities():
             for row in noncancelled.order_by(Registration.id.desc()).limit(25).all():
                 mark = attendance_state(row, now)
                 roster.append(dict(id=row.id,
+                    external_reference=(row.external_participant.id_number if full_roster and unified and row.external_participant else None),
                     name=(row.participant.name if row.participant and row.participant.name else
                           'External participant' if row.external_participant_id else 'Volunteer'),
                     kind='External participant' if row.external_participant_id else 'PSU volunteer',

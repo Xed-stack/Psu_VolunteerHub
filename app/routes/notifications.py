@@ -41,6 +41,7 @@ def guidance_content(note):
         unavailable = dict(text='This workflow item is unavailable. Open the relevant workspace for current records.', url=None)
         try:
             from app.models.simple_hub import DepartmentProposal, ProposalMasterlist, HubReport
+            from app.services.hub_tracking import cycle_for
             payload = json.loads(note.message)
             record_id = payload['record_id']
             campus_id = payload['campus_id']
@@ -52,7 +53,7 @@ def guidance_content(note):
                 row = db.session.get(DepartmentProposal, record_id)
                 if not row or row.campus_id != campus_id or current_user.role != 'coordinator' or current_user.campus_id != campus_id:
                     return unavailable
-                link = url_for('workspaces.annual', tab='submissions', year=row.call.year,
+                link = url_for('workspaces.annual', tab='submissions', year=cycle_for(row.call),
                                call_id=row.call_id, record=row.id, view='react')
             elif kind == 'masterlist':
                 row = db.session.get(ProposalMasterlist, record_id)
@@ -64,7 +65,7 @@ def guidance_content(note):
                     pass
                 else:
                     return unavailable
-                link = url_for('workspaces.annual', tab='masterlist', year=row.call.year,
+                link = url_for('workspaces.annual', tab='masterlist', year=cycle_for(row.call),
                                call_id=row.call_id, record=row.id, view='react')
             elif kind == 'report':
                 row = db.session.get(HubReport, record_id)
@@ -170,7 +171,12 @@ def list_notifications():
     notes = pagination.items
     unread = request_value(('unread', current_user.id), lambda: Notification.query.filter_by(
         user_id=current_user.id, is_read=False).count())
-    return render_template('notifications/list.html',
+    reminders = []
+    if current_user.role == 'coordinator' and current_user.campus_id:
+        from app.services.coordinator_home import attendance_reminders
+        from app.services.activity_workflow import local_now
+        reminders = attendance_reminders(current_user.campus_id, local_now())
+    return render_template('notifications/list.html', attendance_reminders=reminders,
                            notifications=notes, unread=unread, pagination=pagination, view=view,
                            guidance_content={note.id: guidance_content(note) for note in notes})
 

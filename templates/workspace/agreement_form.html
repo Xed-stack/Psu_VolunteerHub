@@ -16,7 +16,7 @@
   type="text"
   maxlength="150"
   required
-  placeholder="e.g., MOA-2026-LG-001 or CHED-PSU-2026-08"
+  placeholder="e.g., MOA-{{ footer_year }}-LG-001 or CHED-PSU-{{ footer_year }}-08"
   value="{{ request.form.get('reference','') }}"
   {% if errors.reference %}aria-invalid="true" aria-describedby="reference-error"{% endif %}
 >{% if errors.reference %}<small class="text-red-700" id="reference-error">{{ errors.reference }}</small>{% endif %}</label>

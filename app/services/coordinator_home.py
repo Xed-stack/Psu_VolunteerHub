@@ -1,12 +1,37 @@
 """Campus-scoped next actions and reporting sources for Coordinator Home."""
+from datetime import timedelta
+
 from flask import url_for
+from sqlalchemy import func
+
+from app.models.event import Event, Registration
 
 from app.models.simple_hub import (
     DepartmentProposal, HubActivityLink, HubReport, ProposalCall,
     ProposalMasterlist,
 )
 from app.services import hub_reports, hub_tracking
-from app.services.activity_workflow import local_now
+from app.services.activity_workflow import attendance_open, attendance_start, local_now
+
+
+def attendance_reminders(campus_id, now):
+    """Current attendance work, independent of historical reporting filters."""
+    reminders = []
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    pending = (Event.query.join(Registration, Registration.event_id == Event.id)
+               .filter(Event.campus_id == campus_id, Event.lifecycle_status == 'approved',
+                       Event.end_date >= today, Event.end_date > Event.date,
+                       Event.date <= now + timedelta(minutes=90),
+                       Registration.status != 'cancelled', ~Registration.attendance_record.has())
+               .with_entities(Event, func.count(Registration.id))
+               .group_by(Event.id).order_by(Event.end_date, Event.id))
+    for event, count in pending:
+        when = ('Closes at midnight on ' + event.end_date.strftime('%b %d')
+                if attendance_open(event, now) else 'Opens ' + attendance_start(event).strftime('%b %d at %I:%M %p'))
+        reminders.append(dict(id=event.id, active=attendance_open(event, now), title=event.title, missing=count, when=when,
+            url=url_for('workspaces.activities', year=event.date.year, record=event.id,
+                        detail='attendance', view='react')))
+    return reminders
 
 
 def overview(campus_id, year, quarter):
@@ -29,8 +54,18 @@ def overview(campus_id, year, quarter):
         queue.append(dict(reference=record.reference, title=title, task=task,
                           status=status, label=label, url=url, note=note))
 
+    reminders = attendance_reminders(campus_id, now)
+    for reminder in reminders:
+        queue.append(dict(reference=hub_tracking.reference_for_activity(reminder['id']),
+            title=reminder['title'], task=f"Attendance reminder · {reminder['missing']} unmarked",
+            status='Attendance open' if reminder['active'] else 'Opening soon',
+            label='Record attendance' if reminder['active'] else 'View roster',
+            url=reminder['url'], note=reminder['when'] + ' (Philippine time)'))
+    pending_ids = {entry['id'] for entry in reminders}
     for row in incomplete:
         event = row['event']
+        if event.id in pending_ids:
+            continue
         attendance_missing = bool(hub_reports.attendance_gaps(event.id))
         queue.append(dict(reference=hub_tracking.reference_for_activity(event.id),
             title=event.title, task='Review locked attendance gap' if attendance_missing else 'Complete activity evidence',
@@ -48,10 +83,10 @@ def overview(campus_id, year, quarter):
                 'Activity draft', 'Review activity', activity_url(event, 'summary'))
 
     proposals = DepartmentProposal.query.join(ProposalCall).filter(
-        DepartmentProposal.campus_id == campus_id, ProposalCall.year == year).all()
+        DepartmentProposal.campus_id == campus_id, hub_tracking.call_cycle() == year).all()
     replaced = {p.replaces_id for p in proposals if p.replaces_id}
     masters = ProposalMasterlist.query.join(ProposalCall).filter(
-        ProposalMasterlist.campus_id == campus_id, ProposalCall.year == year).all()
+        ProposalMasterlist.campus_id == campus_id, hub_tracking.call_cycle() == year).all()
     replaced_masters = {m.replaces_id for m in masters if m.replaces_id}
     current_masters = [m for m in masters if m.id not in replaced_masters]
     included = {item.proposal_id for m in current_masters for item in m.items}
@@ -82,9 +117,11 @@ def overview(campus_id, year, quarter):
         if report.status in ('draft', 'returned'):
             add(report, report.title, 'Review activities, evidence and results before endorsement',
                 'Returned for correction' if report.status == 'returned' else 'Draft',
-                'Revise report' if report.status == 'returned' else 'Review report',
+                'Fix and resubmit' if report.status == 'returned' or report.replaces_id else 'Review report',
                 url_for('workspaces.reports', year=year, quarter=quarter or 0, record=report.id),
                 report.return_reason or 'Readiness is checked in the report workspace.')
+            if report.status == 'returned':
+                queue[-1]['revise_url'] = url_for('hub_reports.revise', report_id=report.id)
 
     sources = []
     for event in ready:

@@ -14,7 +14,7 @@
   {% endfor %}
 
   <div class="compact-home">
-    {% if is_director and year == 2027 and not annual_call_2027_published %}<p class="ch-notice" role="status">Annual Call for 2027 has not been published yet. <a href="{{ url_for('workspaces.annual', year=2027, tab='call') }}">Prepare annual call</a></p>{% endif %}
+    {% if not call_published %}<p class="ch-notice" role="status">Annual Call for {{ year }} has not been published yet.</p>{% endif %}
     <header class="ch-pagehead">
       <div>
         <div class="ch-eyebrow"><span class="ch-mono">{{ campus_name }} · {{ year }}</span></div>
@@ -24,7 +24,7 @@
       <form class="ch-filter" method="get" aria-label="Home filters">
         <label for="home-year">Year</label>
         <select id="home-year" name="year">
-          {% for value in [2025, 2026, 2027, 2028] %}<option value="{{ value }}"{{ ' selected' if year == value }}>{{ value }}</option>{% endfor %}
+          {% for value in cycle_years %}<option value="{{ value }}"{{ ' selected' if year == value }}>{{ value }}</option>{% endfor %}
         </select>
         <label for="home-period">Period</label>
         <select id="home-period" name="quarter">
@@ -94,15 +94,15 @@
 
     <section class="ch-section" aria-labelledby="annual-title">
       <div class="ch-section-head"><div>
-        <h2 id="annual-title">Annual-cycle tasks — unresolved tasks from other periods (2026 annual cycle)</h2>
-        <p class="ch-hint">Annual proposal and masterlist items outside the selected period.</p>
+        <h2 id="annual-title">Annual tasks for {{ year }}</h2>
+        <p class="ch-hint">Campus reports and masterlists for the selected year.</p>
       </div></div>
       <div class="ch-card">
         {% if annual_tasks.items %}
           <div class="ch-table-wrap" tabindex="0" role="region" aria-label="Annual-cycle tasks">
             <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">State</th><th scope="col">Next action</th></tr></thead><tbody>
               {% for row in annual_tasks.items %}<tr>
-                <th scope="row"><span class="ch-row-title">{{ row.campus }}</span><span class="ch-row-meta mono">2026 annual cycle</span></th>
+                <th scope="row"><span class="ch-row-title">{{ row.campus }}</span><span class="ch-row-meta mono">{{ year }} annual cycle</span></th>
                 <td>{{ row.masterlist }}</td><td>{{ row.next_action }}</td>
               </tr>{% endfor %}
             </tbody></table>

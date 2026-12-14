@@ -138,9 +138,7 @@ def live_metrics(filters, campus_id=None, *, include_views=True, include_drafts=
                 campus_id=scope_campus or '', category=filters['category'] or '')
     activity_url = url_for('workspace.report_results', view='activities', **base)
     participation_url = url_for('workspace.report_results', view='participation', **base)
-    from sqlalchemy import or_
-    call_ids = [row.id for row in ProposalCall.query.filter(
-        or_(ProposalCall.year == filters['year'], ProposalCall.year.is_(None)))]
+    call_ids = [row.id for row in ProposalCall.query.filter(hub_tracking.call_cycle() == filters['year'])]
     proposal_query = DepartmentProposal.query.filter(
         DepartmentProposal.call_id.in_(call_ids or [-1]))
     if scope_campus:
@@ -455,9 +453,7 @@ def comparison_metrics(filters, campus_id=None, live=None, endorsed=None):
     """Targets, commitments and accomplishments compared without mutating either."""
     live, endorsed = _bundle(filters, campus_id, live, endorsed)
     scope_campus = _scope(filters, campus_id)
-    from sqlalchemy import extract, func
-    memo_year = func.coalesce(CallMemorandum.year,
-        extract('year', CallMemorandum.released_at), extract('year', CallMemorandum.created_at))
+    memo_year = hub_tracking.memorandum_year()
     memo = CallMemorandum.query.filter(memo_year == filters['year']).order_by(
         CallMemorandum.created_at.desc(), CallMemorandum.id.desc()).first()
     memo_url = url_for('hub.call_detail', call_id=memo.id) if memo else url_for('hub.calls')
@@ -465,18 +461,12 @@ def comparison_metrics(filters, campus_id=None, live=None, endorsed=None):
     target = _source('University activity target', target_value, memo_url,
                      'Missing target is unrecorded, not zero.')
 
-    call_query = ProposalCall.query
+    call_query = ProposalCall.query.filter(hub_tracking.call_cycle() == filters['year'])
     if scope_campus:
         call_query = call_query.filter_by(campus_id=scope_campus)
     by_campus = {}
-    for call in call_query.all():
-        call_memo = call.memorandum
-        recorded_at = ((call_memo.released_at or call_memo.created_at) if call_memo else None)
-        recorded_at = recorded_at or call.opens_at or call.created_at
-        call_year = call.year or (call_memo.year if call_memo else None) or (
-            recorded_at.year if recorded_at else None)
-        if call_year == filters['year']:
-            by_campus[call.campus_id] = call
+    for call in call_query.order_by(ProposalCall.id).all():
+        by_campus[call.campus_id] = call
 
     commitments = []
     recorded = []
@@ -708,9 +698,7 @@ def commitment_attainment(filters, campus_id=None, comparison=None):
 def proposal_funnel(filters, campus_id=None):
     """Proposal stages through linked, conducted and reported activities."""
     scope_campus = _scope(filters, campus_id)
-    from sqlalchemy import or_
-    call_ids = [row.id for row in ProposalCall.query.filter(
-        or_(ProposalCall.year == filters['year'], ProposalCall.year.is_(None)))]
+    call_ids = [row.id for row in ProposalCall.query.filter(hub_tracking.call_cycle() == filters['year'])]
     proposal_query = DepartmentProposal.query.filter(
         DepartmentProposal.call_id.in_(call_ids or [-1]))
     if scope_campus:

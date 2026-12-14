@@ -37,7 +37,7 @@ const nav: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Administration', items: [
     { label: 'Partners', href: '/workspace/partners', permission: 'campus_workspaces' },
-    { label: 'Administrator', href: '/admin_dash', permission: 'administrator' },
+    { label: 'Director administration', href: '/admin_dash', permission: 'administrator' },
   ] },
   { group: 'Support', items: [
     { label: 'Saved Drafts', href: '/workspace/drafts', permission: 'campus_workspaces|university_workspaces' },
@@ -168,7 +168,7 @@ function App() {
         </div> : null;
       })}</nav>
       <div className="compact-identity"><span className="compact-avatar" aria-hidden="true">{identity?.name?.slice(0, 1) || 'P'}</span>
-        <div><strong>{identity?.name || 'Staff'}</strong><small>{identity?.role === 'coordinator' ? 'Extension Coordinator' : identity?.role === 'director' ? 'Extension Director' : 'Administrator'}</small></div>
+        <div><strong>{identity?.name || 'Staff'}</strong><small>{identity?.role === 'coordinator' ? 'Extension Coordinator' : identity?.role === 'director' ? 'Extension Director' : 'Staff'}</small></div>
       </div>
     </aside>
     <div className="compact-main-col" inert={mobile && drawer}>
@@ -177,7 +177,7 @@ function App() {
         <strong>PSU Volunteer Hub</strong><span>{identity?.role || ''}</span></header>
       <main id="compact-main" tabIndex={-1} className="compact-workspace" aria-busy={busy}>
         <header className="compact-page-head"><div><p className="compact-eyebrow">{data?.scope.label || 'Staff workspace'} · {data?.period.label || ''}</p>
-          <h1>{identity?.role === 'director' ? 'Director overview' : identity?.role === 'admin' ? 'Administrator overview' : 'Coordinator overview'}</h1>
+          <h1>{identity?.role === 'director' ? 'Director overview' : identity?.role === 'admin' ? 'Administration overview' : 'Coordinator overview'}</h1>
           <p>Reporting progress and work that needs your attention.</p></div>
           <form onSubmit={apply} aria-label="Reporting filters" autoComplete="off">
             <label>Year<input name="year" type="number" min="2000" max="9998" defaultValue={filters.year} autoComplete="off" required /></label>

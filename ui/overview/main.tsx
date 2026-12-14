@@ -18,6 +18,7 @@ type Overview = {
   scope: { campus_id: number | null; campus_name: string | null; label: string };
   period: { year: number; quarter: number; label: string; annual_label: string };
   metrics: Metric[];
+  attendance_reminders?: {title:string; missing:number; when:string; url:string}[];
   operations: { activity_count: number | null; activity_source_url: string };
   queue: Array<{ title: string; campus: string; evidence: string; code: string; url: string }>;
   queue_total: number;
@@ -158,6 +159,13 @@ function OverviewApp() {
     </header>
 
     {busy && !data ? <div className="overview-loading" aria-hidden="true">Loading your overview…</div> : data && <>
+      {!!data.attendance_reminders?.length && <section className="overview-section" aria-labelledby="attendance-title">
+        <h2 id="attendance-title">Attendance reminders</h2>
+        <ul>{data.attendance_reminders.map(row => <li key={row.url}>
+          <a className="overview-text-link" href={row.url}>{row.title} · {row.missing} unmarked</a>
+          <span> {row.when} (Philippine time)</span>
+        </li>)}</ul>
+      </section>}
       <section className="overview-section" aria-labelledby="summary-title">
         <div className="overview-section-heading"><div><p className="overview-eyebrow">{data.period.label}</p><h2 id="summary-title">{data.scope.campus_id ? 'Campus Summary' : 'University Summary'}</h2></div>
           <a className="overview-text-link" href={data.operations.activity_source_url}>Activities in scope: {data.operations.activity_count ?? 'Not recorded'}</a>

@@ -53,8 +53,8 @@ def _owned(model, record_id, campus_field='campus_id'):
     return row
 
 
-def _reference(model, prefix):
-    return tracking.next_reference(model, prefix)
+def _reference(model, prefix, year):
+    return tracking.next_reference(model, prefix, year=year)
 
 
 def _parse_datetime(value, field):
@@ -98,7 +98,7 @@ def _planning_state(memo):
             continue
         campus = db.session.get(Campus, row.campus_id)
         unrecorded.append(campus.name if campus else f'Campus {row.campus_id}')
-    return dict(year=memo.year, target=target, total=total, unrecorded=unrecorded,
+    return dict(year=tracking.memo_cycle(memo), target=target, total=total, unrecorded=unrecorded,
                 remaining=(target - total) if target is not None else None,
                 overachievement=(total - target) if target is not None and total > target else 0,
                 reference_configured=bool(memo.planning_reference_id
@@ -281,7 +281,7 @@ def _call_form_values(memo, form, errors):
     """Apply annual planning fields without inventing a reference document or id."""
     title = (form.get('title') or '').strip()[:200]
     try:
-        year = int(form.get('year') or datetime.utcnow().year)
+        year = int(form.get('year') or (tracking.memo_cycle(memo) if memo else local_now().year))
     except (TypeError, ValueError):
         year = None
     if not title:
@@ -318,7 +318,7 @@ def _ensure_campus_call(memo, campus_id):
     if call:
         return call
     import secrets
-    reference = _reference(ProposalCall, 'CALL')
+    reference = _reference(ProposalCall, 'CALL', tracking.memo_cycle(memo))
     call = ProposalCall.query.filter_by(memorandum_id=memo.id, campus_id=campus_id).with_for_update().first()
     if call:
         return call
@@ -350,17 +350,25 @@ def _publish_call(memo):
 @login_required
 @role_required('director')
 def call_new():
-    existing = CallMemorandum.query.filter_by(year=datetime.utcnow().year).first()
-    if existing and request.method == 'GET':
-        return redirect(url_for('hub.call_edit', call_id=existing.id))
+    year = request.args.get('year', local_now().year, type=int)
+    if request.method == 'GET':
+        existing = CallMemorandum.query.filter(tracking.memorandum_year() == year).first()
+        if existing:
+            return redirect(url_for('hub.call_edit', call_id=existing.id))
     errors = {}
     if request.method == 'POST':
-        year = request.form.get('year', datetime.utcnow().year, type=int)
-        if CallMemorandum.query.filter_by(year=year).first():
+        try:
+            year = int(request.form.get('year') or local_now().year)
+        except ValueError:
+            year = 0
+        if not 2000 <= year <= 2100:
+            abort(400, description='Enter a valid call year.')
+        reference = _reference(CallMemorandum, 'MEM', year)
+        if CallMemorandum.query.filter(tracking.memorandum_year() == year).with_for_update().first():
             abort(409, description='The annual call already exists. Edit it instead of creating another.')
         values = _call_form_values(None, request.form, errors)
         if not errors:
-            memo = CallMemorandum(reference=_reference(CallMemorandum, 'MEM'), **values)
+            memo = CallMemorandum(reference=reference, **values)
             db.session.add(memo)
             db.session.flush()
             tracking.record_action(memo.reference, memo.version, 'draft', 'Created annual call')
@@ -372,7 +380,7 @@ def call_new():
             return jsonify(errors=errors), 400
     return render_template('hub/call_form.html', errors=errors, memo=None,
                            campuses=Campus.query.order_by(Campus.name).all(),
-                           values=request.form.to_dict(flat=False))
+                           values=request.form.to_dict(flat=False) or {'year': [str(year)]})
 
 
 @hub_bp.route('/calls/<int:call_id>/edit', methods=['GET', 'POST'])
@@ -397,7 +405,7 @@ def call_edit(call_id):
             return _call_saved(memo)
         if request.accept_mimetypes.best == 'application/json':
             return jsonify(errors=errors), 400
-    stored = dict(title=[memo.title], year=[str(memo.year or '')],
+    stored = dict(title=[memo.title], year=[str(tracking.memo_cycle(memo))],
                   planning_reference_title=[memo.planning_reference or 'Extension Agenda'],
                   planning_reference_id=[memo.planning_reference_id or ''],
                   university_target=[str(memo.university_target or '')])
@@ -409,7 +417,7 @@ def call_edit(call_id):
 
 def _call_saved(memo):
     if request.accept_mimetypes.best == 'application/json':
-        return jsonify(redirect_url=url_for('workspaces.annual', tab='call', year=memo.year, record=memo.id))
+        return jsonify(redirect_url=url_for('workspaces.annual', tab='call', year=tracking.memo_cycle(memo), record=memo.id))
     return redirect(url_for('hub.call_detail', call_id=memo.id))
 
 
@@ -458,7 +466,7 @@ def call_commitment(call_id):
 @roles_required('director', 'admin', 'coordinator')
 def call_detail(call_id):
     memo = _owned(CallMemorandum, call_id)
-    return redirect(url_for('workspaces.annual', tab='call', year=memo.year,
+    return redirect(url_for('workspaces.annual', tab='call', year=tracking.memo_cycle(memo),
                             record=memo.id, view='react'))
 
 
@@ -530,7 +538,7 @@ def call_open(call_id):
         if not errors:
             if call is None:
                 import secrets
-                call = ProposalCall(reference=_reference(ProposalCall, 'CALL'),
+                call = ProposalCall(reference=_reference(ProposalCall, 'CALL', tracking.memo_cycle(memo)),
                                     memorandum_id=memo.id, campus_id=campus_id,
                                     public_token=secrets.token_urlsafe(24),
                                     created_by_id=current_user.id)
@@ -587,7 +595,7 @@ def proposals():
     call = ProposalCall.query.filter_by(id=call_id, campus_id=campus_id).first() if call_id else None
     year = request.args.get('year')
     if not year and call:
-        year = call.year or (call.memorandum.year if call.memorandum else None) or call.created_at.year
+        year = tracking.cycle_for(call)
     return redirect(url_for('workspaces.annual', tab='submissions', year=year, call_id=call_id))
 
 
@@ -598,7 +606,7 @@ def proposal_review(proposal_id):
     proposal = _owned(DepartmentProposal, proposal_id)
     if current_user.role in ('director', 'admin') and proposal.status not in ('endorsed', 'confirmed'):
         abort(403)
-    return redirect(url_for('workspaces.annual', tab='submissions', year=proposal.call.year,
+    return redirect(url_for('workspaces.annual', tab='submissions', year=tracking.cycle_for(proposal.call),
                             call_id=proposal.call_id, record=proposal.id, view='react'))
 
 
@@ -666,7 +674,7 @@ def proposal_include(proposal_id):
     if existing and (not masterlist or masterlist.id != existing):
         abort(409, description='This proposal already belongs to an active masterlist.')
     if masterlist is None:
-        masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML'),
+        masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML', tracking.cycle_for(proposal.call)),
                                         call_id=proposal.call_id,
                                         campus_id=proposal.campus_id)
         db.session.add(masterlist)
@@ -730,8 +738,7 @@ def proposal_return(proposal_id):
     if deadline is None:
         abort(400, description='Set a correction deadline.')
     today = local_now().date()
-    cycle_year = (proposal.call.year or (proposal.call.memorandum.year if proposal.call.memorandum else None)
-                  or proposal.submitted_at.year)
+    cycle_year = tracking.cycle_for(proposal.call)
     if deadline.year != cycle_year or deadline < today:
         abort(400, description='The correction deadline must fall in the same annual cycle and not be past.')
     if pdf_choice == 'yes':
@@ -797,7 +804,7 @@ def masterlists():
             abort(400, description='Select at least one accepted proposal.')
         if tracking.active_memberships(ids, lock=True):
             abort(409, description='A selected revision already belongs to an active masterlist. Open that list or refresh the selection.')
-        masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML'),
+        masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML', tracking.cycle_for(call)),
                                         call_id=call.id, campus_id=campus_id)
         db.session.add(masterlist)
         db.session.flush()
@@ -875,7 +882,7 @@ def masterlist_detail(masterlist_id):
     masterlist = _owned(ProposalMasterlist, masterlist_id)
     if current_user.role == 'director' and masterlist.status not in ('endorsed', 'confirmed'):
         abort(404)
-    return redirect(url_for('workspaces.annual', tab='masterlist', year=masterlist.call.year,
+    return redirect(url_for('workspaces.annual', tab='masterlist', year=tracking.cycle_for(masterlist.call),
                             call_id=masterlist.call_id, record=masterlist.id, view='react'))
 
 
@@ -957,7 +964,7 @@ def masterlist_return(masterlist_id):
                                'workflow', commit=False)
     db.session.commit()
     flash('Masterlist returned with a correction note. A new draft revision is ready.', 'success')
-    return redirect(url_for('workspaces.annual', tab='masterlist', year=masterlist.call.year,
+    return redirect(url_for('workspaces.annual', tab='masterlist', year=tracking.cycle_for(masterlist.call),
                             view='react'))
 
 
@@ -1136,8 +1143,7 @@ def activity_start():
                 return jsonify(error=message), 409
             abort(409, description=message)
         call = proposal.call
-        cycle_year = (call.year if call else None) or (
-            call.memorandum.year if call and call.memorandum else None)
+        cycle_year = tracking.cycle_for(call) if call else None
         unit = (proposal.department or proposal.college or proposal.raw_unit_name
                 or proposal.department_name)
         if not payload:

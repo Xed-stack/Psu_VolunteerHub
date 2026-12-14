@@ -1,5 +1,32 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Current handoff, 15 December 2026
+
+- The presentation package is published as `6f7a8e8` on `New-Flow` in both
+  `origin` and `thesis`. It contains a synthetic 2026 dataset, sample PDFs,
+  role-specific launchers, and a timed proposal-to-reporting walkthrough under
+  `docs/presentation-2026-12-16/`. Each launcher copies the snapshot for a fresh
+  local run. The demonstration uses loopback ports 5010–5013 for rehearsal and
+  5020–5023 for the presentation. No real campus data was changed.
+- This follow-up commits the accumulated local workflow changes and this
+  handoff. They cover annual cycle rollover, duplicate attendance protection,
+  proposal review and activity navigation, reporting deadlines and eligibility,
+  Director reconciliation and consolidation, notifications, and related UI and
+  regression tests. See `docs/qa/phase-6a-workflow-and-year-audit.md` for the
+  year audit. Existing historical notes below describe earlier states.
+- Verification for this follow-up passed on 15 December 2026. The focused
+  workflow suite had 17 passes across cycle and roster, efficiency, attendance
+  search, and consolidated end-to-end tests. Tailwind and React production
+  builds passed. The first pytest attempt hit a local temporary-directory
+  permissions error; rerunning with an explicit writable base directory passed.
+- Presentation assumption: the 10 AM–noon slot is 16 December 2026 in
+  Philippine time. The Director exports consolidated data for the official
+  report prepared outside the Hub. The presentation dataset and credentials
+  are synthetic and intended for local use only.
+- No deployment or live database migration is part of these commits. Confirm
+  that the local demo process is running before opening its role links. Later
+  changes to the workflow require a fresh build and a targeted regression run.
+
 ## Local enhancements recheck, 12 December 2026
 
 - Rechecked the user's Enhancements.txt after they reported unfinished fixes.

@@ -138,7 +138,7 @@ def test_guidance_destinations_keep_authorized_scope(app,client,role,campus,has_
         assert 'guidance message is unavailable' in tree.text
 
 
-def test_draft_labels_order_scope_resume_and_upload_discard(app,client,tmp_path):
+def test_draft_labels_order_scope_resume_and_upload_discard(app,client,tmp_path,monkeypatch):
     uid=_create_user(app,role='coordinator',campus_id=1)
     other=_create_user(app,email='other@example.org',role='coordinator',campus_id=1)
     app.config['PRIVATE_UPLOAD_FOLDER']=str(tmp_path)
@@ -151,6 +151,12 @@ def test_draft_labels_order_scope_resume_and_upload_discard(app,client,tmp_path)
         FormDraft(user_id=other,campus_id=1,key='activity:new',payload={}),
     ]);db.session.commit()
     _login_as(client,uid)
+    drafts = client.get('/api/v1/drafts').json['drafts']
+    assert [row['title'] for row in drafts] == ['Authored title', 'New Partner Agency']
+    assert drafts[0]['resume_url'] == '/workspace/create/1'
+    assert '/workspace/partners/new?resume=' in drafts[1]['resume_url']
+    # Exercise the server-rendered template separately from the staff React entry.
+    monkeypatch.setattr('app.ui.staff_vite_entry', lambda source: None)
     tree=parse_html(client.get('/workspace/drafts').text).one('main',id='main-content')
     assert [n.text for n in tree.all('h2')]==['New Activity','New Partner Agency']
     assert len(tree.all('article'))==2

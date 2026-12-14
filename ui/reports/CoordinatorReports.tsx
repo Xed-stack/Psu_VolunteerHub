@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { SelectEligible } from '../shared/SelectEligible';
 import { Figures } from './Reconciliation';
-import type { Workspace, Report, ActivityRequirement } from './main';
+import type { Workspace, Report, ActivityRequirement, RecoveryEntries } from './main';
 
 const status = (row: Report) => row.status.toLowerCase();
 const released = (row: Report) => ['endorsed', 'submitted'].includes(status(row));
@@ -20,6 +21,29 @@ function Requirements({rows}: {rows: ActivityRequirement[]}) {
     {row.missing > 0 && <a href={row.attendance_url}>{row.locked ? 'View locked attendance' : 'Record attendance'} ({row.missing} unmarked)</a>}
     {row.evidence.length > 0 && <a href={row.evidence_url}>Review evidence ({row.evidence.length})</a>}
   </li>)}</ul>;
+}
+
+function ActivitySelection({report, csrf}: {report: NonNullable<Workspace['selected']>; csrf: string}) {
+  const [selected, setSelected] = useState<number[]>([]);
+  const form = useRef<HTMLFormElement>(null);
+  const rows = report.eligible_activities;
+  return <form ref={form} method="post" action={report.include_url!} onInput={event =>
+    setSelected(new FormData(event.currentTarget).getAll('activity_id').map(Number))}>
+    <input type="hidden" name="csrf_token" value={csrf} />
+    <SelectEligible ids={rows.map(row => row.id)} selected={selected} label="eligible activities"
+      className="cr-button" change={ids => {
+        const controls = form.current!.querySelectorAll<HTMLInputElement>('input[name=activity_id]');
+        controls.forEach(input => { input.checked = ids.includes(Number(input.value)); });
+        setSelected(ids);
+        controls[0].dispatchEvent(new Event('input', {bubbles:true}));
+      }} />
+    {rows.map(row => <label key={row.id}><input type="checkbox" name="activity_id" value={row.id} />
+      {row.reference} · {row.title}</label>)}
+    {!!selected.length && <div role="status"><strong>Adding {selected.length} activities to this draft</strong>
+      <ul>{rows.filter(row => selected.includes(row.id)).map(row => <li key={row.id}>{row.title}</li>)}</ul>
+    </div>}
+    <button type="submit" disabled={!selected.length} className="cr-button">Include selected activities</button>
+  </form>;
 }
 
 export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor, onRefresh }: {
@@ -58,14 +82,108 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   const frozen = report && ['endorsed', 'submitted', 'superseded'].includes(status(report));
   const included = report?.items.filter(item => !report.exclusions.some(row => row.activity_id === item.activity_id)) || [];
 
-  useEffect(() => { setDirty(false); setError(''); failedForm.current = null; }, [filters.record]);
+  useEffect(() => { setDirty(false); setError(''); failedForm.current = null; }, [report?.id]);
+  const recoveryKey = editable && report?.draft_owner && report.draft_revision
+    ? ['psu-draft',report.draft_owner,report.id,report.draft_revision].join('-') : '';
+  const [backup, setBackup] = useState('');
+
+  const recovery = useRef({timer: 0, token: null as string | null, pending: Promise.resolve(), restoring: false});
+  function sectionName(form: HTMLFormElement) {
+    const base = new URL(report!.draft_url!, location.href).pathname.replace(/draft$/, '');
+    return new URL(form.action).pathname.slice(base.length);
+  }
+
+  function storePrivate(entries: RecoveryEntries) {
+    const state = recovery.current;
+    const send = async () => {
+      const response = await fetch(report!.recovery_url!, {
+        method: 'POST', credentials: 'same-origin', redirect: 'error',
+        headers: {'Content-Type':'application/json', Accept:'application/json', 'X-CSRFToken':csrf},
+        body: JSON.stringify({revision: report!.draft_revision, token:state.token, entries})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Private autosave failed. Save changes before leaving.');
+      state.token = result.token;
+    };
+    const task = state.pending.then(send);
+    state.pending = task.catch(() => {});
+    return task;
+  }
+
+  function backupDraft() {
+    if (!recoveryKey || !root.current || !report?.recovery_url || sending.current) return;
+    const state = recovery.current;
+    clearTimeout(state.timer);
+    const sections = [...root.current.querySelectorAll<HTMLFormElement>('.cr-preparation form[data-inline-dirty=true]')];
+    const entries: RecoveryEntries = sections.map(form => [sectionName(form), [...new FormData(form)].filter(
+      (pair): pair is [string,string] => pair[0] !== 'csrf_token' && typeof pair[1] === 'string')]);
+    try {
+      if (entries.length) sessionStorage.setItem(recoveryKey, JSON.stringify(entries));
+      else sessionStorage.removeItem(recoveryKey);
+    } catch { /* Account recovery works without browser storage. */ }
+    setBackup('Saving private edits…');
+    const timer = window.setTimeout(async () => {
+      try {
+        await storePrivate(entries);
+        if (state !== recovery.current || state.timer !== timer) return;
+        try { sessionStorage.removeItem(recoveryKey); } catch { /* Storage unavailable. */ }
+        setBackup(entries.length ? 'Autosaved to your account. Save all changes to update the shared draft. Reselect files after reopening.' : '');
+      } catch (error) {
+        if (state === recovery.current && state.timer === timer) {
+          setBackup(error instanceof TypeError || error instanceof SyntaxError
+            ? 'Private autosave failed. Check your connection and save before leaving.' : (error as Error).message);
+        }
+      }
+    }, 750);
+    state.timer = timer;
+  }
+
+  useEffect(() => {
+    const state = {timer:0, token:report?.recovery?.token || null, pending:Promise.resolve(), restoring:false};
+    recovery.current = state;
+    return () => clearTimeout(state.timer);
+  }, [recoveryKey]);
+
+  useEffect(() => {
+    setBackup('');
+    if (!recoveryKey || !root.current) return;
+    recovery.current.restoring = true;
+    try {
+      let saved = null;
+      try { saved = sessionStorage.getItem(recoveryKey); } catch { /* Use account recovery. */ }
+      if (!saved && !report?.recovery) return;
+      const entries = new Map<string, [string,string][]>(saved ? JSON.parse(saved) : report!.recovery!.entries);
+      for (const form of root.current.querySelectorAll<HTMLFormElement>('.cr-preparation form')) {
+        const values = entries.get(sectionName(form)) || entries.get(form.action);
+        if (!values) continue;
+        const fields = new URLSearchParams(values);
+        for (const input of [...form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select')]) {
+          if (!input.name || ['file','hidden'].includes(input.type)) continue;
+          if (input instanceof HTMLInputElement && input.type === 'checkbox') {
+            input.checked = fields.getAll(input.name).includes(input.value);
+          } else if (fields.has(input.name)) {
+            input.value = fields.get(input.name)!;
+            if (input.name.endsWith('.reuse')) input.dispatchEvent(new Event('change', {bubbles:true}));
+          }
+        }
+        form.dataset.inlineDirty = String(formSignature(form) !== originals.current.get(form));
+        if (form.action.endsWith('/include-activities')) form.querySelector('input[name=activity_id]')?.dispatchEvent(new Event('input', {bubbles:true}));
+      }
+      setDirty(!!root.current.querySelector('form[data-inline-dirty=true]'));
+      setBackup('Recovered private edits. Check your selections and reselect any uploads before saving.');
+      if (saved) queueMicrotask(backupDraft);
+    } catch { setBackup('Could not recover private edits.'); }
+    finally { recovery.current.restoring = false; }
+  }, [recoveryKey]);
+
+
 
   useEffect(() => {
     const delay = report?.attendance_lock_ms;
-    if (!delay || delay > 2147483647) return;
+    if (!delay || delay > 2147483647 || dirty || busy) return;
     const timer = window.setTimeout(onRefresh, delay);
     return () => window.clearTimeout(timer);
-  }, [report]);
+  }, [report, dirty, busy]);
 
   useEffect(() => {
     if (!report || String(report.id) !== filters.record) return;
@@ -92,7 +210,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     const pop = (event: PopStateEvent) => {
       if (location.href.split('#')[0] === current.split('#')[0]) return;
       if (!root.current?.querySelector('form[data-inline-dirty=true]')) return;
-      if (!window.confirm('Leave this report? Unsaved changes will be lost.')) { event.stopImmediatePropagation(); window.history.pushState(null, '', current); }
+      if (!window.confirm('Leave this report? Only changes saved to the server are available outside this tab.')) { event.stopImmediatePropagation(); window.history.pushState(null, '', current); }
       else root.current?.querySelectorAll<HTMLFormElement>('form').forEach(form => { form.dataset.inlineDirty = 'false'; });
     };
     const guard = (event: BeforeUnloadEvent) => {
@@ -103,7 +221,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       if (link?.getAttribute('href')?.startsWith('#')) return;
       if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || link.target === '_blank' || link.hasAttribute('download')) return;
       if (!root.current?.querySelector('form[data-inline-dirty=true]')) return;
-      if (!window.confirm('Leave this report? Unsaved changes will be lost.')) { event.preventDefault(); event.stopPropagation(); }
+      if (!window.confirm('Leave this report? Only changes saved to the server are available outside this tab.')) { event.preventDefault(); event.stopPropagation(); }
       else root.current.querySelectorAll<HTMLFormElement>('form').forEach(form => { form.dataset.inlineDirty = 'false'; });
     };
     window.addEventListener('popstate', pop, true); window.addEventListener('beforeunload', guard); document.addEventListener('click', navigate, true);
@@ -114,6 +232,8 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     const form = input.closest('form');
     if (!form || form.method !== 'post') return;
     form.dataset.inlineDirty = String(formSignature(form) !== originals.current.get(form));
+    if (form.closest('.cr-preparation') && !recovery.current.restoring) queueMicrotask(backupDraft);
+    setSuccess('');
     if (input.validity?.valid) { input.removeAttribute('aria-invalid'); input.parentElement?.querySelector('.cr-field-error')?.remove(); input.removeAttribute('aria-describedby'); }
     setDirty(!!root.current?.querySelector('form[data-inline-dirty=true]'));
   }
@@ -141,7 +261,9 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   }
   async function save(form?: HTMLFormElement, submitter?: HTMLElement | null) {
     if (sending.current) return;
-    const forms = form ? [form] : [...root.current!.querySelectorAll<HTMLFormElement>('.cr-preparation form[data-inline-dirty=true]')];
+    const batch = !form || !!form.closest('.cr-preparation');
+    const forms = !batch && form ? [form] : [...root.current!.querySelectorAll<HTMLFormElement>('.cr-preparation form[data-inline-dirty=true]')];
+    if (batch && form && !forms.length) forms.push(form);
     const requests = [];
     for (const section of forms) {
       const request = prepare(section, submitter);
@@ -149,35 +271,54 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       requests.push(request);
     }
     if (!requests.length) return;
-    let completed = 0;
-    sending.current = true; setBusy(true); setError(''); setSuccess('');
-    try {
-      for (const {form, body} of requests) {
-        failedForm.current = form;
-        const response = await fetch(form.action, {method: 'POST', body, credentials: 'same-origin', headers: {Accept: 'application/json'}});
-        const result = await response.json().catch(() => ({}));
-        if (response.status === 401 || response.redirected && !result.redirect_url) throw new Error('Sign in again before saving. Your entered values are retained.');
-        if (!response.ok || !result.redirect_url) throw new Error(result.error || 'Could not save this report. Your entered values are retained.');
-        const next = new URL(location.href), destination = new URL(result.redirect_url, location.href);
-        next.searchParams.set('record', String(result.record_id || destination.searchParams.get('record')));
-        next.searchParams.delete('rtab');
-        form.dataset.inlineDirty = 'false';
-        originals.current.set(form, formSignature(form));
-        setDirty(!!root.current?.querySelector('form[data-inline-dirty=true]'));
-        completed++;
-        failedForm.current = null;
-        setSuccess(`${result.status === 'endorsed' ? 'Endorsed and frozen' : form.action.endsWith('/revise') ? 'Revised draft created' : 'Saved successfully'} · v${result.version || ''}`);
-        if (next.href !== location.href) {
-          window.history.pushState(null, '', next); window.dispatchEvent(new PopStateEvent('popstate'));
+    const body = batch ? new FormData() : requests[0].body;
+    const action = batch ? report!.draft_url! : requests[0].form.action;
+    if (batch) {
+      body.set('csrf_token', csrf);
+      body.set('revision', report!.draft_revision!);
+      for (const request of requests) {
+        const section = sectionName(request.form);
+        body.append('section', section);
+        for (const [name, value] of request.body) {
+          if (name !== 'csrf_token') body.append(section + ':' + name, value);
         }
       }
-      if (completed > 1) setSuccess(`Saved ${completed} report sections.`);
+    }
+    sending.current = true; setBusy(true); setError(''); setSuccess('');
+    try {
+      if (batch) {
+        const state = recovery.current;
+        clearTimeout(state.timer);
+        state.timer = 0;
+        await state.pending;
+        body.set('recovery_token', state.token || '');
+      }
+      const response = await fetch(action, {method:'POST', body, credentials:'same-origin', headers:{Accept:'application/json'}});
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 401 || response.redirected && !result.redirect_url) throw new Error('Sign in again before saving. Your entered values are retained.');
+      if (!response.ok || !result.redirect_url) throw new Error(result.error || 'Could not confirm the save. Check the report before retrying.');
+      for (const section of forms) {
+        section.dataset.inlineDirty = 'false';
+        originals.current.set(section, formSignature(section));
+      }
+      if (batch) {
+        recovery.current.token = null;
+        try { sessionStorage.removeItem(recoveryKey); } catch { /* Storage unavailable. */ }
+        setBackup('');
+      }
+      setDirty(false); failedForm.current = null;
+      setSuccess(result.status === 'endorsed' ? 'Endorsed and frozen' : action.endsWith('/revise') ? 'Revised draft opened' : 'Changes saved');
+      const next = new URL(location.href);
+      next.searchParams.set('record', String(result.record_id || new URL(result.redirect_url, location.href).searchParams.get('record')));
+      next.searchParams.delete('rtab');
+      if (next.href !== location.href) {
+        window.history.pushState(null, '', next); window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+      onRefresh();
     } catch (failure) {
-      setSuccess('');
-      const partial = completed ? `Saved ${completed} of ${requests.length} sections. Remaining changes are unsaved. ` : '';
-      setError(partial + (failure instanceof TypeError ? 'Could not reach the server. Your entered values and selected files are retained. Retry when connected.' : (failure as Error).message));
+      setError(failure instanceof TypeError ? 'Could not reach the server. Check your connection and retry.' : (failure as Error).message);
       requestAnimationFrame(() => feedback.current?.focus());
-    } finally { sending.current = false; setBusy(false); if (completed) onRefresh(); }
+    } finally { sending.current = false; setBusy(false); if (batch && failedForm.current) requestAnimationFrame(backupDraft); }
   }
   function submit(event: FormEvent<HTMLDivElement>) {
     const form = event.target as HTMLFormElement;
@@ -193,7 +334,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       {rows.length ? rows.map(row => <tr key={row.id} className={report?.id === row.id ? 'is-selected' : ''}><th scope="row"><a href={link(row.id)}>{row.reference}</a></th><td>{row.scope === 'project' ? row.title : `${row.quarter ? `Q${row.quarter}` : 'Annual'} ${row.year}`} · {row.campus}</td>
         <td>v{row.version}<small>{status(row) === 'superseded' ? 'Historical version' : row.replaces_version ? `Replaces v${row.replaces_version}` : status(row) === 'returned' ? 'Returned · Read-only' : status(row) === 'draft' ? 'Current draft' : 'Endorsed · Read-only'}</small></td>
         <td><span className={`cr-badge ${released(row) ? 'is-ok' : status(row) === 'returned' ? 'is-error' : ''}`}>{row.status}</span></td><td>{row.item_count} included{row.exclusion_count ? ` · ${row.exclusion_count} excluded` : ''}</td>
-        <td>{status(row) === 'returned' && !row.revised_draft && row.revise_url ? mutation(row.revise_url, 'Create revised draft') : <a className={`cr-button ${status(row) === 'draft' ? 'cr-primary' : status(row) === 'returned' ? 'is-warning' : ''}`} href={link(row.revised_draft?.id || row.id)}>{status(row) === 'draft' ? row.replaces_version ? `Resume revised draft (v${row.version})` : 'Resume draft' : status(row) === 'returned' ? row.revised_draft ? `Resume revised draft (v${row.revised_draft.version})` : 'Review return' : status(row) === 'superseded' ? 'View historical version' : 'View endorsed version'}</a>}</td></tr>) : <tr><td colSpan={6}>No reports for this section in {year}.</td></tr>}
+        <td>{status(row) === 'returned' && !row.revised_draft && row.revise_url ? mutation(row.revise_url, 'Fix and resubmit') : <a className={`cr-button ${status(row) === 'draft' ? 'cr-primary' : status(row) === 'returned' ? 'is-warning' : ''}`} href={link(row.revised_draft?.id || row.id)}>{status(row) === 'draft' ? row.replaces_version ? `Fix and resubmit (v${row.version})` : 'Resume draft' : status(row) === 'returned' ? row.revised_draft ? `Fix and resubmit (v${row.revised_draft.version})` : 'Review return' : status(row) === 'superseded' ? 'View historical version' : 'View endorsed version'}</a>}</td></tr>) : <tr><td colSpan={6}>No reports for this section in {year}.</td></tr>}
     </tbody></table></div>;
   }
   const prep = data.preparation;
@@ -244,10 +385,21 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         </div>
       </section>}
       <section id="cr-included" tabIndex={-1}><h3>Included accomplishments ({included.length})</h3><div className="cr-table" tabIndex={0} role="region" aria-label="Included accomplishments"><table><thead><tr>{['Reference','Activity','Unit','Evidence & status','Section link'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{included.length ? included.map(item=><tr key={item.id}><td><code>{item.reference}</code></td><td>{item.title}</td><td>{item.unit || (frozen ? 'Not recorded in snapshot' : 'Not recorded')}</td><td>{frozen ? 'Frozen evidence references' : item.readiness_note || 'See readiness checks'}{Object.values(item.evidence_versions || {}).map((document,index)=><small key={index}>{document.name || 'Document'} · v{document.version || 1}</small>)}</td><td><a href={item.activity_url}>Open current activity record</a></td></tr>):<tr><td colSpan={5}>No included activities.</td></tr>}</tbody></table></div></section>
-      {editable && <fieldset disabled={busy} className="cr-preparation"><legend>Report preparation</legend>{dirty && <div className="cr-notice is-warning">Unsaved changes. <button className="cr-button" type="button" disabled={busy} onClick={() => void save()}>Save all changes</button></div>}
+      {editable && <fieldset disabled={busy} className="cr-preparation"><legend>Report preparation</legend>{backup && <p role="status">{backup}</p>}{dirty && <div className="cr-notice is-warning">All edited sections save together. <button className="cr-button" type="button" disabled={busy} onClick={() => void save()}>Save all changes</button>{' '}
+        <button className="cr-button" type="button" disabled={busy} onClick={async () => {
+          if (!window.confirm('Discard your private edits and reload the shared draft?')) return;
+          clearTimeout(recovery.current.timer);
+          recovery.current.timer = 0;
+          setBusy(true);
+          try { await storePrivate([]); }
+          catch { setBusy(false); setError('Could not discard private edits. Check your connection and other tabs.'); return; }
+          try { sessionStorage.removeItem(recoveryKey); } catch { setBusy(false); setError('Unable to clear saved edits.'); return; }
+          root.current?.querySelectorAll<HTMLFormElement>('form').forEach(form => { form.dataset.inlineDirty = 'false'; });
+          location.reload();
+        }}>Discard edits</button></div>}
 
         {editor}
-        <section id="cr-activities"><h3>Include additional ready activities</h3>{report.include_url && (report.eligible_activities.length ? <form method="post" action={report.include_url}><input type="hidden" name="csrf_token" value={csrf} />{report.eligible_activities.map(row=><label key={row.id}><input type="checkbox" name="activity_id" value={row.id} />{row.reference} · {row.title}</label>)}<button type="submit" className="cr-button">Include selected activities</button></form> : <p>No additional ready activities in this quarter.</p>)}<a href={`/workspaces/activities?year=${report.year}&view=react`}>Review campus activities</a></section>
+        <section id="cr-activities"><h3>Include additional ready activities</h3>{report.include_url && (report.eligible_activities.length ? <ActivitySelection key={report.draft_revision} report={report} csrf={csrf} /> : <p>No additional ready activities in this quarter.</p>)}<a href={`/workspaces/activities?year=${report.year}&view=react`}>Review campus activities</a></section>
         <section className="report-preview" id="cr-preview" tabIndex={-1} aria-live="polite">
           <h3>Endorsement preview</h3>
           {dirty ? <p>Save changes to refresh the totals.</p> : report.preview && <>
@@ -257,9 +409,9 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
           </>}
           {checks.some(check => !check.ok) && <a className="cr-preview-link" href="#cr-checks">Review outstanding checks</a>}
         </section>
-        <div className="cr-endorse">{dirty && <button type="button" className="cr-button" disabled={busy} onClick={() => void save()}>Save all changes</button>}<p>{checks.every(check=>check.ok) && !dirty ? 'Saved draft is ready for endorsement. Endorsement freezes this version.' : 'Endorsement blocked: save changes and resolve the readiness checks above.'}</p>{report.actions.endorse && mutation(report.actions.endorse, report.replaces_version ? 'Endorse revised version' : 'Endorse report', dirty || !checks.length || checks.some(check=>!check.ok))}</div>
+        <div className="cr-endorse">{dirty && <button type="button" className="cr-button" disabled={busy} onClick={() => void save()}>Save all changes</button>}<p>{checks.every(check=>check.ok) && !dirty ? 'Saved draft is ready for endorsement. Endorsement freezes this version.' : 'Endorsement blocked: save changes and resolve the readiness checks above.'}</p>{report.actions.endorse && mutation(report.actions.endorse, report.replaces_version ? 'Resubmit revised report' : 'Endorse report', dirty || !checks.length || checks.some(check=>!check.ok))}</div>
       </fieldset>}
-      {status(report)==='returned' && <div className="cr-notice"><p>This returned version is read-only. Correct and save a revised draft, then endorse it separately.</p>{report.revised_draft ? <a className="cr-button cr-primary" href={link(report.revised_draft.id)}>Resume revised draft (v{report.revised_draft.version})</a> : report.actions.revise && mutation(report.actions.revise,'Create revised draft')}</div>}
+      {status(report)==='returned' && <div className="cr-notice"><p>This returned version is read-only. Correct and save a revised draft, then endorse it separately.</p>{report.revised_draft ? <a className="cr-button cr-primary" href={link(report.revised_draft.id)}>Fix and resubmit (v{report.revised_draft.version})</a> : report.actions.revise && mutation(report.actions.revise,'Fix and resubmit')}</div>}
       <details className="cr-history"><summary>Version history &amp; endorsement record</summary><p>Endorsed by {report.endorsed_by || 'Not recorded'} · {report.endorsed_on ? new Intl.DateTimeFormat('en-PH',{dateStyle:'medium'}).format(new Date(report.endorsed_on)) : 'No endorsement date recorded'}</p>{table(directory.filter(row=>row.reference===report.reference),'Report versions')}</details>
     </section> : <section className="cr-placeholder"><h2>Select a report to open its details.</h2><p>Choose a quarterly, annual, project or historical report above.</p><span className="cr-badge">List filter: {year} · {period}</span></section>}
     {!report && error && <div ref={feedback} className="cr-notice is-error" role="alert" tabIndex={-1}>{error}{failedForm.current && <button className="cr-button" onClick={()=>void save(failedForm.current!)} disabled={busy}>Retry</button>}</div>}

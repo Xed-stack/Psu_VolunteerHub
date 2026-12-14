@@ -12,6 +12,7 @@ type Activity = { id: number; reference: string | null; title: string | null; un
 type Review = { id: number; reference: string; version: number; title: string; campus: string; year: number;
   quarter: number | null; scope: string; status: string; endorsed_on: string | null; endorsed_by: string | null;
   deadline: { label: string | null; reference: string | null }; findings: Finding[]; checks: Finding[];
+  revision?: {version: number; rows: {label: string; before: string; after: string}[]} | null;
   history: Decision[]; activities: Activity[]; can_consolidate: boolean; consolidation_note: string | null;
   return_url: string | null; return_reason: string | null; decision: Decision | null;
   forms: Array<{kind: string; label: string; status: string | null; reason: string | null; uploaded: boolean}>;
@@ -182,6 +183,14 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <p>Campus version endorsed by {selected.endorsed_by || 'Not recorded'} · {date(selected.endorsed_on)}
               {selected.deadline.label && <> · {selected.deadline.label}{selected.deadline.reference ? ` (${selected.deadline.reference})` : ''}</>}</p></header>
           <p className="drr-lock"><span aria-hidden="true">▣</span> This campus version is frozen. Review findings identify corrections for a new version; they do not alter this saved report or its frozen evidence.</p>
+          {selected.revision && <section className="drr-subpanel" aria-labelledby="revision-heading">
+            <h2 id="revision-heading">Changes since v{selected.revision.version} ({selected.revision.rows.length})</h2>
+            {selected.revision.rows.length ? <ul style={{overflowWrap:'anywhere'}}>{selected.revision.rows.map(row =>
+              <li key={row.label}><strong>{row.label}</strong>
+                <div>Previous: {row.before}</div><div><strong>Now:</strong> {row.after}</div>
+              </li>)}</ul> : <p>No changes found in the compared fields.</p>}
+            <small>Compares saved results, activities, form decisions and evidence labels. File contents are excluded.</small>
+          </section>}
           <div className="drr-review-grid"><section className="drr-subpanel"><div className="drr-section-head"><h2>Review findings</h2><Badge tone={count ? 'error' : 'success'}>{findingsLabel}</Badge></div>
             <p>{returned ? 'These findings belong to the returned frozen version. Corrections are saved in a revised Coordinator draft.' : count ? 'Inspect the recorded findings before including this version in a University Consolidation Package.' : 'No unresolved saved findings are recorded on this version. Current activity checks are shown separately below.'}</p>
             {count > 0 && <><h3>{returned ? 'Findings recorded at return' : 'Recorded unresolved findings'}</h3><ul className="drr-checks">{findings.map((finding, index) => <li className="is-error" key={index}>

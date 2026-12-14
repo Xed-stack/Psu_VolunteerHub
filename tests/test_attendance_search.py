@@ -1,4 +1,7 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
+import json
+
+from app.services.activity_workflow import local_now
 from urllib.parse import parse_qs, urlsplit
 
 from app.models import db
@@ -14,7 +17,9 @@ def test_attendance_search_filters_pages_and_save(app, client):
     _login_as(client, coordinator)
     with app.app_context():
         activity = Event.query.filter_by(title='Youth Coding Mentor').one()
-        activity.date = datetime.now() - timedelta(days=1)
+        activity.date = local_now() - timedelta(minutes=10)
+        activity.end_date = activity.date + timedelta(hours=2)
+        activity.lifecycle_status = 'approved'
         event_id = activity.id
         for index in range(16):
             person = ExternalParticipant(id_number=f'ROSTER-{index:02}',
@@ -34,32 +39,29 @@ def test_attendance_search_filters_pages_and_save(app, client):
         db.session.commit()
 
     path = f'/attendance?event_id={event_id}'
-    body = client.get(path).get_data(as_text=True)
-    assert body.count('name="registration_id"') == 15
-    assert 'Page 1 of 2' in body
-    body = client.get(path + '&volunteer_search=Roster&page=2').get_data(as_text=True)
-    assert body.count('name="registration_id"') == 2
-    assert 'volunteer_search=Roster' in body
-    for query in ('Person 15', 'roster-15@example.com', 'ROSTER-15'):
-        body = client.get('/attendance', query_string={
-            'event_id': event_id, 'volunteer_search': query,
-            'attendance_status': 'absent'}).get_data(as_text=True)
-        assert body.count('name="registration_id"') == 1
-        assert 'Roster Person 15' in body
-    body = client.get(path + '&volunteer_search=Campus%20Needle').get_data(as_text=True)
-    assert body.count('name="registration_id"') == 1
-    body = client.get(path + '&attendance_status=unmarked').get_data(as_text=True)
-    assert '16 matching volunteers' in body
-    assert 'Roster Person 15' not in body
-    body = client.get(path + '&volunteer_search=%25').get_data(as_text=True)
-    assert 'No volunteers match' in body
-    assert 'Clear Filters' in body
+    def page(**filters):
+        query = dict(year=local_now().year, record=event_id, detail='attendance', roster='all', **filters)
+        return client.get('/api/v1/workspaces/activities', query_string=query).json['selected']['detail_data']
 
+    first = page()
+    assert len(first['registrations']) == 5 and first['pages'] == 4 and first['total'] == 17
+    last = page(roster_q='Roster', detail_page=4)
+    assert len(last['registrations']) == 2 and last['roster_q'] == 'Roster'
+    for query in ('Person 15', 'roster-15@example.com', 'ROSTER-15'):
+        found = page(roster_q=query, attendance_status='absent')
+        assert found['total'] == 1 and found['registrations'][0]['name'] == 'Roster Person 15'
+    assert page(roster_q='Campus Needle')['total'] == 1
+    unmarked = page(attendance_status='unmarked')
+    assert unmarked['total'] == 16
+    assert all(row['id'] != target_id for row in unmarked['registrations'])
+    assert page(roster_q='%')['total'] == 0
     response = client.post(path + '&volunteer_search=ROSTER-15&attendance_status=absent',
-        data={'event_id': event_id, 'registration_id': target_id, 'status': 'present'})
-    assert response.status_code == 302
-    query = parse_qs(urlsplit(response.location).query)
-    assert query['volunteer_search'] == ['ROSTER-15']
+        data={'event_id': event_id, 'roster': 'all',
+              'attendance_changes': json.dumps([[target_id, 'present', 'absent']])},
+        headers={'Accept': 'application/json'})
+    assert response.status_code == 200
+    query = parse_qs(urlsplit(response.json['redirect_url']).query)
+    assert query['roster_q'] == ['ROSTER-15']
     assert query['attendance_status'] == ['absent']
     with app.app_context():
         assert db.session.get(Registration, target_id).attendance_record.status == 'present'

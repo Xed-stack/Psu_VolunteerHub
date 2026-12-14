@@ -23,6 +23,7 @@ type Finding = {
   url: string;
 };
 export type Analytics = {
+  year_options: number[];
   activity_categories?: string[];
   campuses: { id: number; name: string }[];
   live: Metric[];
@@ -432,7 +433,7 @@ function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordi
         const quarterSelect = event.currentTarget.form?.elements.namedItem('quarter') as HTMLSelectElement | null;
         if (quarterSelect) quarterSelect.value = '0';
       }}>
-        {Array.from(new Set([2027, Number(year), Number(year) - 1])).sort((a, b) => b - a).map(value => <option key={value} value={value}>{value}</option>)}
+        {data.year_options.map(value => <option key={value} value={value}>{value}</option>)}
       </select></label>
       <label>Quarter<select name="quarter" defaultValue={quarter || '0'}>
         {[4, 3, 2, 1].map(number => <option key={number} value={number}>Q{number} {year}</option>)}

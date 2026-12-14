@@ -11,7 +11,7 @@
   {% if current_user.role == 'coordinator' %}
     <section class="panel"><h2>Generate a Quarterly Draft</h2>
       <form method="post" action="{{ url_for('hub_reports.quarterly_new') }}" class="hub-form hub-form--inline">{% include 'partials/csrf_field.html' %}
-        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else footer_year }}" required></label>
         <label class="field"><span>Calendar quarter</span><select name="quarter"><option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option></select></label>
         <button class="btn btn--primary" type="submit">Generate Draft</button>
       </form>
@@ -20,7 +20,7 @@
       <p>Annual reports reuse the activity records from endorsed reports. No activity or evidence is entered again.</p>
       <form method="post" action="{{ url_for('hub_reports.annual_new') }}" class="hub-form">{% include 'partials/csrf_field.html' %}
         <label class="field"><span>Title</span><input name="title" maxlength="200" required></label>
-        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else footer_year }}" required></label>
         <fieldset><legend>Current endorsed reports to reuse</legend>
           {% set sources = reports|selectattr('status','in',['endorsed','submitted'])|list %}
           {% if sources %}{% for row in sources %}<label class="hub-check"><input type="checkbox" name="source_report_id" value="{{ row.id }}"> {{ row.title }} · {{ row.reference }} v{{ row.version }}</label>{% endfor %}
@@ -40,7 +40,7 @@
       <p>Use this only when the campus endorsement and university submission dates and their reference have been supplied.</p>
       <form method="post" action="{{ url_for('hub_reports.deadline_new') }}" class="hub-form">{% include 'partials/csrf_field.html' %}
         <label class="field"><span>Reference</span><input name="reference" maxlength="120" required></label>
-        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else footer_year }}" required></label>
         <label class="field"><span>Calendar quarter, if applicable</span><select name="quarter"><option value="">Annual or not set</option><option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option></select></label>
         <label class="field"><span>Campus, if campus-specific</span><select name="campus_id"><option value="">University-wide</option></select></label>
         <label class="field"><span>Endorsement due</span><input type="date" name="endorsement_due"></label>
@@ -51,7 +51,7 @@
     <section class="panel"><h2>Consolidate Campus Reports</h2>
       <p>Only current endorsed campus versions can be selected. Superseded corrections are not offered.</p>
       <form method="post" action="{{ url_for('hub_reports.consolidate') }}" class="hub-form">{% include 'partials/csrf_field.html' %}
-        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else 2026 }}" required></label>
+        <label class="field"><span>Year</span><input type="number" name="year" min="2000" max="9999" value="{{ now.year if now else footer_year }}" required></label>
         <fieldset><legend>Current endorsed versions</legend>
           {% if consolidation_candidates %}{% for row in consolidation_candidates %}<label class="hub-check"><input type="checkbox" name="report_id" value="{{ row.id }}"> {{ row.reference }} v{{ row.version }} · Campus {{ row.campus_id }} · {{ row.year }}{% if row.quarter %} Q{{ row.quarter }}{% endif %}</label>{% endfor %}
           {% else %}<p>No endorsed campus report is available to consolidate yet.</p>{% endif %}

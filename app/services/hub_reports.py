@@ -15,6 +15,7 @@ from app.models.simple_hub import (ActivityEvidenceDecision, ConsolidatedReport,
                                    ReportingExclusion, ReportExport)
 from app.services import hub_categories as categories
 from app.services import hub_tracking as tracking
+from app.services.roster_identity import repeated_presence
 from app.services.activity_workflow import attendance_close, local_now
 
 FORM_KINDS = ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey')
@@ -202,6 +203,8 @@ def endorsement_issue(report, now=None, *, lock=False):
     if now < closes:
         return f'Attendance is still editable. Endorsement opens at midnight on {closes:%d %b %Y} Philippine time.'
     for event in events:
+        if repeated_presence(event.id):
+            return f'Review attendance for {event.title}. Multiple attended entries share an email.'
         if attendance_gaps(event.id) or evidence_gaps(event.id):
             return f'Complete attendance and evidence for {event.title} before endorsement.'
     return None
@@ -747,3 +750,53 @@ def record_export(report, fmt, actor_id=None):
     db.session.add(ReportExport(report_id=report.id, format=fmt,
                                  actor_id=actor_id or current_user.id))
     db.session.commit()
+
+
+def export_package(frozen):
+    """Bundle only the public reporting outputs of this exact saved version."""
+    from io import BytesIO
+    from zipfile import ZipFile, ZIP_DEFLATED
+
+    stream = BytesIO()
+    with ZipFile(stream, 'w', compression=ZIP_DEFLATED) as archive:
+        for name, export in (('summary.pdf', export_pdf), ('report.xlsx', export_xlsx),
+                             ('activities.csv', export_consolidation_csv)):
+            archive.writestr(name, export(frozen).getvalue())
+    stream.seek(0)
+    return stream
+
+
+def draft_revision(report):
+    """Compare edits within one draft version, including activity classifications."""
+    import hashlib
+    import json
+    values = [report.id, report.version, report.form_statuses, report.expected, report.actual,
+              report.exclusions, report.beneficiary_basis, report.activity_ids,
+              [(row.id, row.activity_id, row.category, row.conducted, row.participated,
+                row.category_codes, row.beneficiary_encounters, row.distinct_person_supported)
+               for row in sorted(report.items, key=lambda row: row.id)]]
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+def recovery_rows(report, owner_id=None):
+    from app.models.workspace import FormDraft
+    rows = FormDraft.query.filter_by(key=f'report-recovery:{report.id}', campus_id=report.campus_id)
+    return rows.filter_by(user_id=owner_id) if owner_id is not None else rows
+
+
+def recovery_state(report, owner_id, revision):
+    row = recovery_rows(report, owner_id).first()
+    if row and row.payload.get('revision') == revision:
+        return row.payload
+    return None
+
+
+def reporting_years(selected, current, campus_id=None):
+    """Include adjacent cycles and years with activity or report records."""
+    years = {selected, selected - 1, selected + 1, current - 1, current, current + 1}
+    for model, column in ((HubReport, HubReport.year), (Event, db.extract('year', Event.date))):
+        query = db.session.query(column).select_from(model)
+        if campus_id:
+            query = query.filter(model.campus_id == campus_id)
+        years.update(value for value, in query.distinct() if value is not None)
+    return sorted((int(year) for year in years if 2000 <= year <= 9998), reverse=True)

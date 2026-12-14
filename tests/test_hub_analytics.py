@@ -59,7 +59,7 @@ def make_data(app, campus_id=None):
     suffix = str(campus_id)
     memo = CallMemorandum(reference='MEM-' + suffix, title='Call', target_campuses=[campus_id],
                           document={'name': 'call.pdf', 'path': 'proposal.pdf'}, status='released')
-    call = ProposalCall(reference='CALL-' + suffix, campus_id=campus_id,
+    call = ProposalCall(reference='CALL-' + suffix, campus_id=campus_id, year=2026,
                         public_token='x-' + suffix, is_open=True,
                         opens_at=datetime.utcnow() - timedelta(days=5),
                         deadline_at=datetime.utcnow() + timedelta(days=5))
@@ -128,17 +128,24 @@ def test_analytics_page_authorization_and_two_campus_scope(app):
         make_data(app, app.extra['campus_b'])
         coordinator = login(app.test_client(), app, 'coordinator_a')
         page = coordinator.get('/hub/analytics?year=2026&quarter=4')
-        assert page.status_code == 200
-        body = page.get_data(as_text=True)
-        assert 'Live Results' in body and 'Endorsed Accomplishments' in body
-        assert '/workspace/reports/results' in body
-        outsider = login(app.test_client(), app, 'coordinator_b')
-        outside_body = outsider.get('/hub/analytics?year=2026&quarter=4').get_data(as_text=True)
-        assert 'Completed outreach' not in outside_body
+        assert page.status_code == 302 and 'tab=analytics' in page.location
+        assert coordinator.get(page.location).status_code == 200
+        api = '/api/v1/workspaces/analytics?year=2026&quarter=4'
+        for role, campus in [('coordinator_a', 'campus_a'), ('coordinator_b', 'campus_b')]:
+            client = login(app.test_client(), app, role)
+            payload = client.get(api + f'&campus_id={app.extra["campus_a"]}').json
+            assert payload['campus_id'] == app.extra[campus]
+            assert payload['funnel']['stages'][0]['count'] == 1
+            assert payload['endorsed']['activities'] == 1
+            assert payload['live'] and all(row['url'] for row in payload['live'])
         volunteer = login(app.test_client(), app, 'volunteer')
         assert volunteer.get('/hub/analytics').status_code == 403
+        assert volunteer.get(api).status_code == 403
         director = login(app.test_client(), app, 'director')
-        assert director.get(f'/hub/analytics?campus_id={app.extra["campus_b"]}').status_code == 200
+        assert director.get(api).json['funnel']['stages'][0]['count'] == 2
+        scoped = director.get(api + f'&campus_id={app.extra["campus_b"]}').json
+        assert scoped['campus_id'] == app.extra['campus_b']
+        assert scoped['funnel']['stages'][0]['count'] == 1
 
 
 def test_document_preview_download_parity_and_fallback(app):

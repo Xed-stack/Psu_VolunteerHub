@@ -28,7 +28,12 @@
         <th scope="row"><span class="co-home-ref">{{ item.reference }}</span><span class="ch-row-title">{{ item.title }}</span></th>
         <td><strong>{{ item.task }}</strong><span class="ch-row-meta">{{ item.note }}</span></td>
         <td><span class="ch-badge {{ 'badge-warning' if item.status in ['Ended incomplete', 'Returned by Director', 'Returned for correction'] else 'badge-info' }}">{{ item.status }}</span></td>
-        <td class="actions"><a class="{{ 'co-home-primary' if loop.first else '' }}" href="{{ item.url }}" aria-label="{{ item.label }}: {{ item.title }}">{{ item.label }}</a></td>
+        <td class="actions">{% if item.revise_url %}
+          <form method="post" action="{{ item.revise_url }}" data-no-draft>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="{{ 'co-home-primary' if loop.first else '' }}" aria-label="Fix and resubmit {{ item.title }}">{{ item.label }}</button>
+          </form>
+        {% else %}<a class="{{ 'co-home-primary' if loop.first else '' }}" href="{{ item.url }}" aria-label="{{ item.label }}: {{ item.title }}">{{ item.label }}</a>{% endif %}</td>
       </tr>{% endfor %}</tbody></table>
     {% else %}<div class="ch-empty"><strong>No pending Coordinator actions in this scope.</strong><p>No activity, proposal, masterlist or report tasks are waiting on you.</p><div class="ch-actions"><a href="{{ url_for('workspaces.annual', year=year) }}">Open Annual Proposals</a><a href="{{ url_for('workspaces.activities', year=year) }}">View Activities</a></div></div>{% endif %}
     </div>

@@ -6,7 +6,7 @@ from app.models.simple_hub import (
     CallMemorandum, ConsolidatedReport, HubReport,
     ProposalCall, ProposalMasterlist,
 )
-from app.services import hub_reports
+from app.services import hub_reports, hub_tracking
 
 
 def overview(campus_id, year, quarter, comparison):
@@ -53,7 +53,7 @@ def overview(campus_id, year, quarter, comparison):
                     campus_id=campus_id or '', consolidation_id=package.id),
             'University package containing the selected campus.' if campus_id else 'Uses current endorsed campus versions.')
 
-    masters = ProposalMasterlist.query.join(ProposalCall).filter(ProposalCall.year == year).all()
+    masters = ProposalMasterlist.query.join(ProposalCall).filter(hub_tracking.call_cycle() == year).all()
     replaced_masters = {m.replaces_id for m in masters if m.replaces_id}
     for master in masters:
         if (master.id not in replaced_masters and master.status == 'endorsed'
@@ -63,7 +63,7 @@ def overview(campus_id, year, quarter, comparison):
                 'Review campus masterlist', url_for('workspaces.annual', year=year, tab='masterlist',
                     campus_id=campus_id or '', record=master.id), f'{year} annual cycle')
     for memo in CallMemorandum.query.filter_by(status='draft').all():
-        memo_year = memo.year or memo.created_at.year
+        memo_year = hub_tracking.memo_cycle(memo)
         if memo_year == year and (not campus_id or not memo.target_campuses or campus_id in memo.target_campuses):
             add(memo, memo.title, 'University-wide', 'Prepare and release the call memorandum to campuses',
                 'Draft', 'Review call memorandum', url_for('workspaces.annual', year=year, tab='call', record=memo.id),

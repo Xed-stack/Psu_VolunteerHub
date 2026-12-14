@@ -328,6 +328,11 @@ def _join(event_id):
     if existing and existing.status != 'cancelled':
         flash('You are already registered for this event.', 'warning')
         return redirect(details_url)
+    if request.method == 'POST' and current_user.email:
+        from app.services.roster_identity import active_people, key
+        if any(email == key(current_user.email) for _, _, email, _ in active_people(event.id, lock=True)):
+            flash('This email is already on the roster. Contact the activity coordinator to review your registration.', 'warning')
+            return redirect(details_url)
     active = db.session.query(func.count(Registration.id)).filter(
         Registration.event_id == event.id, Registration.status.in_(('confirmed', 'completed')))
     remaining = event.slots - active.with_for_update().scalar() if request.method == 'POST' else event.slots_remaining()

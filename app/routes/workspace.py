@@ -260,7 +260,8 @@ def draft_list():
                                staff_screen='drafts',
                                staff_api_url=url_for('api_v1_drafts.workspace'),
                                vite_entry=entry)
-    rows = FormDraft.query.filter_by(user_id=current_user.id, campus_id=current_user.campus_id).order_by(FormDraft.updated_at.desc()).all()
+    rows = FormDraft.query.filter_by(user_id=current_user.id, campus_id=current_user.campus_id).filter(
+        ~FormDraft.key.startswith('report-recovery:')).order_by(FormDraft.updated_at.desc()).all()
     from urllib.parse import urlsplit
     from werkzeug.exceptions import HTTPException
     labels = {'volunteer.profile_page':'Profile Preferences', 'volunteer.change_name':'Name Changes',
@@ -945,6 +946,9 @@ def moa(agency_id, agreement_id):
 @login_required
 @role_required('coordinator')
 def external(event_id):
+    from app.services import roster_identity, hub_tracking
+    if request.method == 'POST':
+        hub_tracking.reserve_sqlite_writer()
     event = owned_event(event_id, lock=request.method == 'POST')
     from app.ui import roster_link
     errors = {}
@@ -976,6 +980,8 @@ def external(event_id):
             if attendance_conflict(rows, expected):
                 return jsonify(error='Attendance changed elsewhere. Reload the roster and review your marks. Nothing was saved.'), 409
             values = dict(zip(ids, statuses))
+            if roster_identity.repeated_presence(event.id, values):
+                return jsonify(error='Two attended entries share an email. Review the roster. No marks saved.'), 409
             for row in rows:
                 status = values[row.id]
                 if not status:
@@ -1016,6 +1022,12 @@ def external(event_id):
         rows = list(csv.reader(io.StringIO(raw))) if len(raw) <= 100000 else []
         if not rows or len(rows) > 100 or any(not r or not r[0].strip() or len(r[0]) > 100 for r in rows):
             errors['roster'] = 'Enter 1–100 named people, one per line: name,email (email optional).'
+        elif any(len(row) > 1 and len(row[1].strip()) > 120 for row in rows):
+            errors['roster'] = 'Use email addresses of 120 characters or fewer.'
+        elif conflict := roster_identity.roster_conflicts(event.id, rows):
+            field = 'roster_file' if upload and upload.filename else 'roster'
+            errors[field] = conflict
+            return entry_response(409)
         else:
             group = ExternalGroup(event_id=event.id, name=group_name or 'Individual volunteers',
                                   agency_id=agency.id if agency else None, unaffiliated=agency is None)
@@ -1115,13 +1127,11 @@ def overview():
         agenda = scoped_events().filter(Event.lifecycle_status == 'approved',
             or_(Event.date > now, db.and_(Event.date <= now, Event.end_date > now))
         ).order_by(Event.date, Event.id).limit(5).all()
-    from app.models.simple_hub import CallMemorandum
-    annual_call_2027_published = CallMemorandum.query.filter(
-        CallMemorandum.year == 2027,
-        CallMemorandum.status.in_(['released', 'published'])).first() is not None
+    from app.services import hub_tracking
+    next_cycle = data['year'] + 1
     return render_template('workspace/overview.html', **data, **overview_context(data, findings),
                            follow_ups=findings, agenda=agenda,reviews_ready=reviews_ready,review_summary=review_summary,attention_summary=attention_summary,
-                           annual_call_2027_published=annual_call_2027_published)
+                           next_cycle=next_cycle if next_cycle <= 2100 and not hub_tracking.call_published(next_cycle) else None)
 
 
 @workspace_bp.route('/reports')

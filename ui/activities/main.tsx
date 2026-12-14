@@ -55,7 +55,7 @@ type Selected = Item & { description: string; location: string | null; slots: nu
     aggregate_only?: boolean; external_attendance?: boolean;
     summary?: { registered: number; external: number; present: number };
     external_form?: { action: string; mark_present: boolean; agencies: Option[] };
-    registrations?: Array<{ id: number; name: string; student_id?: string | null; email: string | null; kind: string;
+    registrations?: Array<{ id: number; name: string; external_reference?: string | null; student_id?: string | null; email: string | null; kind: string;
       registration_status: string; registered_at: string | null; attendance_status: string; attendance_default: boolean }>;
     page?: number; pages?: number;
     documents?: Array<{ id: number; filename: string; category: string; uploaded_at: string | null;
@@ -415,7 +415,10 @@ function ActivitiesApp() {
       if (value !== null) api.searchParams.set(key, value);
     }
     if (root.dataset.role === 'coordinator') { api.searchParams.set('tab', 'all'); api.searchParams.delete('category'); }
-    if (root.dataset.role === 'coordinator' && api.searchParams.get('detail') === 'attendance') api.searchParams.set('roster_view', 'interactive');
+    if (root.dataset.role === 'coordinator' && api.searchParams.get('detail') === 'attendance') {
+      api.searchParams.set('roster_view', 'interactive');
+      api.searchParams.set('roster', 'all');
+    }
     fetch(api, { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'application/json' } })
       .then(async response => {
         if (!response.ok) throw new Error(response.status === 401 ? 'Your session has expired. Sign in again.' : 'The activity record could not be loaded. Try again.');
@@ -969,8 +972,10 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
   const [page, setPage] = useState(1);
   const heading = useRef<HTMLDivElement>(null);
   const term = query.trim().toLowerCase();
+  const [kind, setKind] = useState(() => new URLSearchParams(location.search).get('roster') || 'all');
   const filtered = rows.filter(row =>
-    (!term || [row.name, row.student_id, row.email].some(text => text?.toLowerCase().includes(term))) &&
+    (kind === 'external' ? row.kind === 'External participant' : kind === 'psu' ? row.kind === 'PSU volunteer' : true) &&
+    (!term || [row.name, row.student_id, row.external_reference, row.email].some(text => text?.toLowerCase().includes(term))) &&
     (!statusFilter || (value(row) || 'unmarked') === statusFilter) &&
     (!registration || row.registration_status.toLowerCase() === registration));
   const pages = Math.max(1, Math.ceil(filtered.length / size));
@@ -990,7 +995,7 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
     counts[original(row) || 'unmarked']--;
     counts[value(row)]++;
   }
-  const roster = data.external_attendance ? 'External participants' : 'PSU volunteers';
+  const roster = kind === 'external' ? 'External participants' : kind === 'psu' ? 'PSU volunteers' : 'All participants';
   const labels: Record<string, string> = { present: 'Attended', absent: 'Not attended', excused: 'Excused', '': 'Unmarked' };
   function markPresent(targets: AttendanceRow[], scope: string) {
     if (!targets.length || !window.confirm(roster + ' — ' + scope + '\nMark ' + targets.length +
@@ -1004,7 +1009,7 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
     {visible.map(row => {
       const status = value(row);
       return <li key={row.id}>
-        <div><strong>{row.name}</strong><small>{row.student_id && row.student_id + ' · '}{row.registration_status} · {labels[status]}
+        <div><strong>{row.name}</strong><small>{row.kind} · {row.student_id && row.student_id + ' · '}{row.registration_status} · {labels[status]}
           {!status && row.attendance_default && ' (system default: Not attended)'}</small></div>
         {data.can_edit && <div role="group" aria-label={'Attendance for ' + row.name}>
           {['present', 'absent'].map(mark => <button type="button" key={mark} data-mark={mark}
@@ -1020,7 +1025,7 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
     <button type="button" disabled={current === pages} onClick={() => goTo(current + 1)}>Next</button>
   </nav>;
   return <div className="attendance-editor" tabIndex={-1} ref={heading}>
-    <p>{roster} · Entire roster{changed.length > 0 ? ' including unsaved changes' : ''}</p>
+    <p>Entire roster · PSU and external participants{changed.length > 0 ? ' including unsaved changes' : ''}</p>
     <dl className="attendance-counts" aria-live="polite" aria-atomic="true">
       <div><dt>Registered</dt><dd>{registered}</dd></div>
       <div><dt>Attended</dt><dd>{counts.present}</dd></div>
@@ -1029,7 +1034,11 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
       {counts.excused > 0 && <div><dt>Excused</dt><dd>{counts.excused}</dd></div>}
     </dl>
     <search className="attendance-tools" aria-label="Filter attendance">
-      <label>{data.external_attendance ? 'Name or email' : 'Name, student ID or email'}
+      <label>Participant type<select value={kind} onChange={e => { setKind(e.target.value); setPage(1); }}>
+        <option value="all">All participants</option><option value="psu">PSU volunteers</option>
+        <option value="external">External participants</option>
+      </select></label>
+      <label>Name, ID or email
         <input type="search" autoComplete="off" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} /></label>
       <label>Attendance<select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(1); }}>
         <option value="">All</option><option value="unmarked">Unmarked</option>
@@ -1044,8 +1053,8 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
       <button type="button" aria-pressed={statusFilter === 'unmarked'} onClick={() => {
         setStatusFilter(statusFilter === 'unmarked' ? '' : 'unmarked'); setPage(1);
       }}>Unmarked only</button>
-      {(query || statusFilter || registration) && <button type="button" onClick={() => {
-        setQuery(''); setRegistration(''); setStatusFilter(''); setPage(1);
+      {(query || statusFilter || registration || kind !== 'all') && <button type="button" onClick={() => {
+        setQuery(''); setRegistration(''); setStatusFilter(''); setKind('all'); setPage(1);
       }}>Clear filters</button>}
     </search>
     <p role="status">{visible.length ? (offset + 1) + '–' + (offset + visible.length) + ' of ' + filtered.length : 'No matching participants.'}</p>
@@ -1056,13 +1065,11 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
         saveBar={<><span role="status">{changed.length ? changed.length + ' unsaved' : 'No changes'}</span>
           {changed.length > 0 && <button type="button" onClick={() => setChanges({})}>Undo all</button>}</>}>
         <input type="hidden" name="event_id" value={eventId} />
-        <input type="hidden" name="roster" value={data.external_attendance ? 'external' : 'psu'} />
-        {data.external_attendance && <><input type="hidden" name="action" value="attendance" />
-          <input type="hidden" name="workspace_view" value="1" /></>}
+        <input type="hidden" name="roster" value="all" />
         <input type="hidden" name="attendance_changes" value={JSON.stringify(changed.map(row => [row.id, value(row), original(row)]))} />
         {data.can_edit && <div className="attendance-actions">
           <button type="button" disabled={!unmarked.length} onClick={() => markPresent(unmarked, 'All matching pages')}>
-            Mark all {term || statusFilter || registration ? 'matching ' : ''}as attended ({unmarked.length})
+            Mark all {term || statusFilter || registration || kind !== 'all' ? 'matching ' : ''}as attended ({unmarked.length})
           </button>
           {pages > 1 && <button type="button" disabled={!onPage.length} onClick={() => markPresent(onPage, 'This page only')}>
             Mark this page ({onPage.length})
@@ -1115,7 +1122,7 @@ function AttendanceReminders({ items, recordUrl }: { items: Item[]; recordUrl: (
   const pending = items.filter(({ readiness: r }) => r?.attendance_open && r.attendance_gaps.length && r.deadline);
   const deadline = Math.min(...pending.map(item => item.readiness!.deadline!));
   const remaining = useAttendanceClock(pending.length ? deadline : undefined);
-  if (!remaining || remaining > 3600000) return null;
+  if (!remaining || remaining > 21600000) return null;
   return <aside className="av-note" aria-label="Attendance reminders">
     <strong role="status">Save missing attendance before midnight Philippine time</strong>
     {pending.filter(item => item.readiness!.deadline === deadline).map(item =>
@@ -1160,7 +1167,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   ];
   const tabs: Array<[string, string]> = [['summary', role === 'coordinator' ? 'Summary' : 'Details'], ['participants', 'Participants'],
     ['attendance', 'Attendance'], ['documents', 'Documents'], ['results', 'Results']];
-  const externalRoster = new URL(location.href).searchParams.get('roster') === 'external';
+
   const [savedAction, setSavedAction] = useState<ActivitySaveKind | null>(() => role === 'coordinator' ? takeActivitySave(selected.id) : null);
   const advanceAfterSave = useRef(savedAction === 'attendance' && detail === 'attendance');
   const firstGap = readiness?.evidence_gaps[0];
@@ -1186,13 +1193,6 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
     return () => cancelAnimationFrame(frame);
   }, [detail, selected.id, !!selected.detail_data, firstGap]);
   const nextIncomplete = readiness?.needs_action && !cancelled ? ({ summary: draft ? 'Publication' : 'Preparation', participants: 'Publication', attendance: 'Attendance', documents: 'Evidence & results', results: 'Report readiness' } as Record<string, string>)[readiness.section] : null;
-  function rosterUrl(kind: string) {
-    const next = new URL(location.href);
-    if (kind === 'external') next.searchParams.set('roster', 'external');
-    else next.searchParams.delete('roster');
-    next.searchParams.delete('detail_page');
-    return next.toString();
-  }
   const metrics = [
     { label: 'Advance registrations', value: stats.registered, note: 'Separate from recorded presence' },
     { label: 'Recorded present', value: stats.present, note: cancelled ? 'Not applicable (cancelled)' : role === 'coordinator' && (upcoming || draft) ? 'Not yet recorded' : 'Physical presence only' },
@@ -1298,10 +1298,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
         <p role="status" className="av-note">Attendance has closed. Any unsaved changes are visible only on this page.</p>}
       {detail === 'attendance' && role === 'coordinator' && data?.attendance_open === false && remaining === null &&
         <p className="av-note" role="status">Attendance is read-only. {attendanceHours}</p>}
-      {detail === 'attendance' && !data?.aggregate_only && <nav className="av-subtabs" aria-label="Attendance rosters">
-        <a href={rosterUrl('psu')} aria-current={!externalRoster ? 'page' : undefined}>PSU volunteers</a>
-        <a href={rosterUrl('external')} aria-current={externalRoster ? 'page' : undefined}>External participants</a>
-      </nav>}
+
       {detail === 'participants' && role === 'coordinator' && <search><form method="get" action={location.pathname}
         className="av-roster-filters" aria-label="Filter roster">
         {Array.from(new URL(location.href).searchParams.entries()).filter(([key]) =>
@@ -1702,12 +1699,6 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
   const data = selected.detail_data;
   if (!data) return <p className="activities-empty" role="status">Loading activity details…</p>;
   const attendance = detail === 'attendance';
-  function rosterUrl(kind: string) {
-    const next = new URL(location.href);
-    next.searchParams.set('roster', kind);
-    next.searchParams.delete('detail_page');
-    return next.toString();
-  }
   if (detail === 'participants' || detail === 'attendance') return <section className="activities-subview">
     <h3>{attendance ? 'Attendance' : 'Participants'}</h3>
     {data.summary && <dl>
@@ -1717,10 +1708,7 @@ function ActivityDetail({ selected, detail, page, csrf }: { selected: Selected; 
     </dl>}
     {data.aggregate_only ? <p>Participant totals for this activity.</p> : <>
     {data.external_form && <ExternalRegistration data={data.external_form} csrf={csrf} />}
-    {attendance && <nav className="activities-detail-tabs" aria-label="Attendance rosters">
-      <a href={rosterUrl('psu')} aria-current={!data.external_attendance ? 'page' : undefined}>PSU volunteers</a>
-      <a href={rosterUrl('external')} aria-current={data.external_attendance ? 'page' : undefined}>External participants</a>
-    </nav>}
+
     <p>{data.total || 0} roster entries · page {data.page || page} of {data.pages || 1}.</p>
     {attendance && !data.can_edit && <p className="activities-empty">Attendance is read-only outside the activity window.</p>}
     {data.registrations?.length ? attendance ? <AttendanceRoster key={location.search} eventId={selected.id} data={data} csrf={csrf} /> : <div className="activities-table-wrap" role="region" aria-label="Activity participants" tabIndex={0}><table>
@@ -1759,9 +1747,9 @@ function ExternalRegistration({ data, csrf }: {
       </select></label>
       <label>Group name<input name="group_name" maxLength={150} /></label>
       <label>Participant names<textarea name="roster" rows={5} maxLength={100000} aria-describedby="external-roster-format" /></label>
-      <p id="external-roster-format">Enter up to 100 people, one per line. Add an optional email after a comma.</p>
+      <p id="external-roster-format">Enter up to 100 people, one per line. Add an optional email after a comma. Use distinct emails for people with the same name.</p>
       <label>Or upload a UTF-8 CSV<input name="roster_file" type="file" accept=".csv,text/csv" aria-describedby="external-csv-format" /></label>
-      <p id="external-csv-format">Use name,email without a header. The file takes precedence over typed names.</p>
+      <p id="external-csv-format">Use name,email without a header. The file takes precedence over typed names. If a row conflicts with the roster or another row, the entire upload stays unsaved.</p>
       {data.mark_present && <label><input type="checkbox" name="mark_present" value="yes" /> Mark these participants Attended</label>}
       <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
       </ActionForm>

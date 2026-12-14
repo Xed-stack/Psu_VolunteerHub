@@ -90,7 +90,7 @@ def admin_dash():
     entry = staff_vite_entry('ui/staff/main.tsx')
     if entry:
         return render_template('workspaces/react_staff.html',
-                               ui_page_title='Administrator', staff_title='Administrator',
+                               ui_page_title='Director administration', staff_title='Director administration',
                                staff_screen='admin',
                                staff_api_url=url_for('api_v1_admin.workspace'),
                                vite_entry=entry)

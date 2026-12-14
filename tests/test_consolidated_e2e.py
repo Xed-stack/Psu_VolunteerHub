@@ -734,6 +734,16 @@ def test_full_two_campus_journey(hub):
             assert disjoint[key] == consolidation.frozen[key]
         assert len(consolidation.frozen['sources']) == 2
 
+        from io import BytesIO
+        from zipfile import ZipFile
+        bundle = director.get(f'/hub/reports/consolidation/{consolidation.id}/export/zip')
+        assert bundle.status_code == 200
+        with ZipFile(BytesIO(bundle.data)) as archive:
+            assert set(archive.namelist()) == {'summary.pdf', 'report.xlsx', 'activities.csv'}
+            assert archive.read('summary.pdf').startswith(b'%PDF')
+            assert archive.read('report.xlsx').startswith(b'PK')
+            assert archive.read('activities.csv') == reports.export_consolidation_csv(consolidation.frozen).getvalue()
+
         # Frozen PDF/XLSX exports for both a campus report and the consolidation.
         for path in (f'/hub/reports/{corrected.id}/export/pdf',
                      f'/hub/reports/{corrected.id}/export/xlsx',

@@ -34,7 +34,7 @@ def submission(token):
     campus = db.session.get(Campus, call.campus_id)
     units = ImplementingUnit.query.filter_by(campus_id=call.campus_id).order_by(
         ImplementingUnit.kind, ImplementingUnit.name).all()
-    year = call.year or (call.memorandum.year if call.memorandum else None)
+    year = tracking.cycle_for(call)
     response = jsonify(
         token=token, open=open_now, campus=campus.name if campus else 'Your campus',
         year=year, deadline=call.deadline_at.isoformat() if call.deadline_at else None,

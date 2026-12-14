@@ -67,10 +67,9 @@ def create_link(event, payload, proposal):
     from app.services import hub_calendar
     campus = db.session.get(Campus, proposal.campus_id)
     call = proposal.call
-    cycle_year = (call.year if call else None) or (
-        call.memorandum.year if call and call.memorandum else None)
+    cycle_year = tracking.cycle_for(call) if call else None
     calendar = hub_calendar.configured()
-    link = HubActivityLink(reference=tracking.next_reference(HubActivityLink, 'ACT'),
+    link = HubActivityLink(reference=tracking.next_reference(HubActivityLink, 'ACT', year=cycle_year),
         event_id=event.id, proposal_id=proposal.id, proposal_version=proposal.version,
         campus_id=proposal.campus_id,
         campus=campus.name if campus else None,

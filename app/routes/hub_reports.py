@@ -1,5 +1,6 @@
 """Evidence, quarterly reports, frozen exports and OVPREI recording."""
 from datetime import datetime
+from werkzeug.datastructures import MultiDict
 
 from flask import (Blueprint, abort, send_file, flash, jsonify, redirect, render_template,
                    request, url_for)
@@ -161,15 +162,117 @@ def _draft_created(report):
     return redirect(url_for('hub_reports.detail', report_id=report.id))
 
 
-@reports_bp.post('/<int:report_id>/include-activities')
+@reports_bp.post('/<int:report_id>/recovery')
 @login_required
 @role_required('coordinator')
-def include_activities(report_id):
-    report = _visible(report_id)
-    report = HubReport.query.filter_by(id=report.id).with_for_update().one()
+def save_recovery(report_id):
+    """Keep incomplete edits private until the coordinator saves the report."""
+    from uuid import uuid4
+    from app.models.workspace import FormDraft
+
+    _visible(report_id)
+    if request.content_length and request.content_length > 512 * 1024:
+        abort(413)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('entries'), list):
+        abort(400)
+    report = HubReport.query.filter_by(id=report_id).populate_existing().with_for_update().one()
+    if report.status != 'draft' or data.get('revision') != reports.draft_revision(report):
+        abort(409, description='The shared report changed. Copy your edits before reloading.')
+    sections = {'forms', 'results', 'exclusions', 'include-activities'}
+    sections.update(f'items/{item.id}' for item in report.items)
+    for entry in data['entries']:
+        if (not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str)
+                or entry[0] not in sections or not isinstance(entry[1], list)):
+            abort(400)
+        sections.remove(entry[0])
+        for field in entry[1]:
+            if (not isinstance(field, list) or len(field) != 2
+                    or not all(isinstance(value, str) for value in field)
+                    or field[0] == 'csrf_token' or len(field[0]) > 160 or len(field[1]) > 2000):
+                abort(400)
+
+    row = reports.recovery_rows(report, current_user.id).with_for_update().first()
+    previous = row.payload if row and row.payload.get('revision') == data['revision'] else {}
+    if data.get('token') != previous.get('token'):
+        abort(409, description='Private edits changed in another tab. Copy your edits before reloading.')
+    token = None
+    if data['entries']:
+        if not row:
+            row = FormDraft(user_id=current_user.id, campus_id=report.campus_id,
+                            key=f'report-recovery:{report.id}')
+            db.session.add(row)
+        token = uuid4().hex
+        row.payload = dict(revision=data['revision'], entries=data['entries'], token=token)
+    elif row:
+        db.session.delete(row)
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(409, description='Could not save the private copy. Check your other tabs.')
+    return jsonify(token=token)
+
+
+@reports_bp.post('/<int:report_id>/draft')
+@login_required
+@role_required('coordinator')
+def save_draft(report_id):
+    """Apply every changed section together, including its audit entries."""
+    _visible(report_id)
+    report = HubReport.query.filter_by(id=report_id).populate_existing().with_for_update().one()
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be edited.')
+    if request.form.get('revision') != reports.draft_revision(report):
+        abort(409, description='This draft changed elsewhere. Copy your edits and reload before saving.')
+    recovery = reports.recovery_state(report, current_user.id, request.form['revision'])
+    if (request.form.get('recovery_token') or None) != (recovery or {}).get('token'):
+        abort(409, description='Private edits changed elsewhere. Copy your edits before reloading.')
+    sections = request.form.getlist('section')
+    if not sections or len(set(sections)) != len(sections):
+        abort(400, description='Choose each changed section once.')
+    created = []
+
+    def store(upload):
+        document, fields = save_document(upload)
+        created.append(document['path'])
+        return document, fields
+
+    try:
+        # Validate membership and exclusions before copying any reused evidence.
+        for section in sorted(sections, key=lambda key: key == 'forms'):
+            prefix = section + ':'
+            form = MultiDict((key[len(prefix):], value) for key, value in request.form.items(multi=True)
+                             if key.startswith(prefix))
+            if section == 'forms':
+                files = {key[len(prefix):]: value for key, value in request.files.items() if key.startswith(prefix)}
+                _apply_save_forms(report, form, files, store)
+            elif section == 'results':
+                _apply_save_results(report, form)
+            elif section == 'exclusions':
+                _apply_exclusions(report, form)
+            elif section == 'include-activities':
+                _apply_include_activities(report, form)
+            elif section.startswith('items/') and section[6:].isdecimal():
+                _apply_save_item(report, form, int(section[6:]))
+            else:
+                abort(400, description='Unknown report section.')
+        reports.recovery_rows(report, current_user.id).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        for name in created:
+            path = docs.private_file(name)
+            if path:
+                path.unlink(missing_ok=True)
+        raise
+    return _report_saved(report)
+
+
+def _apply_include_activities(report, form):
     if report.status != 'draft' or report.scope != 'quarterly' or not report.quarter:
         abort(409, description='Activities can only be added to a quarterly draft. Endorsed versions are read-only.')
-    ids = set(request.form.getlist('activity_id', type=int))
+    ids = set(form.getlist('activity_id', type=int))
     existing = set(report.activity_ids or []) | {item.activity_id for item in report.items}
     eligible = {event.id: event for event in reports.eligible_activities(
         report.campus_id, report.year, report.quarter, local_now())}
@@ -183,6 +286,15 @@ def include_activities(report_id):
     if additions:
         tracking.record_action(report.reference, report.version, 'report_draft',
             f'Included {len(additions)} ready activities in quarterly draft', actor_id=current_user.id)
+
+
+@reports_bp.post('/<int:report_id>/include-activities')
+@login_required
+@role_required('coordinator')
+def include_activities(report_id):
+    report = _visible(report_id)
+    report = HubReport.query.filter_by(id=report.id).with_for_update().one()
+    _apply_include_activities(report, request.form)
     db.session.commit()
     destination = url_for('workspaces.reports', tab='reports', year=report.year,
         quarter=report.quarter, record=report.id, rtab='activities')
@@ -233,7 +345,7 @@ def project_new():
               if event.id in selected]
     if len(events) != len(selected):
         abort(400, description='Choose completed campus activities from this year with complete attendance and evidence.')
-    report = HubReport(reference=tracking.next_reference(HubReport, 'PJR'),
+    report = HubReport(reference=tracking.next_reference(HubReport, 'PJR', year=year),
         campus_id=_campus_scope(), year=year, quarter=None, scope='project', title=title,
         activity_ids=[event.id for event in events])
     db.session.add(report)
@@ -276,7 +388,7 @@ def annual_new():
     activity_ids = list(activities)
     if not activity_ids:
         abort(409, description='The selected reports contain no activities to reuse.')
-    report = HubReport(reference=tracking.next_reference(HubReport, 'AR'),
+    report = HubReport(reference=tracking.next_reference(HubReport, 'AR', year=year),
         campus_id=_campus_scope(), year=year, quarter=None, scope='annual', title=title,
         activity_ids=activity_ids)
     db.session.add(report)
@@ -467,12 +579,16 @@ def consolidation_endorse(consolidation_id):
 @login_required
 @role_required('director')
 def consolidation_export(consolidation_id, format):
-    if format not in ('pdf', 'xlsx', 'csv'):
+    if format not in ('pdf', 'xlsx', 'csv', 'zip'):
         abort(404)
     consolidation = db.session.get(ConsolidatedReport, consolidation_id) or abort(404)
     frozen = consolidation.frozen
     if not frozen:
         abort(409, description='No frozen consolidation is available for this version.')
+    if format == 'zip':
+        return send_file(reports.export_package(frozen), as_attachment=True,
+                         download_name=f'{consolidation.reference}-v{consolidation.version}.zip',
+                         mimetype='application/zip')
     stream = (reports.export_pdf(frozen) if format == 'pdf' else
               reports.export_xlsx(frozen) if format == 'xlsx' else
               reports.export_consolidation_csv(frozen))
@@ -510,24 +626,18 @@ def detail(report_id):
         quarter=report.quarter or 0, record=report.id))
 
 
-@reports_bp.route('/<int:report_id>/forms', methods=['POST'])
-@login_required
-@role_required('coordinator')
-def save_forms(report_id):
-    report = _visible(report_id)
-    if report.status != 'draft':
-        abort(409, description='Only a draft report can be edited.')
+def _apply_save_forms(report, form, files, store):
     statuses = {}
     choices = None
     for kind in reports.FORM_KINDS:
-        value = request.form.get(f'forms.{kind}.status')
-        reuse = request.form.get(f'forms.{kind}.reuse')
-        upload = request.files.get(f'forms.{kind}.document')
+        value = form.get(f'forms.{kind}.status')
+        reuse = form.get(f'forms.{kind}.reuse')
+        upload = files.get(f'forms.{kind}.document')
         if reuse and (value != 'required' or (upload and upload.filename)):
             abort(400, description='Choose Required and select either an existing file or a new upload.')
         if not value:
             continue
-        item = dict(status=value, reason=request.form.get(f'forms.{kind}.reason', '').strip())
+        item = dict(status=value, reason=form.get(f'forms.{kind}.reason', '').strip())
         if reuse:
             from werkzeug.datastructures import FileStorage
             if choices is None:
@@ -541,14 +651,14 @@ def save_forms(report_id):
                 continue
             try:
                 with source['path'].open('rb') as stream:
-                    item['document'], _ = save_document(FileStorage(stream, filename=source['name']))
+                    item['document'], _ = store(FileStorage(stream, filename=source['name']))
                 item['source_activity_id'] = source['activity_id']
                 item['source_id'] = reuse
             except (OSError, ValueError):
                 abort(400, description='Unable to copy this document. Choose a valid PDF or DOCX up to 10 MB.')
         elif upload and upload.filename:
             try:
-                item['document'], _ = save_document(upload)
+                item['document'], _ = store(upload)
             except ValueError as exc:
                 abort(400, description=str(exc))
         elif value == 'required':
@@ -561,9 +671,33 @@ def save_forms(report_id):
         abort(400, description=str(exc))
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Recorded form applicability and reasons', actor_id=current_user.id)
+
+
+@reports_bp.route('/<int:report_id>/forms', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def save_forms(report_id):
+    report = _visible(report_id)
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be edited.')
+    _apply_save_forms(report, request.form, request.files, save_document)
     db.session.commit()
     flash('Form decisions saved. Required forms are not inferred from the template list.', 'success')
     return _report_saved(report)
+
+
+def _apply_save_results(report, form):
+    expected = {key: form.get('expected.' + key, '').strip()[:2000]
+                for key in ('beneficiaries', 'beneficiary_groups', 'volunteers', 'services',
+                            'outcomes')}
+    actual = {key: form.get('actual.' + key, '').strip()[:2000]
+              for key in ('beneficiaries', 'beneficiary_groups', 'reported_volunteers',
+                          'services', 'outcomes', 'challenges', 'recommendations',
+                          'survey_summary', 'documented_hours')}
+    report.expected = expected
+    report.actual = actual
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Recorded expected and actual results separately', actor_id=current_user.id)
 
 
 @reports_bp.route('/<int:report_id>/results', methods=['POST'])
@@ -573,20 +707,37 @@ def save_results(report_id):
     report = _visible(report_id)
     if report.status != 'draft':
         abort(409, description='Only a draft report can be edited.')
-    expected = {key: request.form.get('expected.' + key, '').strip()[:2000]
-                for key in ('beneficiaries', 'beneficiary_groups', 'volunteers', 'services',
-                            'outcomes')}
-    actual = {key: request.form.get('actual.' + key, '').strip()[:2000]
-              for key in ('beneficiaries', 'beneficiary_groups', 'reported_volunteers',
-                          'services', 'outcomes', 'challenges', 'recommendations',
-                          'survey_summary', 'documented_hours')}
-    report.expected = expected
-    report.actual = actual
-    tracking.record_action(report.reference, report.version, 'report_draft',
-        'Recorded expected and actual results separately', actor_id=current_user.id)
+    _apply_save_results(report, request.form)
     db.session.commit()
     flash('Results saved. Reported volunteers are separate from attendance evidence.', 'success')
     return _report_saved(report)
+
+
+def _apply_save_item(report, form, item_id):
+    item = db.session.get(HubReportItem, item_id) or abort(404)
+    if item.report_id != report.id:
+        abort(404)
+    item.category = form.get('category', '').strip()[:50] or item.category
+    item.conducted = bool(form.get('conducted'))
+    item.participated = bool(form.get('participated'))
+    codes = [code for code in dict.fromkeys(form.getlist(f'item.{item.id}.codes'))
+             if code in categories.LABELS]
+    categories.set_categories(item.activity_id, codes)
+    item.category_codes = [dict(group=code.split('-', 1)[0], code=code,
+                                label=categories.LABELS[code]) for code in codes]
+    raw_count = form.get(f'item.{item.id}.beneficiary_encounters', '').strip()
+    if raw_count:
+        if not raw_count.isdigit():
+            abort(400, description='Enter a whole number for beneficiary encounters.')
+        item.beneficiary_encounters = int(raw_count)
+    else:
+        item.beneficiary_encounters = None
+    item.distinct_person_supported = bool(form.get(f'item.{item.id}.distinct_person'))
+    basis = form.get('beneficiary_basis', '').strip()[:2000]
+    if basis:
+        report.beneficiary_basis = basis
+    tracking.record_action(report.reference, report.version, 'report_draft',
+        'Updated classification, indicator codes and beneficiary basis', actor_id=current_user.id)
 
 
 @reports_bp.route('/<int:report_id>/items/<int:item_id>', methods=['POST'])
@@ -596,44 +747,15 @@ def save_item(report_id, item_id):
     report = _visible(report_id)
     if report.status != 'draft':
         abort(409, description='Only a draft report can be edited.')
-    item = db.session.get(HubReportItem, item_id) or abort(404)
-    if item.report_id != report.id:
-        abort(404)
-    item.category = request.form.get('category', '').strip()[:50] or item.category
-    item.conducted = bool(request.form.get('conducted'))
-    item.participated = bool(request.form.get('participated'))
-    codes = [code for code in dict.fromkeys(request.form.getlist(f'item.{item.id}.codes'))
-             if code in categories.LABELS]
-    categories.set_categories(item.activity_id, codes)
-    item.category_codes = [dict(group=code.split('-', 1)[0], code=code,
-                                label=categories.LABELS[code]) for code in codes]
-    raw_count = request.form.get(f'item.{item.id}.beneficiary_encounters', '').strip()
-    if raw_count:
-        if not raw_count.isdigit():
-            abort(400, description='Enter a whole number for beneficiary encounters.')
-        item.beneficiary_encounters = int(raw_count)
-    else:
-        item.beneficiary_encounters = None
-    item.distinct_person_supported = bool(request.form.get(f'item.{item.id}.distinct_person'))
-    basis = request.form.get('beneficiary_basis', '').strip()[:2000]
-    if basis:
-        report.beneficiary_basis = basis
-    tracking.record_action(report.reference, report.version, 'report_draft',
-        'Updated classification, indicator codes and beneficiary basis', actor_id=current_user.id)
+    _apply_save_item(report, request.form, item_id)
     db.session.commit()
     return _report_saved(report)
 
 
-@reports_bp.route('/<int:report_id>/exclusions', methods=['POST'])
-@login_required
-@role_required('coordinator')
-def exclusions(report_id):
-    report = _visible(report_id)
-    if report.status != 'draft':
-        abort(409, description='Only a draft report can be edited.')
+def _apply_exclusions(report, form):
     entries = [dict(activity_id=raw_id,
-                    reason=request.form.get(f'exclusion.reason.{raw_id}', ''))
-               for raw_id in request.form.getlist('exclusion.activity_id')]
+                    reason=form.get(f'exclusion.reason.{raw_id}', ''))
+               for raw_id in form.getlist('exclusion.activity_id')]
     try:
         report.exclusions = reports.build_exclusions(report, entries)
         excluded = reports.excluded_ids(report)
@@ -644,6 +766,16 @@ def exclusions(report_id):
         abort(400, description=str(exc))
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Recorded excluded activities with reasons', actor_id=current_user.id)
+
+
+@reports_bp.route('/<int:report_id>/exclusions', methods=['POST'])
+@login_required
+@role_required('coordinator')
+def exclusions(report_id):
+    report = _visible(report_id)
+    if report.status != 'draft':
+        abort(409, description='Only a draft report can be edited.')
+    _apply_exclusions(report, request.form)
     db.session.commit()
     flash('Exclusions saved with reasons. Excluded activities are left out of totals.', 'success')
     return _report_saved(report)
@@ -679,6 +811,7 @@ def endorse(report_id):
                 if item.activity_id not in reports.excluded_ids(report):
                     item.evidence_versions = _linked_evidence(item.activity_id)
         report.calculation_version = reports.CALCULATION_VERSION
+        reports.recovery_rows(report).delete(synchronize_session=False)
         report.status = 'endorsed'
         report.endorsed_at = datetime.utcnow()
         report.endorsed_by_id = current_user.id
