@@ -97,7 +97,7 @@ def present_guidance(records, campus_id, goal_year, query=None):
             item['url'] = (url_for('goals.workspace') if code == 'no_targets' else
                            url_for('goals.details', year=goal_year, campus=campus_id))
         elif code == 'no_activities' and not director:
-            item.update(action_label='Create Activity', url=url_for('coordinator.create_activity'))
+            item.update(action_label='Prepare Activity', url=url_for('coordinator.create_activity'))
         elif code == 'pending_attendance' and not director:
             item.update(action_label='Complete Attendance',
                         url=url_for('coordinator.attendance', event_id=item['event_id']))

@@ -17,6 +17,7 @@ from app.services import hub_categories as categories
 from app.services import hub_tracking as tracking
 from app.services.roster_identity import repeated_presence
 from app.services.activity_workflow import attendance_close, local_now
+from app.services.attendance_state import default_condition
 
 FORM_KINDS = ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey')
 FORM_LABELS = {'proposal': 'Proposal', 'post_evaluation': 'Post-activity evaluation',
@@ -106,11 +107,13 @@ def evidence_count(event_id):
     return Milestone.query.filter_by(event_id=event_id).count()
 
 
-def attendance_gaps(event_id):
-    """List unrecorded registrations. Cancelled registrations are not counted."""
-    rows = Registration.query.filter_by(event_id=event_id).all()
-    return [f'Attendance not recorded for registration {row.id}' for row in rows
-            if row.status != 'cancelled' and row.attendance_record is None]
+def attendance_gaps(event_id, now=None):
+    """List unresolved attendance after applying the midnight default."""
+    rows = (db.session.query(Registration.id).join(Event, Event.id == Registration.event_id)
+            .outerjoin(Attendance, Attendance.registration_id == Registration.id)
+            .filter(Registration.event_id == event_id, Registration.status != 'cancelled',
+                    Attendance.id.is_(None), ~default_condition(now)))
+    return [f'Attendance not recorded for registration {row.id}' for row in rows]
 
 
 def correction_gaps(decisions):
@@ -178,8 +181,9 @@ def ended_activities(campus_id, year, quarter, now=None):
 
 def eligible_activities(campus_id, year, quarter, now=None):
     """Ended, published, non-cancelled activities with complete attendance and evidence."""
+    now = now or local_now()
     return [event for event in ended_activities(campus_id, year, quarter, now)
-            if not attendance_gaps(event.id) and not evidence_gaps(event.id)]
+            if not attendance_gaps(event.id, now) and not evidence_gaps(event.id)]
 
 
 def endorsement_issue(report, now=None, *, lock=False):
@@ -205,7 +209,7 @@ def endorsement_issue(report, now=None, *, lock=False):
     for event in events:
         if repeated_presence(event.id):
             return f'Review attendance for {event.title}. Multiple attended entries share an email.'
-        if attendance_gaps(event.id) or evidence_gaps(event.id):
+        if attendance_gaps(event.id, now) or evidence_gaps(event.id):
             return f'Complete attendance and evidence for {event.title} before endorsement.'
     return None
 
@@ -221,7 +225,7 @@ def incomplete_activities(campus_id, year, quarter, now=None):
         query = query.filter(Event.campus_id == campus_id)
     result = []
     for event in query.order_by(Event.date, Event.id).all():
-        reasons = attendance_gaps(event.id) + evidence_gaps(event.id)
+        reasons = attendance_gaps(event.id, now) + evidence_gaps(event.id)
         if reasons:
             result.append(dict(event=event, reasons=reasons,
                                campus_id=event.campus_id))

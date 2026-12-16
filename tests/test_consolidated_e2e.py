@@ -6,6 +6,7 @@ real database, or write outside pytest's tmp_path is involved.
 """
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -25,6 +26,7 @@ from app.services import hub_analytics, hub_calendar, hub_categories, hub_docume
 from app.services import hub_reports as reports
 from app.services import hub_tracking as tracking
 from app.services.activity_workflow import local_now
+from tests.html_helpers import parse_html
 
 from tests.hub_test_helpers import (YEAR, pdf, login, anon, data_for, make_activity,
                                     complete_event)
@@ -454,10 +456,27 @@ def test_full_two_campus_journey(hub):
 
         # 6. Activities: prefill, multiple drafts from one proposal, publication transaction.
         coord_l = login(coord_l, hub, 'coordinator_l')
+        home_path = f'/workspaces/home?year={YEAR}'
+        home = parse_html(coord_l.get(home_path).text)
+        shortcut = home.one('a', **{'aria-label': f'Prepare Activity: {lingayen.title}'}).attrs['href']
+        assert coord_l.get(shortcut).status_code == 200
+        query = urlsplit(shortcut).query
+        assert parse_qs(query)['year'] == [str(YEAR)]
+        form = coord_l.get(f'/api/v1/workspaces/activities?{query}').json['start']['form']
+        assert form['proposal_id'] == lingayen.id and form['proposal_title'] == lingayen.title
+        assert coord_l.get(form['document']['file_url']).status_code == 200
+        other_campus = login(hub.test_client(), hub, 'coordinator_u')
+        assert other_campus.get(form['document']['file_url']).status_code == 403
+        coord_l = login(coord_l, hub, 'coordinator_l')
+        assert not FormDraft.query.filter_by(user_id=hub.extra['users']['coordinator_l'],
+                                             key='activity:new').first()
+        assert coord_l.get(f'/api/v1/workspaces/activities?year={YEAR}&compose={urdaneta.id}').status_code == 404
         headers = {'Accept': 'application/json'}
         opened = coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id)}, headers=headers)
         assert opened.status_code == 200
         assert f'compose={lingayen.id}' in opened.json['redirect_url']
+        resumed = parse_html(coord_l.get(home_path).text)
+        assert resumed.one('a', **{'aria-label': f'Resume saved form: {lingayen.title}'}).attrs['href'] == shortcut
         assert coord_l.get(opened.json['redirect_url']).status_code == 200
         composer = coord_l.get(f'/api/v1/workspaces/activities?year={YEAR}&compose={lingayen.id}')
         assert composer.json['start']['form']['proposal_id'] == lingayen.id
@@ -566,10 +585,9 @@ def test_full_two_campus_journey(hub):
         assert not reports.attendance_gaps(ended_one.event.id) and not reports.evidence_gaps(
             ended_one.event.id)
         gaps = reports.incomplete_activities(hub.extra['campuses']['Lingayen'].id, YEAR, None)
+        assert not reports.attendance_gaps(incomplete.event_id)
         assert any(row['event'].id == incomplete.event_id and
-                   any('Attendance not recorded' in reason for reason in row['reasons'])
-                   for row in gaps), [(row['event'].id, row['event'].title, row['reasons'])
-                                      for row in gaps]
+                   'No supporting evidence file recorded' in row['reasons'] for row in gaps)
         incomplete_page = coord_l.get('/hub/reports/incomplete').get_data(as_text=True)
         assert 'Lingayen incomplete session' in incomplete_page
 
@@ -592,7 +610,7 @@ def test_full_two_campus_journey(hub):
         ready_activity = coord_l.get(f'/api/v1/workspaces/activities?year={YEAR}&record={ended_one.event_id}').json
         preparation = coord_l.get(f'/api/v1/workspaces/reports?year={YEAR}').json['preparation']
         missing = next(row for row in preparation['requirements'] if row['id'] == incomplete.event_id)
-        assert missing['missing'] == 1 and missing['evidence']
+        assert missing['locked'] and missing['missing'] == 0 and missing['evidence']
         assert 'detail=attendance' in missing['attendance_url']
         assert 'detail=documents' in missing['evidence_url']
         destination = ready_activity['selected']['readiness']['report_url']

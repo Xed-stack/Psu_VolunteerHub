@@ -44,7 +44,7 @@ function CalendarBoard({ data, filters, selectedDayUrl }: {
         <span>{data.scope.campus_name || 'All campuses'} · {role === 'coordinator' ? 'Coordinator' : 'Director'} · {data.month_label}</span></p>
         <h1>Calendar</h1>
         <p>All schedules use Philippine Time (PHT). Click any date to inspect activities without crowding cells.</p></div>
-      <a className="cy-primary" href={`/workspaces/activities?year=${data.year}&view=react`}>+ Prepare activity</a>
+      <a className="cy-primary" href={`/workspaces/activities?year=${data.year}&view=react`}>+ Prepare Activity</a>
     </header>
     <section className="cy-card" aria-labelledby="cy-month-title">
       <div className="cy-month-head"><div><h2 id="cy-month-title">{data.month_label} (PHT)</h2>

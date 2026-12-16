@@ -199,7 +199,7 @@ def _activity_rows(query, args, now):
         count(eligible & Attendance.id.is_(None) & ~defaulted).label('missing'),
         count(defaulted & selected).label('defaulted'),
         count(eligible & present).label('whole_present'),
-        count(valid & Attendance.id.is_(None)).label('report_unrecorded'),
+        count(valid & Attendance.id.is_(None) & ~defaulted).label('report_unrecorded'),
         *sex_columns,
     ).join(Event,Registration.event_id==Event.id).outerjoin(User, User.id == Registration.user_id).outerjoin(
         ExternalParticipant, ExternalParticipant.id == Registration.external_participant_id).outerjoin(

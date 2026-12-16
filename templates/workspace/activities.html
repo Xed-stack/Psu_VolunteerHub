@@ -3,7 +3,7 @@
 {% block title %}Activities · PSU Volunteer Hub{% endblock %}{% block content %}{% if current_user.role=='director' %}<div class="director-activities-desktop">{% include 'workspace/activity_cards.html' %}</div>{% endif %}<div{{ ' class=director-activities-original' if current_user.role=='director' }}><header class="page-heading"><div><h1>Activities</h1><p>Find a scheduled activity and open its workspace.</p></div>{% if current_user.role == 'coordinator' %}<a
   class="btn btn--primary"
   href="{{ url_for('workspace.create_activity',step=1) }}"
->Create Activity</a>{% endif %}</header>
+>Prepare Activity</a>{% endif %}</header>
 <nav class="workspace-tabs" aria-label="Activity Schedule">{% for value,label in [('upcoming','Upcoming'),('ongoing','Ongoing'),('past','Past Activities')] + ([('cancelled','Cancelled')] if current_user.role != 'director' else []) + [('all','All')] %}<a
   href="{{ query_url(state=value) }}"
   {% if state == value %}aria-current="page"{% endif %}

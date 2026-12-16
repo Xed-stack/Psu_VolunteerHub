@@ -13,7 +13,7 @@
   {% if next_cycle %}<p class="staff-note">Annual Call for {{ next_cycle }} has not been published yet.</p>{% endif %}
   <header class="staff-heading">
     <div><h1>{{ current_user.campus.name ~ ' Campus Overview' if coordinator else 'University Overview' }}</h1><p>{{ 'Your schedule, campus results, and next actions.' if coordinator else 'Activity delivery and annual achievement across PSU campuses.' }}</p></div>
-    <div class="staff-actions">{% if coordinator %}<a class="btn btn--primary" data-tour-id="create-activity" href="{{ url_for('workspace.create_activity',step=1) }}">Create Activity</a>{% else %}<a class="btn btn--primary" data-tour-id="reports" href="{{ url_for('workspace.report_results',**request.args.to_dict(flat=False)) }}">Open Report</a>{% endif %}<a class="btn btn--outline" data-guide-replay href="{{ query_url(tour='1') }}">Show Dashboard Guide</a></div>
+    <div class="staff-actions">{% if coordinator %}<a class="btn btn--primary" data-tour-id="create-activity" href="{{ url_for('workspace.create_activity',step=1) }}">Prepare Activity</a>{% else %}<a class="btn btn--primary" data-tour-id="reports" href="{{ url_for('workspace.report_results',**request.args.to_dict(flat=False)) }}">Open Report</a>{% endif %}<a class="btn btn--outline" data-guide-replay href="{{ query_url(tour='1') }}">Show Dashboard Guide</a></div>
   </header>
   {{ scope_controls() }}
   {% with ui_filters=ui_filters|rejectattr('label','in',['Year','Period'])|list %}{% from 'partials/search_ui.html' import chips with context %}{{ chips() }}{% endwith %}

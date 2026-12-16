@@ -63,7 +63,7 @@ def main():
                 expect(desk).to_be_visible()
                 expect(page.locator('.director-activities-original')).to_be_hidden()
                 assert desk.locator('.activities-card').count()==5
-                expect(desk).not_to_contain_text('Create Activity')
+                expect(desk).not_to_contain_text('Prepare Activity')
                 expect(desk.locator('.activities-tabs')).not_to_contain_text('Cancelled')
                 expect(desk).to_contain_text('SDG 1')
                 expect(desk).to_contain_text('Needs Attention')

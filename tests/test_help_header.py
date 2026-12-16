@@ -32,6 +32,17 @@ def test_help_topics_and_shell_follow_role(client,actors,role):
         assert 'Show Dashboard Guide' not in text
 
 
+def test_coordinator_prepare_activity_help(client, actors):
+    sign_in(client, actors, 'coordinator')
+    response = client.get('/api/v1/workspaces/staff/help?slug=create-activity&q=Prepare+Activity')
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data['article']['title'] == 'Preparing an Approved Activity for Posting'
+    assert 'Prepare Activity' in data['article']['steps'][0]
+    assert data['actions'][0]['label'] == 'Prepare Activity'
+    assert any(topic['slug'] == 'create-activity' for group in data['groups'].values() for topic in group)
+
+
 def test_help_search_literal_escaped_and_back_context(client,actors):
     sign_in(client,actors,'coordinator')
     found=client.get('/help?q=attendance').get_data(as_text=True)
@@ -44,7 +55,7 @@ def test_help_search_literal_escaped_and_back_context(client,actors):
         assert '<script>alert(1)</script>' not in text
         if query in ['%','_']:
             # Those characters match the literal navigation examples, not every topic.
-            assert 'Creating an Approved Activity</h3>' not in text
+            assert 'Preparing an Approved Activity for Posting</h3>' not in text
     no_results=client.get('/help?q=unfindable-literal-text').data
     assert b'No Matching Help Topics' in no_results and b'Browse All Help' in no_results
     assert b'Reset Search' in no_results

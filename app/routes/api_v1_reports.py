@@ -164,7 +164,7 @@ def workspace_reports():
 
     def requirement(event):
         if event.id not in requirements:
-            missing = len(hub_reports.attendance_gaps(event.id))
+            missing = len(hub_reports.attendance_gaps(event.id, now))
             gaps = hub_reports.evidence_gaps(event.id)
             params = dict(year=event.date.year, record=event.id, view='react')
             requirements[event.id] = dict(
@@ -242,12 +242,12 @@ def workspace_reports():
                 title=snapshot_items.get(item.activity_id, {}).get('title') or (item.event.title if item.event else 'Activity unavailable'),
                 unit=(item.event.conducting_department if editable and item.event else
                       snapshot_items.get(item.activity_id, {}).get('unit')),
-                readiness_note=('Attendance incomplete' if hub_reports.attendance_gaps(item.activity_id) else
+                readiness_note=('Attendance incomplete' if hub_reports.attendance_gaps(item.activity_id, now) else
                     '; '.join(hub_reports.evidence_gaps(item.activity_id)) or 'Applicable activity requirements satisfied') if editable else None,
                 evidence_versions={kind: {k: doc[k] for k in ('name', 'version') if k in doc}
                     for kind, doc in snapshot_items.get(item.activity_id, {}).get(
                         'evidence_versions', item.evidence_versions or {}).items() if isinstance(doc, dict)},
-                activity_url=url_for('workspaces.activities', year=item.event.date.year if item.event else selected.year, record=item.activity_id, detail=('attendance' if editable and hub_reports.attendance_gaps(item.activity_id) else 'documents'), view='react'),
+                activity_url=url_for('workspaces.activities', year=item.event.date.year if item.event else selected.year, record=item.activity_id, detail=('attendance' if editable and hub_reports.attendance_gaps(item.activity_id, now) else 'documents'), view='react'),
                 category=item.category, conducted=item.conducted,
                 participated=item.participated,
                 beneficiary_encounters=item.beneficiary_encounters,
@@ -497,7 +497,7 @@ def workspace_analytics():
                        1 if end_month == 13 else end_month, 1)
         ended_query = ended_query.filter(Event.date >= start, Event.date < end)
     ended = ended_query.all()
-    ready = sum(not hub_reports.attendance_gaps(row.id) and not hub_reports.evidence_gaps(row.id)
+    ready = sum(not hub_reports.attendance_gaps(row.id, now) and not hub_reports.evidence_gaps(row.id)
                 for row in ended)
     draft_query = HubReport.query.filter_by(year=year, status='draft')
     if campus:

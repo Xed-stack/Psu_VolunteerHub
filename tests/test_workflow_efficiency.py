@@ -62,6 +62,48 @@ def mixed_event(hub):
     return event, internal, external
 
 
+def test_midnight_defaults_and_report_eligibility(hub, monkeypatch):
+    from types import SimpleNamespace
+    from app.models.simple_hub import ActivityEvidenceDecision
+    from app.routes import api_v1_activities
+    from app.services.activity_workflow import attendance_close
+    from app.services.attendance_state import state, roster_filter
+
+    with hub.app_context():
+        hub.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = None
+        event, internal, external = mixed_event(hub)
+        event.date = local_now().replace(hour=9, minute=0, second=0, microsecond=0)
+        event.end_date = event.date + timedelta(hours=3)
+        db.session.commit()
+        midnight = attendance_close(event)
+        before = midnight - timedelta(seconds=1)
+        period = (event.campus_id, event.date.year, None)
+        report = SimpleNamespace(items=[SimpleNamespace(activity_id=event.id)], exclusions=[],
+                                 year=event.date.year, scope='annual', campus_id=event.campus_id)
+        assert hub_reports.endorsement_issue(report, midnight)
+        db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind='terminal_report',
+                                                status='required', document={'name': 'terminal.pdf'}))
+        db.session.commit()
+        client = login(hub.test_client(), hub, 'coordinator_l')
+        path = (f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}'
+                '&detail=attendance&roster_view=interactive&roster=all')
+        for now, locked in [(before, False), (midnight, True)]:
+            monkeypatch.setattr(api_v1_activities, 'local_now', lambda: now)
+            detail = client.get(path).get_json()['selected']['detail_data']
+            assert detail['attendance_counts'] == {'absent' if locked else 'unmarked': 2}
+            assert detail['attendance_open'] is not locked
+            assert all(row['attendance_default'] == locked for row in detail['registrations'])
+            for row in (internal, external):
+                assert state(row, now)['status'] == ('absent' if locked else None)
+                assert row.attendance_record is None and not row.certificate_eligible
+            assert roster_filter(Registration.query.filter_by(event_id=event.id),
+                                 'unmarked', event, now).count() == (0 if locked else 2)
+            assert len(hub_reports.attendance_gaps(event.id, now)) == (0 if locked else 2)
+            assert (event in hub_reports.eligible_activities(*period, now)) == locked
+            assert any(row['event'] == event for row in hub_reports.incomplete_activities(*period, now)) != locked
+            assert (hub_reports.endorsement_issue(report, now) is None) == locked
+
+
 def test_unified_attendance_and_reminders(hub):
     with hub.app_context():
         event, internal, external = mixed_event(hub)

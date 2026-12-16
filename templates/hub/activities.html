@@ -12,5 +12,5 @@
     <div><a href="{{ url_for('hub.activity_review',link_id=link.id) }}">{{ link.event.title if link.event else link.reference }}</a><span class="hub-kind">{{ link.reference }} · {{ 'Published' if link.event and link.event.lifecycle_status == 'approved' else 'Draft' }}</span></div>
     <a class="btn btn--outline" href="{{ url_for('hub.activity_review',link_id=link.id) }}">Review and Publish</a>
   </li>{% endfor %}</ul></section>
-  {% else %}<section class="panel"><h2>No Activity Drafts Yet</h2><p>Approve a masterlist, then create an activity from one of its proposals. Existing activities remain in the Activities workspace.</p></section>{% endif %}
+  {% else %}<section class="panel"><h2>No Activity Drafts Yet</h2><p>Approve a masterlist, then prepare an activity from one of its proposals. Existing activities remain in the Activities workspace.</p></section>{% endif %}
 </div>{% endblock %}

@@ -80,6 +80,7 @@ type Selected = Item & { description: string; location: string | null; slots: nu
 type Option = { id: number; label: string; draft_activity_id?: number | null };
 type Compose = {
   proposal_id: number; proposal_reference: string; proposal_version: number; proposal_title: string;
+  document: { name: string; file_url: string | null; download_url: string } | null;
   unit: string; action: string; categories: string[]; max_slots: number; departments: string[];
   approval_reference?: string | null; approval_authority?: string | null; approval_date?: string | null;
   values: Record<string, string[]>; partnership: { partnership_status?: string; agency_id?: string; additional_agency_ids?: string[] };
@@ -223,9 +224,9 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   useEffect(() => { if (!filters.record) window.scrollTo({ top: listScroll.current, behavior: 'instant' }); }, [filters.record]);
   useEffect(() => {
     if (payload.start?.form) {
-      const title = document.querySelector<HTMLElement>('.ac-compose-record h2');
+      const title = document.querySelector<HTMLElement>('.ac-compose-record h1');
       title?.focus({preventScroll: true});
-      title?.scrollIntoView({block: 'center'});
+      window.scrollTo({top: 0, behavior: 'instant'});
       return;
     }
     if (!filters.record || payload.selected?.detail !== filters.detail) return;
@@ -272,6 +273,10 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
     value ? next.searchParams.set('q', value) : next.searchParams.delete('q');
     next.searchParams.delete('page'); history.replaceState(history.state, '', next);
   }
+  if (start?.form) return <div className="ac-board ac-refined">
+    <ActivityComposer key={start.form.proposal_id} data={start.form} csrf={root?.dataset.csrfToken || ''}
+      backUrl={tabUrl(filters.tab)} />
+  </div>;
   return <div className="ac-board ac-refined" onClickCapture={event => {
     if (!filters.record && (event.target as Element).closest('a[href*="record="]')) listScroll.current = window.scrollY;
   }}>
@@ -293,7 +298,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
             <select id="activity-proposal" name="compose" required value={proposalId} onChange={event => setProposalId(event.target.value)}>
               {start.proposals.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
             </select></label>
-            <button className="ac-button" type="submit" disabled={!!(start.has_other_draft || (start.saved_id && !resumableProposal))}>{draftActivityId ? 'Open unpublished activity' : resumableProposal ? 'Resume saved form' : 'Prepare activity'}</button>
+            <button className="ac-button" type="submit" disabled={!!(start.has_other_draft || (start.saved_id && !resumableProposal))}>{draftActivityId ? 'Open unpublished activity' : resumableProposal ? 'Resume saved form' : 'Prepare Activity'}</button>
           </form> : <div className="ac-proposal-empty"><span>Confirmed proposal</span><p className="ac-hint">No confirmed proposals available for the selected annual cycle.</p></div>}
           {start && (start.has_other_draft || start.saved_id) && <a className="ac-action" href={start.saved_drafts_url}>Open saved drafts</a>}
         </div>
@@ -343,9 +348,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
     {payload.truncated && <p role="status">Showing the newest 250 activities. Counts and search cover these loaded records.</p>}
     <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl} pageSize={COORDINATOR_PAGE_SIZE}
       onPage={query ? setSearchPage : undefined} />
-    {start?.form ? <div className="ac-inline-detail">
-      <ActivityComposer data={start.form} csrf={root?.dataset.csrfToken || ''} />
-    </div> : payload.selected ? <div className="ac-inline-detail" ref={detailPanel}>
+    {payload.selected ? <div className="ac-inline-detail" ref={detailPanel}>
       <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'coordinator'}
         detailUrl={detailUrl} backUrl={tabUrl(filters.tab)} page={Number(filters.detailPage)} />
@@ -465,6 +468,7 @@ function ActivitiesApp() {
 
   function tabUrl(tab: string) {
     const next = new URL(location.href);
+    next.searchParams.delete('compose');
     next.searchParams.set('tab', tab);
     next.searchParams.set('view', 'react');
     next.searchParams.delete('record');
@@ -601,13 +605,13 @@ function ActivitiesApp() {
         <a className="activities-button" href={`?compose=${payload.start.saved_id}`}>Resume posting draft</a> :
         payload.start.has_other_draft || payload.start.saved_id ?
           <a className="activities-button" href={payload.start.saved_drafts_url}>Open saved drafts</a> :
-          <details><summary>Create activity from an approved proposal</summary>
+          <details><summary>Prepare Activity from an approved proposal</summary>
             {payload.start.proposals.length ? <form className="activities-reference-form" method="get">
               <label>Confirmed proposal<select name="compose" required defaultValue="">
                 <option value="">Choose a proposal</option>
                 {payload.start.proposals.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
               </select></label>
-              <button type="submit">Prepare activity</button>
+              <button type="submit">Prepare Activity</button>
             </form> : <p>No confirmed proposals are available for your campus.</p>}
           </details>}
     </section>}
@@ -827,32 +831,95 @@ function ActivityEdit({ data, csrf, onSaved }: { data: EditableActivity; csrf: s
   </details>;
 }
 
-function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
+function ApprovedProposal({ data }: { data: Compose }) {
+  const file = data.document;
+  return <aside className="ac-compose-card ac-source" aria-label="Approved department proposal">
+    <details open>
+    <summary>Approved proposal · Revision {data.proposal_version}</summary>
+    <p>{data.proposal_reference}</p>
+    {!file ? <p role="status">The approved file is unavailable. Ask the department for a copy before confirming the details.</p> :
+      <>
+        {file.file_url
+          ? <PdfPreview title={`Approved proposal ${data.proposal_reference}`} url={file.file_url} />
+          : <p>Download the original file to check the posting details. Only PDFs can be previewed here.</p>}
+        <a href={file.download_url} download>Download {file.name}</a>
+      </>}
+    </details>
+  </aside>;
+}
+
+function ActivityComposer({ data, csrf, backUrl }: { data: Compose; csrf: string; backUrl: string }) {
   const [partnership, setPartnership] = useState(data.partnership.partnership_status || '');
   const value = (name: string) => data.values[name]?.[0] || '';
   const [composeStart, setComposeStart] = useState(value('date'));
   const [composeEnd, setComposeEnd] = useState(value('end_date'));
   const [agency, setAgency] = useState(data.partnership.agency_id || '');
   const participating = partnership && partnership !== 'none';
+  const editor = useRef<HTMLElement>(null);
+  const [checks, setChecks] = useState<{ field: HTMLElement; label: string }[]>([]);
+  const review = useCallback(() => {
+    const form = editor.current?.querySelector('form');
+    if (!form) return;
+    const pending: typeof checks = [];
+    const add = (field: HTMLElement | null, label: string) => {
+      if (field) pending.push({ field, label });
+    };
+    const firstGoal = form.querySelector('[name="sdg_ids"]');
+    for (const field of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+      'input[name], select[name], textarea[name]')) {
+      if (field.name === 'date' || field.name === 'end_date') {
+        const start = field.name === 'date';
+        const time = start ? composeStart : composeEnd;
+        const name = start ? 'Start' : 'End';
+        const button = field.parentElement?.querySelector<HTMLButtonElement>('.ph-display') ?? null;
+        const calendar = new Date(time + 'Z');
+        if (!time) add(button, name + ' date and time');
+        else if (!Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0, 16) !== time)
+          add(button, name + ' date needs review');
+        else if (start && time <= phtNow()) add(button, 'Choose a future start');
+        else if (!start && time <= composeStart) add(button, 'End must follow start');
+      } else if (field.name === 'sdg_ids') {
+        if (field === firstGoal && !form.querySelector('[name="sdg_ids"]:checked'))
+          add(field, 'Sustainable Development Goals');
+      } else if (!field.validity.valid || (field.required && !field.value.trim())) {
+        const label = field.labels?.[0]?.firstChild?.textContent?.trim();
+        add(field, field.name === 'proposal_reviewed' ? 'Confirm proposal details'
+          : field.name === 'capture_confirmed' ? 'Check ' + field.value.replaceAll('_', ' ')
+          : label || field.name);
+      }
+    }
+    setChecks(pending);
+  }, [composeStart, composeEnd]);
+  useEffect(review, [review, partnership, agency]);
   function checkboxGroup(name: string, title: string, options: Option[], checked = data.values[name] || []) {
     return options.length > 0 && <fieldset><legend>{title}</legend>{options.map(option =>
       <label key={option.id}><input type="checkbox" name={name} value={option.id}
         defaultChecked={checked.includes(String(option.id))} /> {option.label}</label>)}</fieldset>;
   }
   return <div className="activities-page ac-compose-page">
-    <header className="ac-compose-record"><div><div className="ac-compose-ref"><span>{data.proposal_reference}</span><b>Preparation form · Activity not yet created</b></div>
-      <h2 tabIndex={-1}>{data.proposal_title}</h2><p>{data.unit} · Confirmed proposal · Activity creation</p></div>
-      <a className="ac-action" href={location.pathname}>← Back to activities</a></header>
+    <header className="ac-compose-record"><div><div className="ac-compose-ref"><span>{data.proposal_reference}</span><b>Preparation form · Not yet published</b></div>
+      <h1 tabIndex={-1}>{data.proposal_title}</h1><p>{data.unit} · Confirmed proposal · Activity preparation</p></div>
+      <a className="ac-action" href={backUrl}>← Back to activities</a></header>
     <ol className="av-steps ac-compose-steps" aria-label="Activity lifecycle">
       {['Preparation', 'Published', 'Participation & attendance', 'Evidence & results', 'Report ready'].map((label, index) =>
         <li key={label} className={index === 0 ? 'is-ok' : 'is-upcoming'}><span aria-hidden="true">{index === 0 ? '●' : '○'}</span><div><p>{label}</p><span>{index === 0 ? 'Current stage' : 'Upcoming'}</span></div></li>)}
     </ol>
-    <nav className="av-tabs ac-compose-tabs" aria-label="Activity views">
-      <a href="#details" aria-current="page">Details</a><a href="#participants">Participants</a><a href="#documents">Documents</a><a href="#results">Results</a>
-    </nav>
-    <section className="ac-compose-card ac-form-card">
-      <div className="ac-card-heading"><div><h2>Activity details</h2><p>Check the details from {data.proposal_reference} before saving. The approved file stays attached.</p></div><span className="ac-flow-badge">Unpublished draft</span></div>
-      <ActionForm action={data.action} csrf={csrf} allowDraft label="Create activity" className="activities-reference-form ac-compose-form">
+    <div className="ac-compare">
+    <ApprovedProposal data={data} />
+    <section ref={editor} className="ac-compose-card ac-form-card" onChange={review}>
+      <h2>Activity details</h2>
+      <p>Check the filled fields against the proposal. Enter any details the system could not read.</p>
+      <div className="ac-field-review">
+        <strong role="status">{checks.length ? `To review (${checks.length})` : 'Required fields filled'}</strong>
+        {checks.length > 0 && <ul>{checks.map(({ field, label }) =>
+          <li key={label}><button type="button" onClick={() => {
+            const group = field.closest('details');
+            if (group) group.open = true;
+            field.focus({ preventScroll: true });
+            field.scrollIntoView({ block: 'center' });
+          }}>{label}</button></li>)}</ul>}
+      </div>
+      <ActionForm action={data.action} csrf={csrf} allowDraft label="Prepare Activity" className="activities-reference-form ac-compose-form">
         <input type="hidden" name="proposal_id" value={data.proposal_id} />
         <input type="hidden" name="aop_goals_present" value="1" />
         <input type="hidden" name="pr.present.additional_agency_ids" value="1" />
@@ -860,7 +927,7 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
         <label>Public activity description<textarea name="description" rows={4} maxLength={10000} required defaultValue={value('description')} /></label>
         <PhtDateTime name="date" label="Start (Philippine time)" value={composeStart} onChange={setComposeStart} mode="start" />
         <PhtDateTime name="end_date" label="End (Philippine time)" value={composeEnd} onChange={setComposeEnd} mode="end" otherValue={composeStart} />
-        <label>Location<input name="location" defaultValue={value('location')} /></label>
+        <label>Location (optional)<input name="location" placeholder="Enter venue if known" defaultValue={value('location')} /></label>
         <label>Conducting department<select name="conducting_department" defaultValue={
           value('conducting_department') || (data.departments.includes(data.unit) ? data.unit : '')}>
           <option value="">No department selected</option>
@@ -910,12 +977,13 @@ function ActivityComposer({ data, csrf }: { data: Compose; csrf: string }) {
           I checked {key.replaceAll('_', ' ')} against the approved proposal.</label>)}
         <label><input type="checkbox" name="proposal_reviewed" value="yes" required /> I checked the posting details against the approved proposal.</label>
         </div></details>
-        <p className="ac-hint">Save unfinished details or create an unpublished activity for review.</p>
+        <p className="ac-hint">Save a draft to finish later. Prepare Activity saves the posting for review before publication.</p>
       </ActionForm>
     </section>
+    </div>
     <div className="ac-compose-grid"><section className="ac-compose-card"><div className="ac-card-heading"><h2>Prefilled proposal linkage</h2><span className="ac-flow-badge ac-confirmed">Confirmed</span></div><dl className="ac-compose-kv"><div><dt>Proposal</dt><dd>{data.proposal_reference}</dd></div><div><dt>Institutional approval</dt><dd>{data.approval_reference
         ? `${data.approval_reference}${data.approval_authority ? ` · ${data.approval_authority}` : ''}${data.approval_date ? ` · ${formatDate(data.approval_date)}` : ''}`
-        : 'Not recorded'}</dd></div><div><dt>Revision carried forward</dt><dd>Exact confirmed revision {data.proposal_version}</dd></div></dl><p>Creating an activity does not re-open proposal selection.</p></section>
+        : 'Not recorded'}</dd></div><div><dt>Revision carried forward</dt><dd>Exact confirmed revision {data.proposal_version}</dd></div></dl><p>The posting stays linked to this approved proposal.</p></section>
       <section className="ac-compose-card"><h2>Clearance &amp; document requirements</h2><p>Evidence-form applicability is decided per activity after the draft is saved, with a reason recorded for Required or Not applicable. No form is marked applicable yet.</p></section></div>
   </div>;
 }
@@ -962,7 +1030,7 @@ type AttendanceRow = NonNullable<AttendanceData['registrations']>[number];
 function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: AttendanceData; csrf: string }) {
   const [changes, setChanges] = useState<Record<number, string>>({});
   const rows = data.registrations || [];
-  const original = (row: AttendanceRow) => row.attendance_default ? '' : row.attendance_status;
+  const original = (row: AttendanceRow) => row.attendance_status;
   const value = (row: AttendanceRow) => changes[row.id] ?? original(row);
   const changed = rows.filter(row => value(row) !== original(row));
   const [query, setQuery] = useState(data.roster_q || '');
@@ -1010,7 +1078,7 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
       const status = value(row);
       return <li key={row.id}>
         <div><strong>{row.name}</strong><small>{row.kind} · {row.student_id && row.student_id + ' · '}{row.registration_status} · {labels[status]}
-          {!status && row.attendance_default && ' (system default: Not attended)'}</small></div>
+          {row.attendance_default && ' (system default)'}</small></div>
         {data.can_edit && <div role="group" aria-label={'Attendance for ' + row.name}>
           {['present', 'absent'].map(mark => <button type="button" key={mark} data-mark={mark}
             aria-pressed={status === mark} onClick={() => setChanges({ ...changes, [row.id]: status === mark ? original(row) : mark })}>

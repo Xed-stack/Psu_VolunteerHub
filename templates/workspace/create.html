@@ -2,10 +2,10 @@
 {% from 'workspace/components.html' import heading,input,errors as show_errors with context %}
 {% from 'partials/choice_panel.html' import choice_panel %}
 {% from 'partials/activity_schedule.html' import activity_schedule %}
-{% block title %}Create Activity · Step {{ step }} · PSU Volunteer Hub{% endblock %}
+{% block title %}Prepare Activity · Step {{ step }} · PSU Volunteer Hub{% endblock %}
 {% block content %}
-{{ heading('Create Activity','Fields marked * are required to continue. Save Draft retains incomplete work.',url_for('workspace.activities'),'Back to Activities') }}
-<nav class="activity-creation-steps" aria-label="Activity Creation Steps">{% for label in ['Approved Proposal','Activity Details','Audience and Partners','Review and Publish'] %}<a class="{{ 'is-current' if step==loop.index }}" data-proposal-exit="{{ loop.index }}" href="{{ url_for('workspace.create_activity',step=loop.index) }}" {{ 'aria-current=step' if step==loop.index }}><span>{{ loop.index }}</span>{{ label }}</a>{% endfor %}</nav>
+{{ heading('Prepare Activity','Fields marked * are required to continue. Save Draft retains incomplete work.',url_for('workspace.activities'),'Back to Activities') }}
+<nav class="activity-creation-steps" aria-label="Activity Preparation Steps">{% for label in ['Approved Proposal','Activity Details','Audience and Partners','Review and Publish'] %}<a class="{{ 'is-current' if step==loop.index }}" data-proposal-exit="{{ loop.index }}" href="{{ url_for('workspace.create_activity',step=loop.index) }}" {{ 'aria-current=step' if step==loop.index }}><span>{{ loop.index }}</span>{{ label }}</a>{% endfor %}</nav>
 {{ show_errors(errors) }}
 {% if step==1 %}<form method="post" class="mb-5" data-no-draft>{% include 'partials/csrf_field.html' %}<p class="scope-note">This draft uses the earlier form. Its input and uploads are preserved.</p><button class="btn btn--outline" name="upgrade_proposal" value="yes">Use the Shorter Posting Form</button></form>{% endif %}
 <form method="post" action="{{ url_for('workspace.create_activity',step=step) }}" enctype="multipart/form-data" class="panel mx-auto max-w-4xl activity-entry-form" data-draft-key="activity:new" data-activity-stage="{{ step }}">

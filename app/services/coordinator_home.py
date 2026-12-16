@@ -66,7 +66,7 @@ def overview(campus_id, year, quarter):
         event = row['event']
         if event.id in pending_ids:
             continue
-        attendance_missing = bool(hub_reports.attendance_gaps(event.id))
+        attendance_missing = bool(hub_reports.attendance_gaps(event.id, now))
         queue.append(dict(reference=hub_tracking.reference_for_activity(event.id),
             title=event.title, task='Review locked attendance gap' if attendance_missing else 'Complete activity evidence',
             status='Ended incomplete', label='View attendance gap' if attendance_missing else 'Complete evidence',
@@ -91,6 +91,9 @@ def overview(campus_id, year, quarter):
     current_masters = [m for m in masters if m.id not in replaced_masters]
     included = {item.proposal_id for m in current_masters for item in m.items}
     linked = {row.proposal_id for row in activity_links}
+    from app.routes.workspace import draft_for
+    draft = draft_for('activity:new')
+    saved = (draft.payload or {}) if draft else {}
     for m in current_masters:
         if m.status in ('draft', 'returned'):
             add(m, 'Campus proposal masterlist', 'Respond to the Director and revise the masterlist' if m.status == 'returned'
@@ -111,8 +114,14 @@ def overview(campus_id, year, quarter):
                 'Accepted', 'Prepare masterlist', url_for('workspaces.annual', year=year, tab='masterlist'),
                 f'{year} annual cycle')
         elif p.status == 'confirmed' and p.id not in linked:
-            add(p, p.title or p.department_name, 'Create an activity from the confirmed proposal',
-                'Confirmed', 'Create activity', url_for('hub.activity_start'), f'{year} annual cycle')
+            if saved and saved.get('_hub_proposal_id') != p.id:
+                add(p, p.title or p.department_name, 'Finish or discard the existing activity draft first',
+                    'Confirmed', 'Open saved drafts', url_for('workspace.draft_list'), f'{year} annual cycle')
+            else:
+                add(p, p.title or p.department_name, 'Prepare the confirmed activity for posting',
+                    'Confirmed', 'Resume saved form' if saved else 'Prepare Activity',
+                    url_for('workspaces.activities', year=year, compose=p.id, view='react'),
+                    f'{year} annual cycle')
     for report in selected_reports:
         if report.status in ('draft', 'returned'):
             add(report, report.title, 'Review activities, evidence and results before endorsement',

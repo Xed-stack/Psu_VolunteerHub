@@ -416,6 +416,30 @@ def test_confirmed_proposal_exposes_prepare_activity_to_coordinator_only(app):
     assert reviewer.json['selected']['prepare_activity'] is None
 
 
+def test_activity_composer_uses_private_confirmed_revision(app):
+    proposal = db.session.get(DepartmentProposal, app.extra['confirmed_proposal_id'])
+    client = login(app.test_client(), app, 'coordinator_a')
+    path = f'/api/v1/workspaces/activities?year=2025&compose={proposal.id}'
+    form = client.get(path).json['start']['form']
+    document = form['document']
+    assert document['name'] == 'confirmed.pdf' and 'path' not in document
+    preview = client.get(document['file_url'])
+    assert preview.data == b'%PDF-1.4 sample' and preview.mimetype == 'application/pdf'
+    assert 'attachment' in client.get(document['download_url']).headers['Content-Disposition']
+    login(client, app, 'volunteer')
+    assert client.get(document['file_url']).status_code == 403
+    login(client, app, 'coordinator_a')
+    proposal.version += 1
+    proposal.document = dict(name='approved.docx', path='sample.pdf')
+    db.session.commit()
+    assert client.get(document['file_url']).status_code == 409
+    source = client.get(path).json['start']['form']['document']
+    assert source['file_url'] is None and source['download_url']
+    proposal.document = dict(name='lost.pdf', path='missing.pdf')
+    db.session.commit()
+    assert client.get(path).json['start']['form']['document'] is None
+
+
 def test_legacy_proposal_without_cycle_year_remains_selectable(app):
     with app.app_context():
         proposal = db.session.get(DepartmentProposal, app.extra['proposal_id'])

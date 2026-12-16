@@ -1,6 +1,6 @@
 from flask import Blueprint, abort, current_app, jsonify, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import extract, func, or_
+from sqlalchemy import case, extract, func, or_
 from sqlalchemy.orm import selectinload
 
 from app.models import db
@@ -210,7 +210,7 @@ def workspace_activities():
                 save_url=url_for('hub.external_agency_record', link_id=link.id)
                     if role == 'coordinator' and link.campus_id == campus_id else None)
         if detail in ('participants', 'attendance'):
-            from app.services.attendance_state import roster_filter, state
+            from app.services.attendance_state import default_condition, roster_filter, state
             roster_query = Registration.query.filter_by(event_id=selected.id)
             noncancelled = roster_query.filter(Registration.status != 'cancelled')
             summary = dict(registered=noncancelled.count(),
@@ -225,8 +225,11 @@ def workspace_activities():
                 roster_query = noncancelled if unified else noncancelled.filter(Registration.external_participant_id.isnot(None)
                     if external_attendance else Registration.user_id.isnot(None))
                 if role == 'coordinator':
-                    totals = roster_query.outerjoin(Attendance, Attendance.registration_id == Registration.id).with_entities(
-                        Attendance.status, func.count(Registration.id)).group_by(Attendance.status).all()
+                    effective_status = case((default_condition(now), 'absent'), else_=Attendance.status)
+                    totals = (roster_query.join(Event, Event.id == Registration.event_id)
+                              .outerjoin(Attendance, Attendance.registration_id == Registration.id)
+                              .with_entities(effective_status, func.count(Registration.id))
+                              .group_by(effective_status).all())
                     attendance_counts = {status or 'unmarked': count for status, count in totals}
             roster_search = (request.args.get('roster_q') or request.args.get('volunteer_search') or '').strip()[:200]
             attendance_filter = request.args.get('attendance_status', '').strip()
@@ -404,7 +407,7 @@ def workspace_activities():
                 announcement_types=ANNOUNCEMENT_LABELS,
                 max_upload_bytes=current_app.config['MILESTONE_MAX_BYTES'],
                 attendance_summary=attendance_summary,
-                attendance_gaps=len(hub_reports.attendance_gaps(selected.id)),
+                attendance_gaps=len(hub_reports.attendance_gaps(selected.id, now)),
                 evidence_gaps=hub_reports.evidence_gaps(selected.id),
                 roster=roster,
                 evidence_decisions=decisions,
@@ -447,7 +450,7 @@ def workspace_activities():
             Attendance.status == 'present')).count()
         uploaded = Milestone.query.filter_by(event_id=event.id).count()
         evidence_gaps = hub_reports.evidence_gaps(event.id)
-        attendance_gaps = len(hub_reports.attendance_gaps(event.id))
+        attendance_gaps = len(hub_reports.attendance_gaps(event.id, now))
         state = readiness_for(event)
         ended = state['ended']
         if event.lifecycle_status == 'cancelled':
@@ -489,11 +492,12 @@ def workspace_activities():
         draft = draft_for('activity:new')
         payload = (draft.payload or {}) if draft else {}
         saved_id = payload.get('_hub_proposal_id')
-        proposals = DepartmentProposal.query.filter_by(campus_id=campus_id, status='confirmed').order_by(
-            DepartmentProposal.id.desc()).all()
-        proposals = [row for row in proposals if row.call and
-            (row.call.year or (row.call.memorandum.year if row.call.memorandum else None)
-             or row.submitted_at.year) == year]
+        from app.models.simple_hub import ProposalCall
+        from app.services.hub_tracking import call_cycle
+        proposals = (DepartmentProposal.query.join(ProposalCall)
+                     .filter(DepartmentProposal.campus_id == campus_id,
+                             DepartmentProposal.status == 'confirmed', call_cycle() == year)
+                     .order_by(DepartmentProposal.id.desc()).all())
         draft_links = {row.proposal_id: row.event_id for row in HubActivityLink.query.join(Event,
             HubActivityLink.event_id == Event.id).filter(HubActivityLink.campus_id == campus_id,
                 Event.lifecycle_status == 'draft').order_by(HubActivityLink.id).all()}
@@ -509,7 +513,10 @@ def workspace_activities():
                 abort(404)
             if payload and saved_id != compose_id:
                 abort(409, description='Resume or discard your existing activity draft first.')
+            if payload and payload.get('_hub_proposal_version', proposal.version) != proposal.version:
+                abort(409, description='The approved proposal changed. Start a new draft from the current version.')
             from pathlib import Path
+            from app.services import hub_documents
             from app.models.event import SdgGoal
             from app.models.user import Skill
             from app.models.workspace import PartnerAgency
@@ -525,6 +532,14 @@ def workspace_activities():
                 from app.services.hub_activity import posting_defaults
                 payload = posting_defaults(proposal)
             record = stored_record(payload)
+            source = proposal.document or {}
+            name = Path(source.get('name') or '').name
+            document = None
+            if name and hub_documents.private_file(source.get('path')):
+                token = hub_documents.make_token('proposal', proposal)
+                document = dict(name=name, download_url=url_for('hub.document_download', token=token),
+                                file_url=url_for('hub.document_file', token=token)
+                                if name.lower().endswith('.pdf') else None)
             approval = ApprovalRecord.query.filter_by(proposal_id=proposal.id).order_by(
                 ApprovalRecord.id.desc()).first()
             start['form'] = dict(
@@ -533,8 +548,8 @@ def workspace_activities():
                 approval_date=(approval.decision_date.isoformat()
                                if approval and approval.decision_date else None),
                 proposal_id=proposal.id, proposal_reference=proposal.reference,
-                proposal_version=proposal.version, proposal_title=proposal.title or
-                    Path(proposal.document['name']).stem,
+                proposal_version=proposal.version, proposal_title=proposal.title or Path(name).stem,
+                document=document,
                 unit=proposal.department_name, action=url_for('hub.activity_start'),
                 values={key: payload[key] for key in ACTIVITY_FIELDS - {'proposal_record'} if key in payload},
                 partnership={key: record[key] for key in POSTING_RECORD_KEYS if key in record},
@@ -565,7 +580,7 @@ def workspace_activities():
                 Attendance.status == 'present')).count(),
             uploaded=Milestone.query.filter_by(event_id=selected.id).count(),
             gaps=(len(hub_reports.evidence_gaps(selected.id))
-                  + len(hub_reports.attendance_gaps(selected.id))))
+                  + len(hub_reports.attendance_gaps(selected.id, now))))
 
     if selected and workflow and role == 'coordinator':
         workflow['report_preparation_url'] = selected_readiness.get('report_url')
@@ -615,7 +630,7 @@ def activity_readiness(event, now):
         boundary = attendance_close(event) if window_open else attendance_start(event)
         if boundary > now:
             transition_ms = int((boundary - now).total_seconds() * 1000) + 1
-    attendance = hub_reports.attendance_gaps(event.id)
+    attendance = hub_reports.attendance_gaps(event.id, now)
     evidence = hub_reports.evidence_gaps(event.id)
     ready = published and ended and not attendance and not evidence
     pending = Registration.query.filter_by(event_id=event.id, status='pending').count()

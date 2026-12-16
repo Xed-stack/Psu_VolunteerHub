@@ -66,11 +66,11 @@ def test_partner_estimate_publishes_and_preserves_other_audience_data(client,act
     assert db.session.get(ActivityProposal,event.id).publishing_snapshot['Expected Partner Participants']==['25']
 
 
-def test_default_absence_filters_reports_and_exports_without_evidence(client,app,actors):
+def test_default_absence_filters_reports_and_exports_without_evidence(client,app,actors,monkeypatch):
     now=local_now()
     app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=(now-timedelta(days=2)).isoformat()+'+08:00'
     event=db.session.get(Event,1)
-    event.date=now-timedelta(days=1);event.end_date=now-timedelta(hours=1);event.lifecycle_status='approved'
+    event.date=now-timedelta(days=1,hours=2);event.end_date=now-timedelta(days=1);event.lifecycle_status='approved'
     external=ExternalParticipant(id_number='default-external',name='Default External')
     db.session.add(external);db.session.flush()
     internal=Registration(event_id=1,user_id=actors['volunteer'],status='confirmed')
@@ -85,6 +85,7 @@ def test_default_absence_filters_reports_and_exports_without_evidence(client,app
     from app.reports import build_events_report
     rows=_activity_rows(Event.query.filter_by(id=1),MultiDict(),now)
     assert rows[0]['metrics']['defaulted']==2 and rows[0]['metrics']['missing']==0
+    assert rows[0]['participation']['unrecorded']==0
     legacy,_=build_events_report(event_id=1,now=now)
     assert legacy[0]['defaulted_attendance']==2
     from app.reports import render_csv, render_pdf, _build_meta
@@ -94,6 +95,7 @@ def test_default_absence_filters_reports_and_exports_without_evidence(client,app
     legacy_pdf=render_pdf(legacy_rows,summary,meta)
     assert 'System Default' in ' '.join(page.extract_text() for page in PdfReader(io.BytesIO(legacy_pdf)).pages)
     sign_in(client,actors)
+    monkeypatch.setattr('app.ui.vite_entry', lambda source: None)
     for path in ['/attendance?event_id=1&attendance_status=absent','/workspace/activities/1/external?attendance_status=absent','/workspace/reports/activities/1?period=all']:
         response=client.get(path)
         assert response.status_code==200 and b'Not Attended (System Default)' in response.data,(path,response.status_code)
@@ -117,7 +119,9 @@ def test_activation_boundaries_and_registration_exclusions(app,actors):
     now=local_now();event=db.session.get(Event,1)
     event.lifecycle_status='approved';event.date=now-timedelta(days=4);event.end_date=now-timedelta(days=1)
     reg=Registration(event=event,user_id=actors['volunteer'],status='confirmed');db.session.add(reg);db.session.commit()
-    for activation in [None,event.end_date.isoformat()+'+08:00',(event.end_date+timedelta(seconds=1)).isoformat()+'+08:00']:
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=None
+    assert state(reg)['basis']=='system_default'
+    for activation in [event.end_date.isoformat()+'+08:00',(event.end_date+timedelta(seconds=1)).isoformat()+'+08:00']:
         app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=activation
         assert state(reg)['basis']=='unrecorded'
     app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=(event.end_date-timedelta(seconds=1)).isoformat()+'+08:00'

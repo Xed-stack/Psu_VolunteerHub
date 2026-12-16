@@ -549,7 +549,7 @@ def test_incomplete_queue_separates_attendance_and_evidence_reasons(app):
         missing_attendance = make_event(app, 'Missing attendance', attendance=False)
         missing_evidence = make_event(app, 'Missing evidence', evidence=False)
         make_event(app, 'Complete activity')
-        rows = reports.incomplete_activities(app.extra['campus_a'], 2026, 4)
+        rows = reports.incomplete_activities(app.extra['campus_a'], 2026, 4, now=missing_attendance.end_date)
         by_title = {row['event'].title: row['reasons'] for row in rows}
         assert any('Attendance not recorded' in reason
                    for reason in by_title['Missing attendance'])
@@ -558,4 +558,5 @@ def test_incomplete_queue_separates_attendance_and_evidence_reasons(app):
         coordinator = login(app.test_client(), app, 'coordinator_a')
         page = coordinator.get('/hub/reports/incomplete')
         assert page.status_code == 200
-        assert 'Missing attendance' in page.get_data(as_text=True)
+        assert 'Missing attendance' not in page.get_data(as_text=True)
+        assert 'Missing evidence' in page.get_data(as_text=True)

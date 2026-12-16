@@ -1,7 +1,7 @@
 {% from 'partials/search_ui.html' import chips, empty with context %}
 {% set director = current_user.role == 'director' %}
 <div class="activities-reference">
-<header class="activities-reference__heading"><div><h1>Activities</h1><p>{{ 'Review campus activities and open active findings or activity details.' if director else 'Review scheduled activities, institutional readiness checks, and recorded outcomes across PSU campuses.' }}</p></div>{% if not director %}<a class="btn btn--primary" href="{{ url_for('workspace.create_activity',step=1) }}">Create Activity</a>{% endif %}</header>
+<header class="activities-reference__heading"><div><h1>Activities</h1><p>{{ 'Review campus activities and open active findings or activity details.' if director else 'Review scheduled activities, institutional readiness checks, and recorded outcomes across PSU campuses.' }}</p></div>{% if not director %}<a class="btn btn--primary" href="{{ url_for('workspace.create_activity',step=1) }}">Prepare Activity</a>{% endif %}</header>
 <nav class="activities-tabs" aria-label="Activity Schedule">{% for value,label in [('upcoming','Upcoming'),('ongoing','Ongoing'),('past','Past Activities'),('all','All Activities')] %}<a
   class="activities-tab{{ ' is-active' if state == value }}"
   href="{{ query_url(state=value) }}"

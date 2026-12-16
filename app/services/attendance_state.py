@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from flask import current_app
 from sqlalchemy import and_, or_
-from app.services.activity_workflow import local_now
+from app.services.activity_workflow import attendance_close, local_now
 
 
 def activation_time():
@@ -20,8 +20,9 @@ def activation_time():
 
 def default_applies(event, now=None):
     activation=activation_time()
-    return bool(activation and event.lifecycle_status=='approved' and event.end_date
-                and activation<event.end_date<=(now or local_now()))
+    return bool(event.lifecycle_status == 'approved' and event.end_date
+                and (activation is None or activation < event.end_date)
+                and attendance_close(event) <= (now or local_now()))
 
 
 def state(registration, now=None):
@@ -41,11 +42,10 @@ def label(registration, now=None):
 
 def default_condition(now=None):
     from app.models.event import Event, Registration, Attendance
-    from app.models import db
     activation=activation_time()
-    if activation is None:
-        return db.false()
-    return and_(Event.lifecycle_status=='approved',Event.end_date>activation,Event.end_date<=(now or local_now()),
+    midnight = datetime.combine((now or local_now()).date(), datetime.min.time())
+    return and_(Event.lifecycle_status=='approved', Event.end_date.isnot(None), Event.end_date < midnight,
+                Event.end_date > activation if activation is not None else True,
                 Registration.status.in_(('confirmed','completed')),Attendance.id.is_(None))
 
 

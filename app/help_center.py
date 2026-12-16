@@ -116,8 +116,9 @@ TOPICS = [
         'Use the dedicated account controls for supported name, password, and profile-image changes.',
         'Re-enter passwords when needed. Never rely on draft saving to retain secret fields.'
     ],('profile',),('recommendations','saved-drafts','campus')),
-    topic('create-activity','Creating an Approved Activity','Start with a proposal and review each publication step.','Activity Management',('coordinator',),[
-        'Start Create Activity by uploading the approved PDF or DOCX proposal. Documents are stored privately.',
+    topic('create-activity','Preparing an Approved Activity for Posting','Start with a proposal and review each publication step.','Activity Management',('coordinator',),[
+        'On Home, find the confirmed proposal under Needs Attention and select Prepare Activity. You can also select a confirmed proposal on the Activities page.',
+        'Compare the posting with the approved PDF or download the original file. Select an item under To review to go to that field. Save a draft if you need to finish later.',
         'Readable PSU-template proposals fill matching posting fields locally. Check capture results and complete missing posting details. Scanned or unreadable documents need manual entry; extraction does not verify approval or signatures.',
         'Complete future start/end times in Philippine time, location, category, required skills, SDGs, capacity, and optional cover.',
         'Complete Activity Details and Registration and Partners, then review and publish. Budget, team lists, implementation plans, risks, and other detailed proposal sections do not need to be entered again.',
@@ -137,7 +138,7 @@ TOPICS = [
         'From Registration and Partners, save before opening Partners. Use This Agency selects the primary agency for the activity; Use This MOA also selects its applicable signed agreement and returns to the draft.',
         'Choose Existing MOA, For Renewal, New Partnership, or No External Partner in the proposal. Activity-specific roles and duration stay with that activity. Draft agreements are private attachments and never count as signed MOAs.',
         'Choose one Primary Agency and any Additional Partner Agencies. The selected signed MOA and Expected Partner Participants apply to the primary agency only. Additional agencies are retained in your saved draft and published staff record.',
-        'Add MOA uses the same date-picker presentation as activity creation, without time controls. Valid From and Valid Until remain inclusive calendar dates; historical and same-day agreements are allowed.',
+        'Add MOA uses the same date-picker presentation as activity preparation, without time controls. Valid From and Valid Until remain inclusive calendar dates; historical and same-day agreements are allowed.',
         'Selecting an MOA does not publish the activity. Agreements and downloads remain private to authorized campus Coordinators.'
     ],('partners','create'),('create-activity','saved-drafts'),('MOA selection is optional. An agreement valid today may not cover a future activity date.',),keywords='agency contact validity signed document'),
     topic('attendance','Registrations, Attendance, and External Groups','Check when you can record attendance and how to update each roster.','Activity Management',('coordinator',),[
@@ -221,7 +222,7 @@ ACTIONS = {
     'registrations': ('My Registrations','workspace.registrations',('volunteer',),{}),
     'drafts': ('Saved Drafts','workspace.draft_list',SIGNED,{}),
     'notifications': ('Notifications','notifications.list_notifications',SIGNED,{}),
-    'create': ('Create Activity','workspace.create_activity',('coordinator',),{'step':1}),
+    'create': ('Prepare Activity','workspace.create_activity',('coordinator',),{'step':1}),
     'partners': ('Partner Agencies','workspace.partners',('coordinator',),{}),
     'staff-activities': ('Activities','workspace.activities',STAFF,{}),
     'overview': ('Overview','workspace.overview',STAFF,{}),

@@ -3,12 +3,12 @@
 {% from 'partials/choice_panel.html' import choice_panel %}
 {% from 'workspace/proposal_fields.html' import replacement_value with context %}
 {% from 'partials/activity_schedule.html' import activity_schedule %}
-{% block title %}Create Activity · Step {{ step }} · PSU Volunteer Hub{% endblock %}
+{% block title %}Prepare Activity · Step {{ step }} · PSU Volunteer Hub{% endblock %}
 {% block content %}
 <div class="proposal-page">
-<div class="proposal-page-links"><a class="activity-back" href="{{ url_for('workspace.activities') }}">Back to Activities</a><a class="text-link" href="{{ url_for('help_page',slug='create-activity') }}">Activity Creation Help</a></div>
-<header class="page-heading"><div><h1>Create Activity</h1><p>Attach the approved proposal, review the captured posting details, and publish.</p><p class="scope-note">Save an incomplete draft at any time. Detailed proposal sections stay in the attached document.</p></div></header>
-<nav class="activity-creation-steps" aria-label="Activity Creation Steps">{% for label in ['Approved Proposal','Activity Details','Registration and Partners','Review and Publish'] %}<a href="{{ url_for('workspace.create_activity',step=loop.index) }}" data-proposal-exit="{{ loop.index }}" class="{{ 'is-current' if step==loop.index }}" {{ 'aria-current=step' if step==loop.index }}><span>{{ loop.index }}</span>{{ label }}</a>{% endfor %}</nav>
+<div class="proposal-page-links"><a class="activity-back" href="{{ url_for('workspace.activities') }}">Back to Activities</a><a class="text-link" href="{{ url_for('help_page',slug='create-activity') }}">Activity Preparation Help</a></div>
+<header class="page-heading"><div><h1>Prepare Activity</h1><p>Attach the approved proposal, review the captured posting details, and publish.</p><p class="scope-note">Save an incomplete draft at any time. Detailed proposal sections stay in the attached document.</p></div></header>
+<nav class="activity-creation-steps" aria-label="Activity Preparation Steps">{% for label in ['Approved Proposal','Activity Details','Registration and Partners','Review and Publish'] %}<a href="{{ url_for('workspace.create_activity',step=loop.index) }}" data-proposal-exit="{{ loop.index }}" class="{{ 'is-current' if step==loop.index }}" {{ 'aria-current=step' if step==loop.index }}><span>{{ loop.index }}</span>{{ label }}</a>{% endfor %}</nav>
 {% if errors or field_errors %}<section class="panel mb-5" role="alert" tabindex="-1" data-form-errors><h2>Check the Activity Details</h2><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}{% for key,error in field_errors.items() %}
 {% set registration_keys=['slots','target_participants','expected_partner_participants','cancellation_days','departments'] %}
 {% set destination=3 if key in registration_keys+['agency_id','additional_agency_ids','partnership_status'] else 2 %}

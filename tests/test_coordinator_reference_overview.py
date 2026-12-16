@@ -160,6 +160,6 @@ def test_scope_form_and_creation_link_preserve_work(client, app, actors):
     values = form_values(form_with_control(page, 'period'))
     assert values['year'] == ['2025'] and values['segment'] == ['2'] and values['sex'] == ['female']
     assert 'campus_id' not in values
-    create = next(link for link in page.all('a') if link.text == 'Create Activity')
+    create = next(link for link in page.all('a') if link.text == 'Prepare Activity')
     assert client.get(create.attrs['href']).status_code == 200
     assert client.get(key).json['payload']['title'] == ['Retained Coordinator Draft']

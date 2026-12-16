@@ -23,7 +23,7 @@ STAGES = {
     'returned': ('Returned for Revision', 'department', 'Revise the proposal and submit a new version.'),
     'accepted': ('Accepted', 'coordinator', 'Include the proposal in a masterlist.'),
     'endorsed': ('Director Review', 'director', 'Record institutional approval evidence for each proposal.'),
-    'confirmed': ('Approval Confirmed', 'coordinator', 'Create activities from the approved proposal.'),
+    'confirmed': ('Approval Confirmed', 'coordinator', 'Prepare the approved activities for posting.'),
     'recorded': ('Approval Recorded', 'director', 'Check coverage before confirming institutional approval.'),
     'activity_draft': ('Activity Draft', 'coordinator', 'Review the details and publish when ready.'),
     'activity_published': ('Published', 'coordinator', 'Manage registrations and record attendance.'),

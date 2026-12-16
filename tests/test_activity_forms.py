@@ -60,7 +60,7 @@ def test_unlinked_legacy_posting_cannot_publish(client, actors):
     db.session.commit()
     response = client.post('/workspace/create/4')
     assert response.status_code == 200
-    assert b'Create this activity from a confirmed proposal' in response.data
+    assert b'Prepare this activity from a confirmed proposal' in response.data
     assert Event.query.filter_by(title='Simplified activity').count() == 0
 
 

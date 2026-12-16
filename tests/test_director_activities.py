@@ -14,7 +14,7 @@ from tests.test_finding_reviews import active, post
 @pytest.fixture
 def activities_case(app, actors):
     now=local_now()
-    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=None
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=now.isoformat()+'+08:00'
     events={}
     for name,start,end,campus in [
         ('Ready',now+timedelta(days=2),now+timedelta(days=3),1),
@@ -43,7 +43,7 @@ def test_director_cards_and_entry_match_queue(client,app,actors,activities_case,
     assert cards[events['Missing End'].id]['finding_count']==1
     assert cards[events['Ended'].id]['finding_count']==1
     assert not any(card['low'] for card in data['cards'])
-    assert 'Review Findings' in response.text and 'Create Activity' not in response.text
+    assert 'Review Findings' in response.text and 'Prepare Activity' not in response.text
     for name in ('Missing End','Ended'):
         opened=client.get(cards[events[name].id]['open_url'])
         assert opened.status_code==302 and urlsplit(opened.location).path=='/workspace/follow-up'

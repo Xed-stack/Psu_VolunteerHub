@@ -137,7 +137,7 @@ def test_delivery_scope_sdgs_and_combined_filters(client,app,actors,report_case,
 @pytest.mark.parametrize('role',['director','coordinator'])
 def test_finalized_outcomes_and_exports_preserve_raw_evidence(client,app,actors,report_case,role):
     events,now,sdgs=report_case
-    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=None
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=now.isoformat()+'+08:00'
     sign_in(client,actors,role)
     before=(Registration.query.count(),Attendance.query.count())
     query='period=all&activity_name=Report+Fix+Primary&sex=female'

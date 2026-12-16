@@ -49,7 +49,7 @@ def validate_draft(payload):
     """Recheck approval before a posting draft is saved."""
     raw = payload.get('_hub_proposal_id')
     if not raw:
-        raise ValueError('Create this activity from a confirmed proposal in the annual workspace.')
+        raise ValueError('Prepare this activity from a confirmed proposal in the annual workspace.')
     try:
         proposal_id = int(raw)
         version = int(payload.get('_hub_proposal_version') or 0) or None
@@ -57,7 +57,7 @@ def validate_draft(payload):
         raise ValueError('The linked proposal reference is invalid.') from None
     proposal = approved_proposal(proposal_id, current_user.campus_id, version)
     if proposal is None:
-        raise ValueError('This proposal is not approved for your campus. Create an activity from an approved proposal.')
+        raise ValueError('This proposal is not approved for your campus. Prepare an activity from an approved proposal.')
     return proposal
 
 

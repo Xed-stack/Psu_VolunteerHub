@@ -1,6 +1,106 @@
 # PSU Volunteer Hub — Continuation Handoff
 
-## Current handoff, 15 December 2026
+## Current handoff, 16 December 2026
+
+### Current state and next fixes
+
+The attendance and Prepare Activity changes below belong to this source
+checkpoint. They have not been deployed or applied to a live database.
+Presentation rehearsal output, `docs/presentation-2026-12-16/serve.py`,
+`package-lock.json`, and the separate Coordinator CSS edit remain outside this
+checkpoint. Keep those working files intact.
+
+Next workflow fix is independent activity preparation drafts. The current
+`activity:new` draft key permits only one in-progress proposal per coordinator.
+A draft for one confirmed proposal blocks preparation of another. Store and
+resume drafts by proposal and revision, preserve staged files, and verify that
+discarding one draft cannot remove another proposal's work.
+
+Other work to evaluate after that is volunteer schedule conflict detection in
+recommendations and registration, automatic slot offers when registrations are
+cancelled, proposal revision comparison, and a year-end unresolved-work view.
+Quarterly report creation already gathers eligible activities automatically.
+The report workspace offers manual inclusion when more become eligible later.
+
+Known test cleanup remains. A targeted 15 December run recorded five legacy
+proposal publication failures and two external registration page failures.
+Several older server-rendered page assertions also target routes that now
+redirect into React workspaces. Investigate the failing fixtures and current
+behavior before changing application rules. A full suite run has not been
+completed for this set of changes.
+
+### Local approved proposal shortcut
+
+Prepare Activity displays the approved PDF beside the form on wide screens
+and above it on narrow screens. Other file types have a download link. The
+existing private document routes enforce campus access and revision checks.
+The live To review list links to incomplete fields, including date and time
+issues. Publishing remains a separate action. Chrome checks on a synthetic
+two-page PDF covered both layouts, focus and retained input across pages.
+
+The coordinator action is now **Prepare Activity**. Departments create the
+activities. Coordinators prepare the approved details for posting and publish
+in a separate step.
+
+Coordinator Home opens the prefilled activity form for the selected confirmed
+proposal and annual cycle. Opening the form does not create a draft. A matching
+saved form can be resumed. A different saved activity draft takes the coordinator
+to Saved Drafts first. Back to activities retains the year. The proposal picker
+remains available on the activity list.
+
+Five focused tests and the TypeScript and React build checks passed. Chrome
+verified the Home link, populated fields, heading focus and return navigation
+for a synthetic 2025 proposal at mobile and desktop widths.
+
+### Local midnight attendance update
+
+Unmarked confirmed and completed registrations for approved activities with
+a known end become Not Attended (System Default) at Philippine midnight after
+the end date. The default is computed on read, including for past activities
+unless an explicit `ATTENDANCE_DEFAULTS_EFFECTIVE_FROM` cutoff protects them.
+Recorded marks take precedence. No attendance rows or participation credit
+are created. Roster filters, counts and reporting use the effective status.
+Evidence and duplicate-presence checks still apply.
+
+The midnight boundary test, consolidated reporting and two-campus journey
+passed after updating the old missing-attendance expectations. TypeScript,
+React build and isolated Chrome roster filter checks passed. Five older
+page tests passed only with the legacy rendering path selected. The built
+workspace redirects those URLs. No deployment or data migration.
+
+### Feature recheck at `1f9f4d5`
+
+- The 12 December activity-form notes below are historical. In
+  `ui/activities/main.tsx`, “Registration and activity settings” opens by
+  default. Required controls and publication checks already exist.
+- Approved proposals prefill title, public description, location, start and
+  end times, slots, participant target and SDGs. The focused
+  `tests/test_simple_hub_reports.py::test_approved_posting_defaults` test
+  passed on 15 December. In `app/services/proposal_record.py`, schedule
+  extraction expects Start Date and End Date labels with YYYY-MM-DD HH:MM
+  or YYYY-MM-DDTHH:MM values. Other formats may need manual entry.
+- Existing features include attendance reminders, report deadline indicators,
+  batch report actions, proposal and report histories, volunteer recommendations
+  and participation history. Attendance establishes presence only. Do not
+  derive verified hours from scheduled duration.
+- Possible improvements to evaluate include warning volunteers about overlapping
+  registrations and offering reopened slots to a waitlist. The current join
+  route in `app/routes/events.py` checks capacity and duplicate signups.
+  These ideas are suggestions, not approved changes.
+
+### Regression recheck, 15 December
+
+In addition to the passing prefill test, 65 tests passed and 7 failed across
+`test_workflow_efficiency.py`, `test_proposal_record.py`,
+`test_posting_essentials.py`, `test_consolidated_e2e.py`,
+`test_external_advance_registration.py` and `test_notifications_drafts_ui.py`.
+The earlier draft-list failure did not recur. Both external advance registration
+cases still failed. Five proposal publication cases failed, covering record
+visibility, rollback and three partnership variants. Check the older draft
+fixture against the confirmed-proposal requirement before changing application
+behavior. This was a targeted local run. No full-suite or browser verification.
+
+### Workflow and presentation checkpoint
 
 - The presentation package is published as `6f7a8e8` on `New-Flow` in both
   `origin` and `thesis`. It contains a synthetic 2026 dataset, sample PDFs,
@@ -44,7 +144,8 @@
 - Full item-by-item results: `docs/qa/ENHANCEMENTS_RECHECK_2026-12-12.md`.
   Local preview refreshed on port 5000 using the same isolated demo database.
   Changes are uncommitted; unrelated Volunteer/auth work remains in the tree.
-  Required-fields exposure and proposal schedule/location extraction remain pending.
+  The 15 December feature recheck above supersedes the earlier pending items
+  for required settings and proposal schedule/location extraction.
 
 
 ## Volunteer journey remake, 12 December 2026
@@ -78,9 +179,9 @@ Remaining limitations. The wider run was not green. Both cases of test_advance_r
   explanation, no page errors and no page overflow. No endorsement was made.
   Applied existing PSU typography/palette, native-dialog Modern Web Guidance and
   Web Interface Guidelines. These follow-up changes are local and uncommitted.
-- The earlier requested activity-form simplification (expose required settings)
-  was interrupted before implementation and remains pending. Broader document
-  workflow alignment and the Home task-list plan also remain pending.
+- At this checkpoint the activity-form simplification was interrupted.
+  See the 15 December recheck for the current settings behavior. Broader
+  document workflow alignment and the Home task-list plan were pending then.
 
 ## Current handoff, 12 December 2026
 

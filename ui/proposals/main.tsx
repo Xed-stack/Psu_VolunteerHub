@@ -343,7 +343,7 @@ function OverviewApp() {
             <a href={data.selected.newer_revision_url}>Open the Latest Revision</a></p>}
           {data.selected.status === 'confirmed' && data.selected.prepare_activity && csrf && <div className="proposal-document-links">
             <ActionForm action={data.selected.prepare_activity} csrf={csrf}
-              label="Prepare activity from this proposal" className="proposal-action-form">
+              label="Prepare Activity from this proposal" className="proposal-action-form">
               <input type="hidden" name="proposal_id" value={data.selected.id} />
             </ActionForm>
             {data.selected.activity_url && <a className="proposals-link-button" href={data.selected.activity_url}>
@@ -1025,7 +1025,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
             label="Include in masterlist" />}
           {selected.prepare_activity && <div className="pc-actions">
             {selected.activity_url ? <a className="pc-button" href={selected.activity_url}>Open linked activity draft</a>
-              : <ActionForm action={selected.prepare_activity} csrf={csrf} label="Prepare activity from this proposal" className="proposal-action-form">
+              : <ActionForm action={selected.prepare_activity} csrf={csrf} label="Prepare Activity from this proposal" className="proposal-action-form">
                 <input type="hidden" name="proposal_id" value={selected.id} />
               </ActionForm>}
           </div>}
