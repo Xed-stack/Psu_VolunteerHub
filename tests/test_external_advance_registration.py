@@ -16,10 +16,14 @@ def test_advance_registration_from_attendance_and_external_pages(client,app,acto
     event.date=now+timedelta(hours=1)
     event.end_date=None if missing_end else now+timedelta(hours=2)
     event.lifecycle_status='approved';db.session.commit()
-    for url in ('/attendance?event_id=1','/workspace/activities/1/external'):
-        body=client.get(url).text
-        assert 'Add External Participants' in body
-        assert 'Save Attendance' not in body and 'Save External Attendance' not in body
+    for detail in ('attendance', 'participants'):
+        response = client.get('/api/v1/workspaces/activities', query_string={
+            'year': event.date.year, 'record': event.id, 'detail': detail})
+        data = response.json['selected']['detail_data']
+        assert not data['attendance_open'] and not data['can_edit']
+        if detail == 'participants':
+            assert data['external_form']['action'] == '/workspace/activities/1/external/new'
+            assert not data['external_form']['mark_present']
     form=client.get('/workspace/activities/1/external/new').text
     assert 'Save Named Roster' in form and 'name="mark_present"' not in form
     assert 'Registration only' in form
@@ -38,7 +42,8 @@ def test_advance_registration_from_attendance_and_external_pages(client,app,acto
     event.date=now-timedelta(hours=1);event.end_date=now+timedelta(hours=1);db.session.commit()
     assert client.post('/workspace/activities/1/external',data={'action':'attendance','registration_id':str(row.id),'status':'present'}).status_code==302
     assert Attendance.query.filter_by(registration_id=row.id,status='present').count()==1
-    event.end_date=now-timedelta(minutes=1);db.session.commit()
+    event.date=now-timedelta(days=2)
+    event.end_date=now-timedelta(days=1);db.session.commit()
     assert client.post('/workspace/activities/1/external/new',data={'roster':'Late Person'}).status_code==409
     assert client.post('/workspace/activities/1/external',data={'action':'attendance','registration_id':str(row.id),'status':'absent'}).status_code==409
     assert Attendance.query.filter_by(registration_id=row.id,status='present').count()==1

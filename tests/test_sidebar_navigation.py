@@ -6,7 +6,7 @@ from tests.html_helpers import parse_html
 
 @pytest.mark.parametrize('role,path,expected',[
     ('volunteer','/profile?section=preferences','Profile'),
-    ('volunteer','/workspace/registrations','My Registrations'),
+    ('volunteer','/workspace/registrations','My activities'),
     ('coordinator','/workspace/activities/1/documents','Activities'),
     ('coordinator','/workspace/reports','Reports'),
     ('director','/workspace/catalogue/skills/new','Management'),

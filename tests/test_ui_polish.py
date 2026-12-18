@@ -60,16 +60,17 @@ def test_partner_and_registration_search_are_private(client, actors):
     db.session.add(Registration(event_id=event.id,user_id=actors['volunteer'],status='confirmed'))
     db.session.add(Registration(event_id=event.id,user_id=actors['director'],status='completed'))
     db.session.commit()
-    response = client.get('/workspace/partners?q=%25_')
-    assert b'Private agency' not in response.data and b'<mark>%_</mark>Agency' in response.data
+    response = client.get('/api/v1/workspaces/staff/partners?q=%25_')
+    assert b'Private agency' not in response.data
+    assert [agency['name'] for agency in response.json['agencies']] == ['100%_Agency']
     sign_in(client, actors, 'volunteer')
     response = client.get('/workspace/registrations?q=%25_&status=confirmed')
     assert b'<mark>%_</mark>activity' in response.data
     link = [a for a in parse_html(response.get_data(as_text=True)).all('a') if a.text == event.title][0]
     detail = client.get(link.attrs['href'])
-    back = [a for a in parse_html(detail.get_data(as_text=True)).all('a') if a.text.endswith('Back to Registrations')][0]
+    back = [a for a in parse_html(detail.get_data(as_text=True)).all('a') if 'activity-back' in a.attrs.get('class', '').split()][0]
     assert parse_qs(urlsplit(back.attrs['href']).query)['status'] == ['confirmed']
-    assert b'No Matching Registrations' in client.get('/workspace/registrations?status=completed').data
+    assert b'No registrations match these filters' in client.get('/workspace/registrations?status=completed').data
 
 
 def test_departments_are_scoped_and_exports_match(client, actors):
