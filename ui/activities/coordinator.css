@@ -302,6 +302,10 @@
 .ev-batch > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ev-batch button, .ev-upload-choice summary, .ev-mov-upload-form input { min-height: 44px; }
 .ev-batch [role="alert"] { color: #982020; width: 100%; }
+.ev-batch :is(label,select,button,a) { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.ev-batch :is(select,a) { min-height: 44px; }
+.ev-batch a { display: flex; align-items: center; text-decoration: underline; }
+.ev-batch :focus-visible { outline: 3px solid #1254a0; outline-offset: 2px; }
 .ev-mov-form[data-evidence-kind]:focus { outline: 2px solid currentColor; outline-offset: 2px; }
 .ac-refined .ac-record-links { display: flex; flex-wrap: wrap; column-gap: 16px; }
 .ac-refined .ac-record-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }

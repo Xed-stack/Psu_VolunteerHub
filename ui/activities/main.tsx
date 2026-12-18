@@ -1512,6 +1512,12 @@ function evidenceReviewState(row: { document: { verified_at?: string | null;
   return row.document?.verified_at ? 'Verified' : 'Uploaded';
 }
 
+const postFileNames = new Map([
+  ['post_evaluation', /\b(?:(?:post (?:activity )?|volunteer )evaluation|f2|form 1 2)\b/],
+  ['terminal_report', /\b(?:terminal report|f4|form 1 4)\b/],
+  ['client_survey', /\b(?:client (?:satisfaction )?survey|f5|form 1 5)\b/],
+]);
+
 function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   selected: Selected; csrf: string; role: string;
   detailUrl: (detail: string) => string; onSaved?: () => void;
@@ -1520,6 +1526,8 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const [tab, setTab] = useState<'movs' | 'attendance' | 'participants' | 'details'>('movs');
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<Record<string, File>>({});
+  const [unassigned, setUnassigned] = useState<File[]>([]);
+  const batchPicker = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const savingFiles = useRef(false);
   const [firstTerminalUploaded, setFirstTerminalUploaded] = useState(false);
@@ -1583,7 +1591,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
           throw new Error(result.errors?.file || 'Check the file and try again.');
         const original = data.evidence_decisions?.find(row => row.kind === kind)?.document;
         const terminalReport = kind === 'terminal_report' && ended && /\.(pdf|docx)$/i.test(file.name);
-        if ((original?.correction_requested_at || terminalReport) && result.milestone_id)
+        if ((original?.correction_requested_at || (terminalReport && Object.keys(files).length === 1)) && result.milestone_id)
           previewUploadId.current ??= result.milestone_id;
         if (file === firstTerminalFile.current) setFirstTerminalUploaded(true);
         choose(kind);
@@ -1642,6 +1650,28 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const ended = data.documents_locked ?? Boolean(selected.readiness?.ended);
   const canEdit = role === 'coordinator' && selected.status !== 'cancelled' && !ended;
   const canUpload = role === 'coordinator' && selected.status !== 'cancelled';
+  const postRows = canUpload && selected.status === 'approved'
+    ? (data.evidence_decisions || []).filter(row => postFileNames.has(row.kind) && row.status === 'required') : [];
+  const missing = postRows.filter(row => !row.document && !(row.kind === 'terminal_report' && firstTerminalUploaded));
+  const reviews = postRows.filter(row => row.can_verify && row.verify_url && row.document?.milestone_id &&
+    row.document.download_url && !row.document.verified_at && !row.document.correction_requested_at);
+  const primary = reviews.find(row => row.kind === 'terminal_report') || reviews[0];
+
+  function stageBatch(files: File[]) {
+    const matches = files.map(file => {
+      const name = file.name.toLowerCase().replace(/\.[^.]+$/, '').replace(/[^a-z0-9]+/g, ' ');
+      const kinds = [...postFileNames].filter(([, pattern]) => pattern.test(name));
+      return kinds.length === 1 ? kinds[0][0] : undefined;
+    });
+    const unresolved = files.filter((file, index) => {
+      const kind = matches[index];
+      if (!kind || pending[kind] || !missing.some(row => row.kind === kind) ||
+          matches.indexOf(kind) !== matches.lastIndexOf(kind)) return true;
+      choose(kind, file);
+      return false;
+    });
+    setUnassigned(previous => [...previous, ...unresolved]);
+  }
   const canReview = (role === 'director' || role === 'admin') && selected.status !== 'cancelled' && !ended;
   const EvidenceContext = role === 'coordinator' ? 'details' : 'div';
   const UploadSection = role === 'coordinator' ? 'details' : 'section';
@@ -1679,11 +1709,37 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             <div className="ev-panel-head"><div><h3 id="ev-mov-title" tabIndex={-1}>{role === 'coordinator' ? 'Documents & evidence' : 'Means of Verification (MOVs)'}</h3>
               <p>{role === 'coordinator' ? 'Required evidence completeness is evaluated per requirement, not by raw file count.' : 'Versioned uploads. Form applicability is decided per activity with a reason.'}</p></div>
               <span className="ev-tag">{docs.length} uploaded</span></div>
+            {missing.length > 1 && data.upload_url && !saved.length && <div className="ev-batch">
+              <input hidden type="file" multiple ref={batchPicker} accept=".jpg,.jpeg,.png,.webp,.pdf,.docx"
+                aria-label="Post-activity files" onChange={event => {
+                  stageBatch(Array.from(event.currentTarget.files || []));
+                  event.currentTarget.value = '';
+                }} />
+              <button type="button" className="ac-button" disabled={saving || missing.every(row => pending[row.kind])}
+                onClick={() => batchPicker.current?.click()}>Choose post-activity files</button>
+              <small>Choose several files together. Check the form matched to each filename before saving.</small>
+            </div>}
+            {!count && !saving && !saved.length && !unassigned.length && reviews.length > 1 &&
+              <form className="ev-batch" method="post" action={primary.verify_url} aria-label="Verify post-activity files">
+                <input type="hidden" name="csrf_token" value={csrf} />
+                <input type="hidden" name="kind" value={primary.kind} />
+                <input type="hidden" name="milestone_id" value={primary.document!.milestone_id!} />
+                <strong>Review each file before verifying</strong>
+                {reviews.map(row => <div key={row.kind}>
+                  {row !== primary && <input type="hidden" name="also_verify" value={row.kind + ':' + row.document!.milestone_id} />}
+                  <a href={row.document!.download_url!} target="_blank" rel="noopener">{evidenceLabel(row.kind)} · {row.document!.filename}</a>
+                </div>)}
+                {primary.draft_option && <small>Private Q{primary.draft_option.quarter} {primary.draft_option.year} draft · Eligible activities: {primary.draft_option.activity_count}</small>}
+                <div><button className="ac-button" type="submit" name="create_quarterly_draft" value={primary.draft_option ? '1' : '0'}>
+                  Verify {reviews.length} reviewed files{primary.draft_option && ' & create Q' + primary.draft_option.quarter + ' draft'}
+                </button>
+                {primary.draft_option && <button type="submit" className="ev-small-button">Verify files only</button>}</div>
+              </form>}
             <div className="ev-mov-forms">{(data.evidence_decisions || []).map(row => {
               const title = evidenceLabel(row.kind);
               const uploaded = Boolean(row.document);
               const freshTerminal = row.kind === 'terminal_report' && firstTerminalUploaded;
-              const uploadFirstTerminal = row.kind === 'terminal_report' && !uploaded && !freshTerminal;
+              const uploadFirstTerminal = !unassigned.length && !pending.terminal_report && row.kind === 'terminal_report' && !uploaded && !freshTerminal;
               const formCode = ({proposal: 'F1', post_evaluation: 'F2', terminal_report: 'F4', client_survey: 'F5'} as Record<string, string>)[row.kind];
               const blocker = gaps[0]?.startsWith(row.kind + ':') || (row.kind === 'terminal_report' && gaps[0]?.startsWith('Terminal report'));
               return <div data-evidence-kind={row.kind} data-blocker={!!blocker} tabIndex={-1} className={`ev-mov-form ${row.status === 'not_applicable' || row.document?.verified_at ? 'is-satisfied' : freshTerminal || (uploaded && !row.document?.correction_requested_at) ? 'is-uploaded' : 'is-missing'}`} key={row.kind}>
@@ -1702,7 +1758,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                         verifiedAt: row.document!.verified_at});
                       previewDialogRef.current?.showModal();
                     }}>View Document</button> : null}
-                  {role === 'coordinator' && !count && !saving && row.can_verify && row.verify_url &&
+                  {role === 'coordinator' && !count && !unassigned.length && !saving && row.can_verify && row.verify_url &&
                     row.document?.milestone_id && !row.document.verified_at && row.document.download_url &&
                     <form method="post" action={row.verify_url} aria-label={`Verify ${title}`}>
                       <input type="hidden" name="csrf_token" value={csrf} />
@@ -1710,7 +1766,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                       <input type="hidden" name="milestone_id" value={row.document.milestone_id} />
                       <button className="ev-small-button" type="submit" aria-label={`Verify reviewed file for ${title}`}>Verify reviewed file</button>
                     </form>}
-                  {!count && !saving && canUpload && !ended && !uploaded && row.can_reuse_proposal && row.status === 'required' && data.upload_url &&
+                  {!count && !unassigned.length && !saving && canUpload && !ended && !uploaded && row.can_reuse_proposal && row.status === 'required' && data.upload_url &&
                     <ActionForm action={data.upload_url} csrf={csrf} label="Use attached proposal" onSaved={onSaved}>
                       <input type="hidden" name="category" value="proposal" />
                       <input type="hidden" name="evidence_kind" value="proposal" />
@@ -1728,7 +1784,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                       {pending[row.kind] && <strong>{pending[row.kind].name}</strong>}
                     </div></details>}
                   {freshTerminal && <small>Report uploaded. Save or remove staged files to refresh documents for verification.</small>}
-                  {!count && !saving && canEdit && !uploaded && !freshTerminal && row.status !== 'not_applicable' && <button className="ev-small-button" type="button" onClick={() => {
+                  {!count && !unassigned.length && !saving && canEdit && !uploaded && !freshTerminal && row.status !== 'not_applicable' && <button className="ev-small-button" type="button" onClick={() => {
                     setNaKind(row.kind);
                     naDialogRef.current?.showModal();
                   }}>Mark N/A</button>}
@@ -1746,19 +1802,37 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             </UploadSection>}
             <div role="status">{saving && pending.terminal_report && pending.terminal_report === firstTerminalFile.current
               ? `Uploading ${pending.terminal_report.name}…` : ''}</div>
-            {canUpload && (count > 0 || saving || saved.length > 0) && <form ref={uploadForm} className="ev-batch" method="post"
-              onSubmit={event => { event.preventDefault(); void saveFiles(pending); }}
-              data-managed-dirty="true" data-inline-dirty={count > 0} aria-busy={saving}>
+            {canUpload && (count > 0 || unassigned.length > 0 || saving || saved.length > 0) && <form ref={uploadForm} className="ev-batch" method="post" aria-label="Save selected documents"
+              onSubmit={event => { event.preventDefault(); if (!unassigned.length) void saveFiles(pending); }}
+              data-managed-dirty="true" data-inline-dirty={count + unassigned.length > 0} aria-busy={saving}>
+              {unassigned.length > 0 && <p role="status">Choose a missing form for each unmatched file or remove it.</p>}
+              {unassigned.map((file, i) => <div key={i}>
+                <label>{file.name} <select disabled={saving} value="" onChange={event => {
+                  choose(event.currentTarget.value, file);
+                  setUnassigned(previous => previous.filter(item => item !== file));
+                }}>
+                  <option value="" disabled>Choose form</option>
+                  {missing.filter(row => !pending[row.kind]).map(row =>
+                    <option key={row.kind} value={row.kind}>{evidenceLabel(row.kind)}</option>)}
+                </select></label>
+                <button type="button" className="ev-small-button" disabled={saving} aria-label={'Remove ' + file.name}
+                  onClick={() => setUnassigned(previous => previous.filter(item => item !== file))}>Remove</button>
+              </div>)}
               <div role="status">{saved.map((name, i) => <p key={i}>Saved {name}</p>)}</div>
               {Object.entries(pending).map(([kind, file]) => <div key={kind}>
                 <span>{kind === 'photo' ? 'Photo' : evidenceLabel(kind)} · {file.name}</span>
+                {missing.some(row => row.kind === kind) && <button type="button" className="ev-small-button" disabled={saving}
+                  aria-label={'Change form for ' + file.name} onClick={() => {
+                    choose(kind);
+                    setUnassigned(previous => [...previous, file]);
+                  }}>Change form</button>}
                 <button type="button" className="ev-small-button" disabled={saving} onClick={() => choose(kind)}
                   aria-label={`Remove ${file.name}`}>Remove</button>
                 {errors[kind] && <p role="alert">{errors[kind]}</p>}
               </div>)}
-              {count > 0 ? <button type="submit" className="ac-button" disabled={saving}>
+              {count > 0 ? <button type="submit" className="ac-button" disabled={saving || !!unassigned.length}>
                 {saving ? 'Saving…' : count === 1 ? 'Save file' : `Save selected files (${count})`}</button>
-                : !saving && <button type="button" className="ac-button" onClick={reloadDocuments}>Refresh documents</button>}
+                : !saving && !unassigned.length && <button type="button" className="ac-button" onClick={reloadDocuments}>Refresh documents</button>}
             </form>}
             <p className="ev-mov-foot">Attendance ({summary?.present || 0}) and participants ({summary?.registered || 0}) remain separate from evidence uploads.</p>
           </section>
@@ -1809,7 +1883,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                 setCorrectionKind(previewDocument.kind);
                 correctionDialogRef.current?.showModal();
               }}>Request Correction</button>}
-              {!count && !saving && previewDocument.canVerify && !previewDocument.verifiedAt && <form className="ev-document-review-actions" method="post" action={previewDocument.verifyUrl}>
+              {!count && !unassigned.length && !saving && previewDocument.canVerify && !previewDocument.verifiedAt && <form className="ev-document-review-actions" method="post" action={previewDocument.verifyUrl}>
                 <input type="hidden" name="csrf_token" value={csrf} />
                 <input type="hidden" name="kind" value={previewDocument.kind} />
                 <input type="hidden" name="milestone_id" value={previewDocument.milestoneId} />
