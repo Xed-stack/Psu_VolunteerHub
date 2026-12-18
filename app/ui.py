@@ -329,7 +329,11 @@ def presentation_context():
         ('/workspaces/calendar','Back to Calendar'),
         ('/workspace/overview','Back to Overview'),('/annual-goals','Back to Annual Evidence')]
         if previous.startswith(prefix)),None)
+    activity_year = request.args.get('year', type=int)
+    if activity_year is not None and not 2000 <= activity_year <= 9999:
+        activity_year = None
     return dict(ui_section=section, ui_page_title=title, ui_filters=chips,ui_return_label=return_label,
+                activity_nav_year=activity_year,
                 ui_clear_url=query_url(remove=tuple(filters) + ('segment', 'campus_mode', 'goal_year')),
                 query_url=query_url, linked_url=linked_url, back_url=back_url, highlight=highlight,
                 filter_count=filter_count, contextual_help=contextual_help,

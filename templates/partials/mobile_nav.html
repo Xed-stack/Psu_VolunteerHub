@@ -11,7 +11,7 @@
     ] %}
   {% endif %}
   {% for target,icon,label,section in links %}{% set is_active = (section is string and ui_section == section) or (section is not string and ui_section in section) %}<a
-  href="{{ url_for(target) }}"
+  href="{{ url_for(target, year=activity_nav_year) if target == 'workspaces.activities' and activity_nav_year else url_for(target) }}"
   {% if is_active %}aria-current="page"{% endif %}
 >{{ nav_icon(icon) }}<span>{{ label }}</span></a>{% endfor %}<button
   type="button"

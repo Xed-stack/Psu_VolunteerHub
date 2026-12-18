@@ -262,7 +262,11 @@
 .dr-table-wrap tbody th{color:var(--staff-navy);font-weight:600}
 .dr-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;background:#edf0ff;color:#001a41;font:600 11px/16px Inter,sans-serif}
 .dr-mono{display:block;margin-top:2px;color:var(--staff-muted);font:400 11px/16px ui-monospace,Consolas,monospace}
-.dr-action{display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border:1px solid var(--staff-line);border-radius:8px;color:#00408b;font:600 12px/16px Inter,sans-serif;text-decoration:none;white-space:nowrap}
+.dr-actions{display:flex;flex-wrap:wrap;gap:8px}
+.dr-actions button{background:white;cursor:pointer}
+.dr-action:hover{background:#edf0ff;border-color:currentColor}
+.dr-action:focus-visible{outline:3px solid #00408b;outline-offset:2px}
+.dr-action{display:inline-flex;align-items:center;min-height:48px;padding:0 10px;border:1px solid var(--staff-line);border-radius:8px;color:#00408b;font:600 12px/16px Inter,sans-serif;text-decoration:none;white-space:nowrap}
 .dr-empty{padding:32px;text-align:center;color:var(--staff-muted)}
 .dr-empty p{margin:0 0 6px}
 .dr-table-foot{display:flex;justify-content:space-between;gap:12px;color:var(--staff-muted);font:400 12px/16px Inter,sans-serif}

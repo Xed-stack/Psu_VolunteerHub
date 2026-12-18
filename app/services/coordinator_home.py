@@ -50,6 +50,15 @@ def overview(campus_id, year, quarter):
         return url_for('workspaces.activities', year=event.date.year,
                        tab='all', record=event.id, detail=detail)
 
+    upcoming = Event.query.filter(Event.campus_id == campus_id,
+        Event.lifecycle_status == 'approved', Event.date > now,
+        func.extract('year', Event.date) == year)
+    if quarter:
+        upcoming = upcoming.filter(func.extract('month', Event.date).between(quarter * 3 - 2, quarter * 3))
+    event = upcoming.order_by(Event.date, Event.id).first()
+    next_activity = dict(title=event.title, date=event.date,
+                         url=activity_url(event, 'participants')) if event else None
+
     def add(record, title, task, status, label, url, note=''):
         queue.append(dict(reference=record.reference, title=title, task=task,
                           status=status, label=label, url=url, note=note))
@@ -62,6 +71,25 @@ def overview(campus_id, year, quarter):
             label='Record attendance' if reminder['active'] else 'View roster',
             url=reminder['url'], note=reminder['when'] + ' (Philippine time)'))
     pending_ids = {entry['id'] for entry in reminders}
+    from app.models.simple_hub import ActivityEvidenceDecision
+    decisions = ActivityEvidenceDecision.query.add_entity(Event).join(Event, Event.id == ActivityEvidenceDecision.activity_id).filter(
+        Event.campus_id == campus_id, Event.lifecycle_status == 'approved',
+        func.extract('year', Event.date) == year, ActivityEvidenceDecision.document.isnot(None))
+    for decision, event in decisions:
+        doc = decision.document or {}
+        if not hub_reports.correction_gaps([decision]):
+            continue
+        if quarter and (event.date.month - 1) // 3 + 1 != quarter:
+            continue
+        replace = bool(doc.get('correction_requested_at'))
+        queue.append(dict(reference=hub_tracking.reference_for_activity(event.id), title=event.title,
+            task=hub_reports.FORM_LABELS.get(decision.kind, decision.kind),
+            status='Correction requested' if replace else 'Replacement uploaded',
+            label='Replace file' if replace else 'Review replacement',
+            url=url_for('workspaces.activities', year=year, record=event.id,
+                        detail='documents', evidence=decision.kind, view='react'),
+            note=doc.get('correction_reason') or doc.get('name')))
+        pending_ids.add(event.id)
     for row in incomplete:
         event = row['event']
         if event.id in pending_ids:
@@ -91,9 +119,8 @@ def overview(campus_id, year, quarter):
     current_masters = [m for m in masters if m.id not in replaced_masters]
     included = {item.proposal_id for m in current_masters for item in m.items}
     linked = {row.proposal_id for row in activity_links}
-    from app.routes.workspace import draft_for
-    draft = draft_for('activity:new')
-    saved = (draft.payload or {}) if draft else {}
+    from app.services.hub_activity import posting_drafts, posting_key
+    drafts = posting_drafts()
     for m in current_masters:
         if m.status in ('draft', 'returned'):
             add(m, 'Campus proposal masterlist', 'Respond to the Director and revise the masterlist' if m.status == 'returned'
@@ -114,24 +141,34 @@ def overview(campus_id, year, quarter):
                 'Accepted', 'Prepare masterlist', url_for('workspaces.annual', year=year, tab='masterlist'),
                 f'{year} annual cycle')
         elif p.status == 'confirmed' and p.id not in linked:
-            if saved and saved.get('_hub_proposal_id') != p.id:
-                add(p, p.title or p.department_name, 'Finish or discard the existing activity draft first',
-                    'Confirmed', 'Open saved drafts', url_for('workspace.draft_list'), f'{year} annual cycle')
-            else:
-                add(p, p.title or p.department_name, 'Prepare the confirmed activity for posting',
-                    'Confirmed', 'Resume saved form' if saved else 'Prepare Activity',
-                    url_for('workspaces.activities', year=year, compose=p.id, view='react'),
-                    f'{year} annual cycle')
+            add(p, p.title or p.department_name, 'Prepare the confirmed activity for posting',
+                'Confirmed', 'Resume saved form' if posting_key(p) in drafts else 'Prepare Activity',
+                url_for('workspaces.activities', year=year, compose=p.id, view='react'),
+                f'{year} annual cycle')
     for report in selected_reports:
         if report.status in ('draft', 'returned'):
-            add(report, report.title, 'Review activities, evidence and results before endorsement',
-                'Returned for correction' if report.status == 'returned' else 'Draft',
-                'Fix and resubmit' if report.status == 'returned' or report.replaces_id else 'Review report',
-                url_for('workspaces.reports', year=year, quarter=quarter or 0, record=report.id),
+            returned = report.status == 'returned'
+            revised = bool(report.replaces_id)
+            add(report, report.title,
+                'Create a private revised draft' if returned else 'Review activities, evidence and results before endorsement',
+                'Returned for correction' if returned else 'Correction draft' if revised else 'Draft',
+                'Start correction' if returned else 'Open correction draft' if revised else 'Review report',
+                url_for('workspaces.reports', year=year, quarter=report.quarter or 0, record=report.id),
                 report.return_reason or 'Readiness is checked in the report workspace.')
-            if report.status == 'returned':
+            if returned:
                 queue[-1]['revise_url'] = url_for('hub_reports.revise', report_id=report.id)
 
+    existing_quarters = {report.quarter for report in quarterly}
+    for period in range(1, 5):
+        if period in existing_quarters:
+            continue
+        count = sum((event.date.month - 1) // 3 + 1 == period for event in ready)
+        if count:
+            queue.append(dict(reference=f'Q{period} {year}', title='Quarterly accomplishment report',
+                task='Create a private draft', status='Ready to draft',
+                note=f'{count} eligible ' + ('activity' if count == 1 else 'activities'),
+                label=f'Create Q{period} draft', quarter=period,
+                create_url=url_for('hub_reports.quarterly_new')))
     sources = []
     for event in ready:
         included_in = [r for r in selected_reports if any(
@@ -139,7 +176,7 @@ def overview(campus_id, year, quarter):
             and event.id not in hub_reports.excluded_ids(r)]
         sources.append(dict(title=event.title, reference=hub_tracking.reference_for_activity(event.id),
             url=activity_url(event, 'documents'), reports=included_in))
-    return dict(queue=queue, sources=sources, incomplete=incomplete,
+    return dict(next_activity=next_activity, queue=queue, sources=sources, incomplete=incomplete,
                 endorsed_quarters=len({r.quarter for r in endorsed}),
                 historical=[r for r in endorsed if quarter and r.quarter != quarter],
                 has_endorsed=any(r.status in ('endorsed', 'submitted') for r in selected_reports),

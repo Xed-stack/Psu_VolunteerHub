@@ -1,7 +1,29 @@
-from tests.test_consolidated_reports import app, login
+from datetime import datetime, timedelta
+
+from tests.test_consolidated_reports import app, login, make_event
 
 from app.models import db
 from app.models.simple_hub import HubReport
+
+
+def test_participants_shortcut_targets_first_published_campus_activity_in_period(app, monkeypatch):
+    monkeypatch.setattr('app.services.coordinator_home.local_now', lambda: datetime(2026, 9, 1))
+    for title, day in [('Later', 10), ('Next', 7), ('Draft', 6), ('Other campus', 4)]:
+        event = make_event(app, title, app.extra['campus_b' if day == 4 else 'campus_a'],
+                           attendance=False, evidence=False)
+        event.date = datetime(2026, 11, day)
+        event.end_date = event.date + timedelta(hours=1)
+        if title == 'Draft':
+            event.lifecycle_status = 'draft'
+        if title == 'Next':
+            expected_id = event.id
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    html = client.get('/workspaces/home?year=2026&quarter=4').get_data(as_text=True)
+    assert html.count('Participants for ') == 1
+    assert 'Participants for Next' in html
+    assert f'record={expected_id}&amp;detail=participants' in html
+    assert b'Participants for ' not in client.get('/workspaces/home?year=2026&quarter=3').data
 
 
 def test_home_empty_state_and_director_template(app):
@@ -39,3 +61,31 @@ def test_home_current_report_actions_are_campus_and_period_scoped(app):
     assert 'Other campus private report' not in html
     assert 'Readiness is checked in the report workspace.' in html
     assert 'Draft Ready' not in html
+
+
+def test_home_create_quarterly_draft_once(app):
+    from tests.test_consolidated_reports import make_event
+    from flask import url_for
+    event = make_event(app)
+    client = login(app.test_client(), app, 'coordinator_a')
+    assert b'Create Q4 draft' not in client.get('/workspaces/home?year=2026&quarter=3').data
+    home = '/workspaces/home?year=2026&quarter=0'
+    assert b'Create Q4 draft' in client.get(home).data
+    with app.test_request_context():
+        action = url_for('hub_reports.quarterly_new')
+    for _ in range(2):
+        assert client.post(action, data={'year': 2026, 'quarter': 4}).status_code == 302
+    report = HubReport.query.filter_by(year=2026, quarter=4, campus_id=event.campus_id).one()
+    assert report.status == 'draft' and report.activity_ids == [event.id]
+    assert b'Create Q4 draft' not in client.get(home).data
+
+
+def test_staff_activity_links_keep_only_selected_year(app):
+    from tests.html_helpers import parse_html
+
+    for role in ('coordinator_a', 'director'):
+        client = login(app.test_client(), app, role)
+        page = client.get('/workspaces/home?year=2027&quarter=1')
+        root = parse_html(page.get_data(as_text=True))
+        for section in (root.one('aside', id='roleSidebar'), root.one('nav', **{'aria-label': 'Quick Navigation'})):
+            section.one('a', href='/workspaces/activities?year=2027')

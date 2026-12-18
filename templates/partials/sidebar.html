@@ -2,7 +2,7 @@
 {% macro nav_item(target, icon, label, sections) %}
   {% set active = ui_section in sections %}<a
   class="navlink {{ 'navlink--active' if active }}"
-  href="{{ url_for(target) }}"
+  href="{{ url_for(target, year=activity_nav_year) if target == 'workspaces.activities' and activity_nav_year else url_for(target) }}"
   {% if active %}aria-current="page"{% endif %}
 >{{ nav_icon(icon) }}<span class="navlink__label">{{ label }}</span></a>
 {% endmacro %}

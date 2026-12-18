@@ -113,7 +113,8 @@ def home():
         from app.services.coordinator_home import overview
         context['coordinator_home'] = overview(campus_id, year, quarter)
     elif current_user.role == 'director':
-        from app.services.director_home import overview
+        from app.services.director_home import overview, replacement_updates
+        context['replacement_updates'] = list(replacement_updates(current_user.id, campus_id, year, quarter))
         context['director_home'] = overview(campus_id, year, quarter, context['comparison'])
     elif current_user.role == 'admin':
         from app.services import hub_reports, hub_tracking

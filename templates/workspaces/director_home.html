@@ -18,8 +18,20 @@
     </form>
   </header>
 
+  {% if replacement_updates %}
+  <section class="ch-section" aria-labelledby="director-replacements">
+    <h2 id="director-replacements">Updated evidence</h2>
+    <p class="ch-hint">Coordinators replaced files you returned. No approval is required.</p>
+    <div class="ch-actions">{% for item in replacement_updates %}
+      <a href="{{ item.url }}">{{ item.title }} · {{ item.form }}</a>
+    {% endfor %}</div>
+  </section>
+  {% endif %}
+
   <section class="ch-section" aria-labelledby="director-actions">
-    <div class="ch-section-head"><div><div class="dh-title"><h2 id="director-actions">Director actions</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div><p class="ch-hint">Reviews and consolidation in {{ period }}. Call memoranda and masterlists cover the {{ year }} annual cycle.</p></div></div>
+    <div class="ch-section-head"><div><div class="dh-title"><h2 id="director-actions">Director actions</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div><p class="ch-hint">Reviews and consolidation in {{ period }}. Call memoranda and masterlists cover the {{ year }} annual cycle.</p></div>
+      {% if home.next_call %}<div class="ch-actions"><a href="{{ home.next_call.url }}">Prepare {{ home.next_call.year }} annual call</a></div>{% endif %}
+    </div>
     {% if home.queue %}<div class="dh-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="director-actions"><table class="ch-table">
       <thead><tr><th scope="col">Record</th><th scope="col">Action needed</th><th scope="col">Status</th><th scope="col" class="actions">Action</th></tr></thead><tbody>
       {% for item in home.queue %}<tr><th scope="row"><span class="dh-reference">{{ item.reference }} · v{{ item.version }}</span><span class="ch-row-title">{{ item.title }}</span><span class="ch-row-meta">{{ item.campus }}</span></th><td><strong>{{ item.task }}</strong><span class="ch-row-meta">{{ item.note }}</span></td><td><span class="ch-badge {{ 'badge-info' if item.status == 'Endorsed by campus' else 'badge-warning' }}">{{ item.status }}</span></td><td class="actions"><a class="{{ 'dh-primary' if loop.first else '' }}" href="{{ item.url }}" aria-label="{{ item.label }}: {{ item.reference }}">{{ item.label }}</a></td></tr>{% endfor %}
@@ -28,7 +40,8 @@
   </section>
 
   <section class="dh-panel ch-section" aria-labelledby="director-coverage">
-    <div class="ch-section-head"><div><h2 id="director-coverage">{{ period }} reporting coverage</h2><p class="ch-hint">Campuses with a current endorsed {{ period }} report, out of {{ home.total }} in scope.</p></div>
+    <div class="ch-section-head"><div><h2 id="director-coverage">{{ period }} reporting coverage</h2>
+      <div class="ch-actions"><a href="{{ url_for('workspaces.reports', tab='analytics', year=year, quarter=quarter, campus_id=campus_id or '') }}">Open analytics</a></div><p class="ch-hint">Campuses with a current endorsed {{ period }} report, out of {{ home.total }} in scope.</p></div>
       <div class="dh-coverage"><span class="ch-badge badge-info">Endorsed {{ home.covered }}</span><span class="ch-badge badge-info">No endorsed report in scope {{ home.missing }}</span><a class="dh-button" href="{{ home.consolidation_url }}">Open consolidation</a></div>
     </div>
   </section>

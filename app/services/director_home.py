@@ -1,12 +1,32 @@
 """Director Home uses released campus versions and existing workflow states."""
 from flask import url_for
+from sqlalchemy import extract
 
-from app.models.event import Campus
+from app.models.event import Campus, Event
 from app.models.simple_hub import (
-    CallMemorandum, ConsolidatedReport, HubReport,
+    ActivityEvidenceDecision, CallMemorandum, ConsolidatedReport, HubReport,
     ProposalCall, ProposalMasterlist,
 )
-from app.services import hub_reports, hub_tracking
+from app.services import director_report_review, hub_reports, hub_tracking
+
+
+def replacement_updates(director_id, campus_id, year, quarter):
+    rows = ActivityEvidenceDecision.query.add_entity(Event).join(
+        Event, Event.id == ActivityEvidenceDecision.activity_id).filter(
+        Event.lifecycle_status == 'approved', extract('year', Event.date) == year,
+        ActivityEvidenceDecision.kind.in_(hub_reports.FORM_KINDS),
+        ActivityEvidenceDecision.document['replacement_requested_by_id'].as_integer() == director_id)
+    if campus_id:
+        rows = rows.filter(Event.campus_id == campus_id)
+    for decision, event in rows.order_by(Event.date.desc(), ActivityEvidenceDecision.id):
+        if quarter and (event.date.month - 1) // 3 + 1 != quarter:
+            continue
+        doc = decision.document
+        if doc.get('verified_at') or doc.get('correction_requested_at'):
+            continue
+        yield dict(title=event.title, form=hub_reports.FORM_LABELS.get(decision.kind, decision.kind),
+                   url=url_for('workspaces.activities', year=year, record=event.id,
+                               detail='documents', evidence=decision.kind, view='react'))
 
 
 def overview(campus_id, year, quarter, comparison):
@@ -22,8 +42,7 @@ def overview(campus_id, year, quarter, comparison):
     reports.sort(key=lambda r: (r.endorsed_at or r.created_at, r.id))
     packages = ConsolidatedReport.query.filter_by(year=year).order_by(ConsolidatedReport.id.desc()).all()
     packages = [p for p in packages if not quarter or p.quarter == quarter]
-    packaged = {report_id for p in packages if p.status == 'endorsed'
-                for report_id in p.selected_report_ids or []}
+    by_id = {report.id: report for report in reports}
     queue = []
 
     def report_url(report):
@@ -34,8 +53,9 @@ def overview(campus_id, year, quarter, comparison):
         queue.append(dict(reference=record.reference, version=record.version,
             title=title, campus=campus, task=task, status=status, label=label, url=url, note=note))
 
-    for report in reports:
-        if report.status == 'endorsed' and report.id not in packaged:
+    for entry in director_report_review.queue(year, quarter, campus_id):
+        report = by_id.get(entry['id'])
+        if report:
             add(report, report.title, names.get(report.campus_id, 'Campus'),
                 'Verify the endorsed campus version for university reporting', 'Endorsed by campus',
                 'Review campus report', report_url(report), 'Review evidence and results before consolidation.')
@@ -62,9 +82,17 @@ def overview(campus_id, year, quarter, comparison):
                 'Check institutional approval evidence or return for correction', 'Awaiting approval',
                 'Review campus masterlist', url_for('workspaces.annual', year=year, tab='masterlist',
                     campus_id=campus_id or '', record=master.id), f'{year} annual cycle')
-    for memo in CallMemorandum.query.filter_by(status='draft').all():
+    existing_years = set()
+    published = False
+    for memo in CallMemorandum.query.filter(hub_tracking.memorandum_year().in_((year, year + 1))):
         memo_year = hub_tracking.memo_cycle(memo)
-        if memo_year == year and (not campus_id or not memo.target_campuses or campus_id in memo.target_campuses):
+        existing_years.add(memo_year)
+        targets = {int(value) for value in (memo.target_campuses or []) if str(value).isdigit()}
+        if memo_year != year or (campus_id and targets and campus_id not in targets):
+            continue
+        if memo.status in ('released', 'published'):
+            published = True
+        elif memo.status == 'draft':
             add(memo, memo.title, 'University-wide', 'Prepare and release the call memorandum to campuses',
                 'Draft', 'Review call memorandum', url_for('workspaces.annual', year=year, tab='call', record=memo.id),
                 'Release enables Coordinators to set up and open campus submission periods.')
@@ -78,7 +106,8 @@ def overview(campus_id, year, quarter, comparison):
             tasks=[q for q in queue if q['campus'] == campus.name],
             url=url_for('workspaces.home', year=year, quarter=quarter, campus_id=campus.id)))
     covered = len({r.campus_id for r in reports})
-    return dict(queue=queue, rows=rows, covered=covered, missing=len(visible) - covered,
+    return dict(next_call=hub_tracking.next_annual_call(year, published=published, existing_years=existing_years),
+                queue=queue, rows=rows, covered=covered, missing=len(visible) - covered,
         total=len(visible), report_url=report_url,
         reports_url=url_for('workspaces.reports', year=year, quarter=quarter, campus_id=campus_id or ''),
         consolidation_url=url_for('workspaces.reports', tab='consolidation', year=year,

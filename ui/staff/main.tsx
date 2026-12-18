@@ -58,7 +58,7 @@ type AdminUser = { id: number; name: string; email: string; role: string; campus
   protected: boolean; is_self: boolean; final_admin: boolean; delete_eligible?: boolean };
 type DraftRow = { id: number | string; key: string; type: string; title: string;
   reference: string; campus: string; saved_at: string | null; blockers: string;
-  exclusions: string; resume_url: string };
+  exclusions: string; resume_url: string; discard_url?: string | null };
 type AuditEntry = { id: number; action: string; actor: string; target: string;
   details: string; at: string | null };
 type CatalogueItem = { id: number; name: string; interests?: string[]; volunteers?: number;
@@ -754,6 +754,22 @@ function AdminWorkspace({ data }: { data: StaffData }) {
 
 function Drafts({ data }: { data: StaffData }) {
   const [type, setType] = useState('all');
+  const [discarding, setDiscarding] = useState('');
+  const [failure, setFailure] = useState('');
+  async function discard(row: DraftRow) {
+    if (!row.discard_url || discarding || !window.confirm(`Discard “${row.title}” (${row.reference}) and its saved uploads? This cannot be undone.`)) return;
+    setDiscarding(row.key);
+    setFailure('');
+    try {
+      const response = await fetch(row.discard_url, { method: 'DELETE', redirect: 'error',
+        headers: { 'X-CSRFToken': root?.dataset.csrfToken || '' } });
+      if (response.status !== 204) throw new Error();
+      location.reload();
+    } catch {
+      setFailure('Could not confirm discard. Refresh to check your saved drafts.');
+      setDiscarding('');
+    }
+  }
   const drafts = data.drafts || [];
   const shown = type === 'all' ? drafts : drafts.filter(row => row.type === type);
   const tabs: Array<[string, string]> = [['all', 'All Drafts'], ['Proposals', 'Proposals'],
@@ -773,6 +789,7 @@ function Drafts({ data }: { data: StaffData }) {
         <button key={key} type="button" onClick={() => setType(key)}
           aria-pressed={type === key} className={type === key ? 'is-active' : ''}>{label}</button>)}
       </nav>
+      {failure && <p role="alert">{failure}</p>}
       {shown.length ? <div className="dr-table-wrap" tabIndex={0} role="region" aria-label="Saved drafts">
         <table><thead><tr><th scope="col">Draft type</th><th scope="col">Title &amp; reference</th>
           <th scope="col">Campus</th><th scope="col">Last saved</th><th scope="col">Completion blockers</th>
@@ -785,7 +802,13 @@ function Drafts({ data }: { data: StaffData }) {
               day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
             }).format(new Date(row.saved_at)) : 'Not recorded'}</td>
             <td>{row.blockers}</td><td>{row.exclusions}</td>
-            <td><a className="dr-action" href={row.resume_url}>Resume</a></td>
+            <td><div className="dr-actions">
+              <a className="dr-action" href={row.resume_url}>Resume</a>
+              {row.discard_url && <button type="button" className="dr-action" disabled={!!discarding}
+                aria-label={`Discard ${row.title}, ${row.reference}`} onClick={() => discard(row)}>
+                {discarding === row.key ? 'Discarding…' : 'Discard'}
+              </button>}
+            </div></td>
           </tr>)}</tbody></table>
       </div> : <div className="dr-empty"><p>No Saved Drafts</p>
         <p>There are no unpublished drafts in this category. Start work in Proposals, Activities or Reports.</p></div>}

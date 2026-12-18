@@ -18,6 +18,16 @@
     </form>
   </header>
 
+  {% if home.next_activity %}
+  <section class="ch-section" aria-labelledby="next-activity">
+    <div class="ch-section-head">
+      <div><h2 id="next-activity">Next activity</h2>
+        <p class="ch-hint">{{ home.next_activity.title }} · {{ home.next_activity.date.strftime('%d %b %Y, %I:%M %p') }}</p></div>
+      <div class="ch-actions"><a href="{{ home.next_activity.url }}" aria-label="Participants for {{ home.next_activity.title }}">Participants</a></div>
+    </div>
+  </section>
+  {% endif %}
+
   <section class="ch-section" aria-labelledby="coordinator-attention">
     <div class="ch-section-head"><div><div class="co-home-title"><h2 id="coordinator-attention">Needs Attention</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div>
       <p class="ch-hint">Your campus work that needs attention. Proposal and masterlist tasks cover the {{ year }} annual cycle.</p></div></div>
@@ -28,10 +38,17 @@
         <th scope="row"><span class="co-home-ref">{{ item.reference }}</span><span class="ch-row-title">{{ item.title }}</span></th>
         <td><strong>{{ item.task }}</strong><span class="ch-row-meta">{{ item.note }}</span></td>
         <td><span class="ch-badge {{ 'badge-warning' if item.status in ['Ended incomplete', 'Returned by Director', 'Returned for correction'] else 'badge-info' }}">{{ item.status }}</span></td>
-        <td class="actions">{% if item.revise_url %}
+        <td class="actions">{% if item.create_url %}
+          <form method="post" action="{{ item.create_url }}" data-no-draft>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="year" value="{{ year }}">
+            <input type="hidden" name="quarter" value="{{ item.quarter }}">
+            <button type="submit" class="{{ 'co-home-primary' if loop.first else '' }}">{{ item.label }}</button>
+          </form>
+        {% elif item.revise_url %}
           <form method="post" action="{{ item.revise_url }}" data-no-draft>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="{{ 'co-home-primary' if loop.first else '' }}" aria-label="Fix and resubmit {{ item.title }}">{{ item.label }}</button>
+            <button type="submit" class="{{ 'co-home-primary' if loop.first else '' }}" aria-label="{{ item.label }} for {{ item.title }}">{{ item.label }}</button>
           </form>
         {% else %}<a class="{{ 'co-home-primary' if loop.first else '' }}" href="{{ item.url }}" aria-label="{{ item.label }}: {{ item.title }}">{{ item.label }}</a>{% endif %}</td>
       </tr>{% endfor %}</tbody></table>
@@ -53,13 +70,13 @@
     <div class="ch-section-head"><div><h2 id="coordinator-ready">Report-ready source records ({{ period }})</h2><p class="ch-hint">Ended activities with complete attendance and evidence. Report inclusion is shown separately.</p></div><a href="{{ reports_url }}">Open Reports &amp; Analytics</a></div>
     <div class="co-home-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="coordinator-ready">
       <table class="ch-table"><thead><tr><th scope="col">Source record</th><th scope="col">Verification status</th><th scope="col">Report inclusion</th><th scope="col">Action</th></tr></thead><tbody>
-      {% for source in home.sources %}<tr><th scope="row"><span class="co-home-ref">{{ source.reference }}</span><span class="ch-row-title">{{ source.title }}</span></th><td><span class="ch-badge badge-success">Report-ready</span></td><td>{% for report in source.reports %}<a href="{{ url_for('workspaces.reports', year=year, quarter=quarter, record=report.id) }}">{{ report.reference }} v{{ report.version }} ({{ report.status|title }})</a>{% if not loop.last %}<br>{% endif %}{% else %}Not included in a current report{% endfor %}</td><td><a href="{{ source.url }}">Open evidence<span class="visually-hidden"> for {{ source.title }}</span></a></td></tr>
+      {% for source in home.sources %}<tr><th scope="row"><span class="co-home-ref">{{ source.reference }}</span><span class="ch-row-title">{{ source.title }}</span></th><td><span class="ch-badge badge-success">Report-ready</span></td><td>{% for report in source.reports %}<a href="{{ url_for('workspaces.reports', year=year, quarter=report.quarter or 0, record=report.id) }}">{{ report.reference }} v{{ report.version }} ({{ report.status|title }})</a>{% if not loop.last %}<br>{% endif %}{% else %}Not included in a current report{% endfor %}</td><td><a href="{{ source.url }}">Open evidence<span class="visually-hidden"> for {{ source.title }}</span></a></td></tr>
       {% else %}<tr><td colspan="4">No report-ready activities in {{ period }}. Complete attendance and evidence in Activities.</td></tr>{% endfor %}
       </tbody></table>
     </div>
   </section>
 
   <details class="co-home-disclosure"><summary>Ended incomplete activities ({{ home.incomplete|length }})</summary><p class="ch-hint">These activities are not ready for reporting. This does not indicate an explicit exclusion from a saved report.</p><ul class="ch-rows">{% for row in home.incomplete %}<li class="ch-row"><div><strong>{{ row.event.title }}</strong><p class="ch-row-meta">{{ row.reasons|join('; ') }}</p></div><a href="{{ home.activity_url(row.event, 'summary') }}">Review activity</a></li>{% else %}<li>No ended activities need attendance or evidence corrections.</li>{% endfor %}</ul></details>
-  <details class="co-home-disclosure"><summary>Other endorsed quarterly reports in {{ year }} ({{ home.historical|length }})</summary><ul class="ch-rows">{% for report in home.historical %}<li class="ch-row"><div><strong>{{ report.title }}</strong><span class="ch-row-meta">Q{{ report.quarter }} {{ report.year }} · {{ report.reference }} v{{ report.version }}</span></div><a href="{{ url_for('workspaces.reports', year=year, quarter=quarter, record=report.id) }}">View endorsed version</a></li>{% else %}<li>No other endorsed quarterly reports in this year.</li>{% endfor %}</ul></details>
+  <details class="co-home-disclosure"><summary>Other endorsed quarterly reports in {{ year }} ({{ home.historical|length }})</summary><ul class="ch-rows">{% for report in home.historical %}<li class="ch-row"><div><strong>{{ report.title }}</strong><span class="ch-row-meta">Q{{ report.quarter }} {{ report.year }} · {{ report.reference }} v{{ report.version }}</span></div><a href="{{ url_for('workspaces.reports', year=year, quarter=report.quarter or 0, record=report.id) }}">View endorsed version</a></li>{% else %}<li>No other endorsed quarterly reports in this year.</li>{% endfor %}</ul></details>
 </div>
 {% endblock %}

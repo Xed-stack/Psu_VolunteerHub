@@ -1,7 +1,24 @@
 from tests.test_consolidated_reports import app, login
 
 from app.models import db
-from app.models.simple_hub import ConsolidatedReport, HubReport
+from app.models.simple_hub import CallMemorandum, ConsolidatedReport, HubReport
+
+
+def test_next_call_shortcut_requires_publication_and_an_unused_year(app):
+    client = login(app.test_client(), app, 'director')
+    home = '/workspaces/home?year=2026'
+    label = b'Prepare 2027 annual call'
+    memo = CallMemorandum(reference='CALL-A', year=2026, title='Current', document={})
+    db.session.add(memo)
+    db.session.commit()
+    assert label not in client.get(home).data
+    memo.status = 'released'
+    db.session.commit()
+    assert label in client.get(home).data
+    assert CallMemorandum.query.filter_by(year=2027).count() == 0
+    db.session.add(CallMemorandum(reference='CALL-B', year=2027, title='Next', document={}))
+    db.session.commit()
+    assert label not in client.get(home).data
 
 
 def report(campus, reference, quarter=4, status='endorsed'):
