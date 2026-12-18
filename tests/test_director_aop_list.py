@@ -34,12 +34,12 @@ def listed(client, actors):
 
 
 def test_summary_is_full_scope_and_remaining_is_per_goal(client, app, actors, listed):
-    response, data = screen(client, app, '/annual-goals?year=2025')
+    response, data = screen(client, app, '/annual-goals?page=1&year=2025')
     assert response.status_code == 200
     assert data['summary']['target'] == 32 and data['summary']['completed'] == 13
     assert data['summary']['remaining'] == 22
     assert data['row_count'] == 12 and len(data['cards']) == 10 and data['pages'] == 2
-    _, narrowed = screen(client, app, '/annual-goals?year=2025&q=Coastal')
+    _, narrowed = screen(client, app, '/annual-goals?page=1&year=2025&q=Coastal')
     assert narrowed['summary'] == data['summary'] and narrowed['row_count'] == 1
     assert narrowed['cards'][0]['rate'] == 130
     assert 'Coastal &lt;Outreach&gt;' in response.text
@@ -50,15 +50,17 @@ def test_summary_is_full_scope_and_remaining_is_per_goal(client, app, actors, li
 
 @pytest.mark.parametrize('status,count',[('above',1),('not_started',11),('met',0),('in_progress',0)])
 def test_search_and_status_filter_before_pagination(client, app, actors, listed, status, count):
-    _, data = screen(client, app, '/annual-goals?year=2025&progress_status='+status)
+    _, data = screen(client, app, '/annual-goals?page=1&year=2025&progress_status='+status)
     assert data['row_count'] == count
-    response = client.get('/annual-goals?year=2025&q=NoMatch')
+    api = client.get('/api/v1/workspaces/staff/aop', query_string={'year': 2025, 'progress_status': status})
+    assert api.status_code == 200 and len(api.json['rows']) == count
+    response = client.get('/annual-goals?page=1&year=2025&q=NoMatch')
     assert 'No goals match these table filters' in response.text and 'Clear Table Filters' in response.text
-    assert client.get('/annual-goals?progress_status=invented').status_code == 400
+    assert client.get('/annual-goals?page=1&progress_status=invented').status_code == 400
 
 
 def test_selected_campus_keeps_director_baseline_and_filtered_exports(client, app, actors, listed):
-    _, data = screen(client, app, '/annual-goals?year=2025&campus=2&q=Coastal')
+    _, data = screen(client, app, '/annual-goals?page=1&year=2025&campus=2&q=Coastal')
     card = data['cards'][0]
     assert card['result']['target'] == 10 and card['result']['completed'] == 0
     export = client.get('/annual-goals?year=2025&campus=2&q=Coastal&export=csv')
@@ -74,7 +76,7 @@ def test_selected_campus_keeps_director_baseline_and_filtered_exports(client, ap
 def test_coordinator_and_legacy_links_keep_existing_behavior(client, actors, listed):
     assert client.get('/annual-goals?year=2025&status=met').status_code == 302
     sign_in(client, actors)
-    response = client.get('/annual-goals?year=2025&campus=2')
+    response = client.get('/annual-goals?page=1&year=2025&campus=2')
     assert response.status_code == 200
     assert 'Submit Commitment' in response.text or 'Revise Commitment' in response.text
     assert 'aop-director-summary' not in response.text
@@ -90,7 +92,11 @@ def test_report_management_link_preserves_scope_and_permissions(client, actors, 
     assert query['campus'] == (['1'] if role == 'coordinator' else ['2'])
     response = client.get(link.attrs['href'])
     assert response.status_code == 200
-    management = parse_html(response.text)
+    assert 'data-screen="aop"' in response.text
+    api = client.get('/api/v1/workspaces/staff/aop', query_string=query)
+    assert api.status_code == 200 and str(api.json['campus_id']) == query['campus'][0]
+    assert parse_qs(urlsplit(api.json['history_url']).query)['campus'] == query['campus']
+    management = parse_html(client.get('/annual-goals/workspace', query_string=dict(query, page=1)).text)
     back = next(a for a in management.all('a') if a.text == 'Back to Annual Operational Plan')
     assert parse_qs(urlsplit(back.attrs['href']).query)['campus_id'] == query['campus']
 
@@ -104,17 +110,17 @@ def test_director_reference_summary_and_official_campus_tiles(client, app, actor
     db.session.flush()
     seed_aop_commitments(2025, Campus.query.all(), events)
     db.session.commit()
-    response, data = screen(client, app, '/annual-goals/workspace?year=2025')
+    response, data = screen(client, app, '/annual-goals/workspace?page=1&year=2025')
     assert response.status_code == 200
     assert '130% Achieved' in response.text and 'Target Met' in response.text
     assert len(data['campus_tiles']) == len(data['campuses'])
     assert any(row['submitted'] and row['completed'] == 13 for row in data['campus_tiles'])
     assert any(not row['submitted'] for row in data['campus_tiles'])
-    _, selected = screen(client, app, '/annual-goals/workspace?year=2025&campus=2')
+    _, selected = screen(client, app, '/annual-goals/workspace?page=1&year=2025&campus=2')
     assert len(selected['campus_tiles']) == 1
     assert selected['campus_tiles'][0]['id'] == 2
     assert selected['summary']['target'] == 10 and selected['summary']['completed'] == 0
-    response, empty = screen(client, app, '/annual-goals/workspace?year=2099')
+    response, empty = screen(client, app, '/annual-goals/workspace?page=1&year=2099')
     assert empty['summary']['target'] == 0 and '0% Achieved' not in response.text
     assert all(not row['submitted'] for row in empty['campus_tiles'])
 

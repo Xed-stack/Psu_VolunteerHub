@@ -35,7 +35,10 @@ def test_aop_selection_survives_draft_and_publishes_explicit_mapping(client, act
     from tests.test_workspace_overhaul import sign_in
     from tests.test_aop_commitments import publish, submit
     sign_in(client,actors,'director')
-    goal=publish(client,end_date='2026-12-31')
+    from app.services.activity_workflow import local_now
+    from datetime import timedelta
+    year = (local_now() + timedelta(days=14)).year
+    goal=publish(client, year=year, start_date=f'{year}-01-01', end_date=f'{year}-12-31')
     sign_in(client,actors,'coordinator')
     assert submit(client,goal,'3').status_code==302
     draft=seed_draft(client,actors,{'partnership_status':'none'})

@@ -94,7 +94,12 @@ def test_immediate_commitments_exceed_target_and_no_attendance_gate(app, client)
     assert summary(2026, 1)['rows'][0]['actual'] == 6
     assert goal.target_value == 10
     _login_as(client, director)
-    assert client.get(f'/annual-goals/targets/{goal.id}').status_code == 200
+    detail = client.get(f'/annual-goals/targets/{goal.id}', follow_redirects=True)
+    assert detail.status_code == 200 and detail.request.path == '/annual-goals/workspace'
+    assert detail.request.args['record'] == str(goal.id) and detail.request.args['year'] == '2026'
+    assert 'data-screen="aop"' in detail.text
+    selected = client.get('/api/v1/workspaces/staff/aop', query_string=detail.request.args).json['selected_goal']
+    assert selected['id'] == goal.id and selected['completed'] == 12 and selected['target'] == 10
     assert client.get('/annual-goals?year=2026&export=csv').status_code == 200
     assert client.get('/annual-goals?year=2026&export=pdf').status_code == 200
     assert Notification.query.filter_by(user_id=director, notification_type='aop_goal').count() == 2
@@ -107,20 +112,30 @@ def test_coordinator_workspace_reference_layout(app, client):
     _login_as(client, director)
     goal = publish(client, title='Community Digital Literacy & Livelihood Training', end_date='2026-12-31')
     _login_as(client, coordinator)
-    body = client.get('/annual-goals/workspace?year=2026').get_data(as_text=True)
+
+    def workspace():
+        response = client.get(f'/api/v1/workspaces/staff/aop?year=2026&record={goal.id}')
+        assert response.status_code == 200 and response.json['campus_name'] == 'Lingayen'
+        return response.json['selected_goal']
+
+    assert workspace()['commitment_form']['target'] is None
+    body = client.get('/annual-goals/workspace?year=2026&history=1').get_data(as_text=True)
     assert 'coordinator-aop' in body and 'aop-coordinator-heading' in body
     assert 'No Commitment Yet' in body and 'Submit Commitment' in body
     assert 'Campus: Lingayen (fixed)' in body and 'Univ:' in body and 'View details' in body
     assert 'name="year"' in body and 'name="campus"' not in body
     assert submit(client, goal, '2', 'save').status_code == 302
-    body = client.get('/annual-goals/workspace?year=2026').get_data(as_text=True)
+    body = client.get('/annual-goals/workspace?year=2026&history=1').get_data(as_text=True)
+    assert int(workspace()['commitment_form']['target']) == 2
     assert 'DRAFT:' in body and 'Continue Draft' in body
     assert submit(client, goal, '2').status_code == 302
-    body = client.get('/annual-goals/workspace?year=2026').get_data(as_text=True)
+    body = client.get('/annual-goals/workspace?year=2026&history=1').get_data(as_text=True)
+    selected = workspace()
+    assert selected['committed'] == 2 and selected['commitments'][0]['link_url']
     assert 'In Progress' in body and 'Revise Commitment' in body and 'Link Activities' in body
     assert 'aop-coordinator-meter' in body and '0%' in body
     _login_as(client, director)
-    assert 'aop-director' in client.get('/annual-goals/workspace?year=2026').get_data(as_text=True)
+    assert 'aop-director' in client.get('/annual-goals/workspace?year=2026&history=1').get_data(as_text=True)
 
 
 def test_drafts_revisions_and_stale_commitments(app, client):
