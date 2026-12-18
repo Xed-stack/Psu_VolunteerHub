@@ -30,6 +30,7 @@ function hasUnsavedScopeChanges(form: HTMLFormElement) {
 
 export function MatchingReasons({ report }: { report: ReportSelection }) {
   const anchor = useRef<HTMLDivElement>(null);
+  const initialized = useRef<HTMLFormElement | null>(null);
   const hintId = useId();
   const applied = useRef(new Map<HTMLInputElement, { reason: string; decision: HTMLSelectElement; status: string }>());
   const suggestedFiles = useRef(new Map<HTMLSelectElement, string>());
@@ -107,6 +108,10 @@ export function MatchingReasons({ report }: { report: ReportSelection }) {
       suggestedDecisions.current.add(decision);
       if (field.value === marker.value) suggestions.set(field, { reason: marker.value, decision, status: decision.value });
     }
+    if (initialized.current !== form) {
+      initialized.current = form;
+      fillDecisions(form, false);
+    }
     update();
     form.addEventListener('change', suggestAfterDecision);
     preparation.addEventListener('input', schedule);
@@ -119,7 +124,7 @@ export function MatchingReasons({ report }: { report: ReportSelection }) {
     };
   }, [report]);
 
-  function fillDecisions(form: HTMLFormElement | null) {
+  function fillDecisions(form: HTMLFormElement | null, focus = true) {
     if (!form || hasUnsavedScopeChanges(form)) return;
     const matches = matchingFields(form, report, true);
     for (const match of matches) {
@@ -139,7 +144,7 @@ export function MatchingReasons({ report }: { report: ReportSelection }) {
         reuse.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
-    matches[0]?.decision.focus();
+    if (focus) matches[0]?.decision.focus();
   }
 
   function fillMatchingReasons(form: HTMLFormElement | null) {
