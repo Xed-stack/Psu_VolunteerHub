@@ -159,15 +159,21 @@ def test_edit_partner_estimate_department_scope_and_locked_event(client,actors):
     assert client.post(path,data=form).status_code==409
 
 
-def test_annual_evidence_button_and_overview_read_only_action(client,actors):
+def test_annual_evidence_button_and_overview_read_only_action(app,client,actors):
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = local_now().isoformat() + '+08:00'
     sign_in(client,actors)
-    response=client.get('/annual-goals/workspace?year=2025&campus=2')
+    response=client.get('/annual-goals/workspace?year=2025&campus=2&page=1')
     assert response.status_code==200
     assert b'View Lingayen Annual Evidence' in response.data and b'Back to Annual Evidence' not in response.data
     assert b'campus=1' in response.data
     event=db.session.get(Event,1);event.lifecycle_status='approved'
-    event.date=local_now()-timedelta(days=1);event.end_date=local_now()-timedelta(hours=1)
+    event.date=local_now()-timedelta(days=2);event.end_date=local_now()-timedelta(days=1)
     db.session.add(Registration(event_id=1,user_id=actors['volunteer'],status='confirmed'));db.session.commit()
     overview=client.get('/workspace/overview?period=all').text
     assert 'Open Correction Report' not in overview
-    assert 'Attendance is locked. Historical unrecorded values remain unchanged.' in overview
+    registration = Registration.query.filter_by(event_id=1, user_id=actors['volunteer']).one()
+    response = client.post('/attendance', data=dict(event_id=1, registration_id=registration.id,
+                           status='present'), headers={'Accept': 'application/json'})
+    assert response.status_code == 409
+    db.session.refresh(registration)
+    assert state(registration) == {'status': None, 'basis': 'unrecorded'}

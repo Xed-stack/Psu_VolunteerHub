@@ -56,18 +56,20 @@ def test_combined_report_forces_event_and_keeps_scoped_roster(client,app,actors)
 
 
 def test_indicator_shared_members_conflicts_and_permissions(client,app,actors):
-    first=target(campus=1,shared='shared',actual=4);second=target(campus=1,kind='ASP',shared='shared',actual=4)
+    first=target(campus=1,shared='shared',actual=4);second=target(campus=1,shared='shared',actual=4)
     sign_in(client,actors)
     for item in [first,second]:
         response,data=screen(client,app,f'/annual-goals/targets/{item.id}?campus=2')
-        assert data['row']['met'] and data['row']['plan_types']==['AOP','ASP'] and len(data['members'])==2
+        assert data['row']['met'] and data['row']['plan_types']==['AOP'] and len(data['members'])==2
         assert b'Manage AOP Evidence' not in response.data
     second.results[0].actual_value=3;db.session.commit()
     response,data=screen(client,app,f'/annual-goals/targets/{second.id}')
     assert data['row']['pending'] and b'Shared target evidence conflicts' in response.data
     assert client.get(f'/annual-goals/targets/{first.id}?sample=1').status_code==400
     sign_in(client,actors,'other');assert client.get(f'/annual-goals/targets/{first.id}').status_code==403
-    sign_in(client,actors,'director');assert b'Manage AOP Evidence' in client.get(f'/annual-goals/targets/{first.id}').data
+    sign_in(client,actors,'director')
+    history = client.get(f'/annual-goals/targets/{first.id}')
+    assert b'This historical record is read-only' in history.data and b'Manage AOP Evidence' not in history.data
     from app.models.user import User
     university=target()
     db.session.get(User,actors['coordinator']).campus_id=None;db.session.commit()
@@ -77,20 +79,32 @@ def test_indicator_shared_members_conflicts_and_permissions(client,app,actors):
 
 
 def test_annual_rollup_export_and_exact_links(client,app,actors):
-    campus=target(campus=1,actual=4,shared='both');target(campus=1,kind='ASP',actual=4,shared='both');target(campus=2)
-    university=target(actual=2)
+    from app.models.annual_plan import AnnualTarget
+    from app.models.event import Campus
+    from app.report_demo import seed_aop_commitments
+    year = local_now().year - 1
+    events = [Event(title=f'Outreach {i}', description='Test', campus_id=1,
+                    date=local_now().replace(year=year, month=6, day=1),
+                    end_date=local_now().replace(year=year, month=6, day=2),
+                    lifecycle_status='approved') for i in range(2)]
+    db.session.add_all(events)
+    db.session.flush()
+    seed_aop_commitments(year, Campus.query.order_by(Campus.id).all(), events)
+    db.session.commit()
+    campus = AnnualTarget.query.filter_by(campus_id=1, workflow_kind='campus_commitment').one()
+    university = AnnualTarget.query.filter_by(workflow_kind='director_goal').one()
     sign_in(client,actors,'director')
-    response,data=screen(client,app,'/workspace/reports/aop')
-    assert (data['campus_rollup']['total'],data['campus_rollup']['met'],data['campus_rollup']['pending'])==(2,1,1)
+    response,data=screen(client,app,f'/workspace/reports/aop?year={year}')
+    assert (data['campus_rollup']['total'],data['campus_rollup']['met'],data['campus_rollup']['pending'])==(2,1,0)
     assert data['goals']['total']==1 and data['goals']['met']==0
     assert f'/annual-goals/targets/{university.id}?' in response.text
-    response,_=screen(client,app,'/workspace/reports/aop?campus_id=1')
+    response,_=screen(client,app,f'/workspace/reports/aop?year={year}&campus_id=1')
     assert f'/annual-goals/targets/{campus.id}?' in response.text
-    book=load_workbook(io.BytesIO(client.get('/workspace/reports/export/xlsx?report=aop').data))
+    book=load_workbook(io.BytesIO(client.get(f'/workspace/reports/export/xlsx?report=aop&year={year}').data))
     assert sum(row[1] for row in list(book['Campus obligations'].values)[1:])==1
     assert sum(row[2] for row in list(book['Campus obligations'].values)[1:])==2
     assert len(book['Comparison 1']._charts)==1
-    assert b'Campus,Obligations achieved' in client.get('/workspace/reports/export/csv?report=aop').data
+    assert b'Campus,Obligations achieved' in client.get(f'/workspace/reports/export/csv?report=aop&year={year}').data
 
 
 def test_indicator_return_context_evidence_and_sample(client,app,actors):
