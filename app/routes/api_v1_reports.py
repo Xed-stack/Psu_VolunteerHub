@@ -71,7 +71,10 @@ def report_review():
         selected = review.describe(report, can_return=current_user.role == 'director')
     elif queue:
         selected = review.describe(db.session.get(HubReport, queue[0]['id']), can_return=current_user.role == 'director')
-    response = jsonify(selected=selected, queue=queue, year=year, quarter=quarter, campus_id=campus_id)
+    analytics_url = (url_for('workspaces.reports', tab='analytics', year=selected['year'],
+                     quarter=selected['quarter'] or 0, campus_id=campus_id) if selected else None)
+    response = jsonify(selected=selected, queue=queue, year=year, quarter=quarter,
+                       campus_id=campus_id, analytics_url=analytics_url)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Vary'] = 'Cookie'
     return response
@@ -205,7 +208,11 @@ def workspace_reports():
             selected_row['recovery_url'] = url_for('hub_reports.save_recovery', report_id=selected.id)
             selected_row['recovery'] = hub_reports.recovery_state(
                 selected, current_user.id, selected_row['draft_revision'])
-            files, expected, present = hub_reports.draft_inputs(selected)
+            files, expected, present, suggestions = hub_reports.draft_inputs(selected)
+            selected_row['terminal_report_suggestion'] = (selected.form_statuses or {}).get(
+                'terminal_report', {}).get('suggested_source_id')
+            selected_row['terminal_attachment_source'] = (selected.form_statuses or {}).get(
+                'terminal_report', {}).get('source_id')
             snapshot = hub_reports.build_frozen(selected)
             selected_row['preview'] = {key: snapshot[key] for key in (
                 'overall_count', 'conducted_count', 'participated_count', 'attendance_verified',
@@ -219,6 +226,26 @@ def workspace_reports():
             selected_row.update(expected_defaults=expected, recorded_present=present,
                 reuse_options={kind: [dict(id=key, label=file['label']) for key, file in options.items()]
                                for kind, options in files.items()})
+            if selected.scope == 'quarterly':
+                selected_row.update(suggestions)
+                actual = selected.actual or {}
+                if not str(actual.get('reported_volunteers') or '').strip():
+                    selected_row['reported_volunteer_suggestion'] = hub_reports.reported_volunteer_suggestion(selected, now)
+                unfilled = {key for key in hub_reports.TERMINAL_ACTUAL_LABELS.values()
+                            if actual.get(key) is None or not str(actual[key]).strip()}
+                parsed = {}
+                selected_row['terminal_items'] = hub_reports.terminal_item_suggestions(selected, files, parsed)
+                terminal = hub_reports.terminal_actual_suggestion(selected, files, parsed) if unfilled else None
+                supporting = hub_reports.supporting_suggestions(selected, files)
+                if terminal:
+                    values = {key: value for key, value in terminal['values'].items() if key in unfilled}
+                    for key in values:
+                        supporting.pop(key, None)
+                    if values:
+                        selected_row['terminal_actual_suggestion'] = dict(terminal, values=values)
+                if 'reported_volunteers' in supporting:
+                    selected_row.pop('reported_volunteer_suggestion', None)
+                selected_row['supporting_suggestions'] = supporting
         selected_row.update(
             expected=selected.expected or {}, actual=selected.actual or {},
             form_statuses={kind: {key: value[key] for key in ('status', 'reason') if key in value}
@@ -240,6 +267,8 @@ def workspace_reports():
             items=[dict(id=item.id, activity_id=item.activity_id,
                 reference=snapshot_items.get(item.activity_id, {}).get('reference') or hub_tracking.reference_for_activity(item.activity_id),
                 title=snapshot_items.get(item.activity_id, {}).get('title') or (item.event.title if item.event else 'Activity unavailable'),
+                impact_review_date=(hub_reports.impact_review_date(item.event)
+                    if editable and item.event and item.activity_id not in excluded_ids else None),
                 unit=(item.event.conducting_department if editable and item.event else
                       snapshot_items.get(item.activity_id, {}).get('unit')),
                 readiness_note=('Attendance incomplete' if hub_reports.attendance_gaps(item.activity_id, now) else

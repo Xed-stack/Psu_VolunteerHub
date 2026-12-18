@@ -1,8 +1,9 @@
 """Evidence, quarterly reports, frozen exports and OVPREI recording."""
 from datetime import datetime
+from pathlib import Path
 from werkzeug.datastructures import MultiDict
 
-from flask import (Blueprint, abort, send_file, flash, jsonify, redirect, render_template,
+from flask import (Blueprint, abort, current_app, send_file, flash, jsonify, redirect, render_template,
                    request, url_for)
 from flask_login import current_user, login_required
 from sqlalchemy.exc import SQLAlchemyError
@@ -78,11 +79,31 @@ def _date(value, field):
         abort(400, description=f'Enter {field} in YYYY-MM-DD format.')
 
 
+def _working_form(kind):
+    if kind not in reports.FORM_KINDS:
+        abort(404)
+    return Path(current_app.instance_path) / 'rei-forms' / '2026' / f'{kind}.docx'
+
+
+@reports_bp.get('/templates/2026/<kind>')
+@login_required
+@roles_required('director', 'coordinator')
+def working_form(kind):
+    _campus_scope()
+    path = _working_form(kind)
+    if not path.is_file() or path.is_symlink():
+        abort(404)
+    return docs.serve(dict(name=f'PSU-2026-{kind}.docx', path=path, mime=None, inline=False), download=True)
+
+
 @reports_bp.route('/templates', methods=['GET', 'POST'])
 @login_required
-@role_required('director')
+@roles_required('director', 'coordinator')
 def templates():
+    _campus_scope()
     if request.method == 'POST':
+        if current_user.role != 'director':
+            abort(403)
         kind = request.form.get('kind', '')
         title = request.form.get('title', '').strip()[:160]
         if kind not in reports.FORM_KINDS or not title:
@@ -97,13 +118,15 @@ def templates():
         db.session.commit()
         flash('Working form template saved. It is not the final official format.', 'success')
         return redirect(url_for('hub_reports.templates'))
-    rows = EvidenceTemplate.query.order_by(EvidenceTemplate.kind,
-                                           EvidenceTemplate.version.desc()).all()
+    rows = (EvidenceTemplate.query.filter(EvidenceTemplate.kind.in_(reports.FORM_KINDS)).order_by(EvidenceTemplate.kind, EvidenceTemplate.version.desc()).all()
+            if current_user.role == 'director' else [])
     urls = {row.id: docs.viewer_url(docs.make_token('template', row),
                                     request.full_path.rstrip('?')) for row in rows}
     return render_template('hub/reports/templates.html',
         templates=rows, template_urls=urls,
-        form_kinds=reports.FORM_KINDS, form_labels=reports.FORM_LABELS)
+        working_forms={kind: url_for('hub_reports.working_form', kind=kind)
+                       for kind in reports.FORM_KINDS if _working_form(kind).is_file()},
+        form_numbers=reports.FORM_NUMBERS, form_kinds=reports.FORM_KINDS, form_labels=reports.FORM_LABELS)
 
 
 @reports_bp.route('')
@@ -130,8 +153,7 @@ def quarterly_new():
     campus_id = _campus_scope()
     tracking.reserve_sqlite_writer()
     Campus.query.filter_by(id=campus_id).with_for_update().one()
-    existing = HubReport.query.filter_by(campus_id=campus_id, year=year, quarter=quarter,
-        scope='quarterly').filter(HubReport.status != 'superseded').order_by(
+    existing = reports.active_quarterly_reports(campus_id, year, quarter).order_by(
         (HubReport.status == 'draft').desc(), HubReport.id.desc()).with_for_update().first()
     if existing:
         flash('Opened the existing quarterly report. Use its revision process for corrections.', 'info')
@@ -139,9 +161,16 @@ def quarterly_new():
     events = reports.eligible_activities(campus_id, year, quarter, local_now())
     if not events:
         abort(409, description='No ended, published activities with complete evidence in this quarter.')
+    report = add_quarterly_draft(campus_id, year, quarter, events)
+    db.session.commit()
+    flash('Quarterly draft created. Review its activities and evidence.', 'success')
+    return _draft_created(report)
+
+
+def add_quarterly_draft(campus_id, year, quarter, events):
     report = HubReport(reference=tracking.next_reference(
         HubReport, f'QR-Q{quarter}', year=year),
-        campus_id=_campus_scope(), year=year, quarter=quarter, scope='quarterly',
+        campus_id=campus_id, year=year, quarter=quarter, scope='quarterly',
         title=f'{year} Q{quarter} campus accomplishments',
         activity_ids=[event.id for event in events])
     db.session.add(report)
@@ -150,9 +179,7 @@ def quarterly_new():
         _add_activity(report, event)
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Generated quarterly draft from eligible activities', actor_id=current_user.id)
-    db.session.commit()
-    flash('Quarterly draft created. Review its activities and evidence.', 'success')
-    return _draft_created(report)
+    return report
 
 
 def _draft_created(report):
@@ -219,12 +246,17 @@ def save_recovery(report_id):
 @role_required('coordinator')
 def save_draft(report_id):
     """Apply every changed section together, including its audit entries."""
+    endorse_after_save = request.form.get('endorse_after_save') == '1'
+    if endorse_after_save:
+        tracking.reserve_sqlite_writer()
     _visible(report_id)
     report = HubReport.query.filter_by(id=report_id).populate_existing().with_for_update().one()
     if report.status != 'draft':
         abort(409, description='Only a draft report can be edited.')
     if request.form.get('revision') != reports.draft_revision(report):
         abort(409, description='This draft changed elsewhere. Copy your edits and reload before saving.')
+    if endorse_after_save and (report.scope != 'quarterly' or not report.quarter):
+        abort(409, description='Save and endorse is available for quarterly drafts.')
     recovery = reports.recovery_state(report, current_user.id, request.form['revision'])
     if (request.form.get('recovery_token') or None) != (recovery or {}).get('token'):
         abort(409, description='Private edits changed elsewhere. Copy your edits before reloading.')
@@ -239,8 +271,9 @@ def save_draft(report_id):
         return document, fields
 
     try:
-        # Validate membership and exclusions before copying any reused evidence.
-        for section in sorted(sections, key=lambda key: key == 'forms'):
+        terminal_sources = None
+        # Apply activity changes before validating suggestions tied to that scope.
+        for section in sorted(sections, key=lambda key: key in ('forms', 'results')):
             prefix = section + ':'
             form = MultiDict((key[len(prefix):], value) for key, value in request.form.items(multi=True)
                              if key.startswith(prefix))
@@ -253,11 +286,18 @@ def save_draft(report_id):
                 _apply_exclusions(report, form)
             elif section == 'include-activities':
                 _apply_include_activities(report, form)
+                db.session.flush()
+                db.session.expire(report, ['items'])
             elif section.startswith('items/') and section[6:].isdecimal():
-                _apply_save_item(report, form, int(section[6:]))
+                if form.get('terminal_item_source') and terminal_sources is None:
+                    terminal_sources = reports.draft_inputs(report)[0].get('terminal_report', {})
+                _apply_save_item(report, form, int(section[6:]), terminal_sources)
             else:
                 abort(400, description='Unknown report section.')
-        reports.recovery_rows(report, current_user.id).delete(synchronize_session=False)
+        if endorse_after_save:
+            _freeze_endorsed_report(report)
+        else:
+            reports.recovery_rows(report, current_user.id).delete(synchronize_session=False)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -266,6 +306,8 @@ def save_draft(report_id):
             if path:
                 path.unlink(missing_ok=True)
         raise
+    if endorse_after_save:
+        flash('Report endorsed. Its totals and evidence references are frozen.', 'success')
     return _report_saved(report)
 
 
@@ -316,10 +358,14 @@ def _linked_evidence(event_id):
     from app.models.event import Milestone
     result = {}
     for row in Milestone.query.filter_by(event_id=event_id).all():
+        if row.category == 'impact_analysis':
+            continue
         result[row.category or 'evidence'] = dict(path=row.upload_path, name=row.filename,
                                                    version=1)
     from app.models.simple_hub import ActivityEvidenceDecision
     for decision in ActivityEvidenceDecision.query.filter_by(activity_id=event_id).all():
+        if decision.kind not in reports.FORM_KINDS:
+            continue
         if decision.status == 'not_applicable':
             result.pop(decision.kind, None)
         elif decision.document:
@@ -629,10 +675,28 @@ def detail(report_id):
 def _apply_save_forms(report, form, files, store):
     statuses = {}
     choices = None
+    suggested_id = (report.form_statuses or {}).get('terminal_report', {}).get('suggested_source_id')
+    pending_suggestion = None
+    if any(form.get(f'forms.{kind}.suggested') for kind in reports.FORM_KINDS):
+        choices, _, _, inputs = reports.draft_inputs(report)
+        for kind in reports.FORM_KINDS:
+            recorded = form.get(f'forms.{kind}.suggested')
+            if not recorded:
+                continue
+            current = inputs['reason_suggestions'].get(kind)
+            if (not current or current['status'] != form.get(f'forms.{kind}.status')
+                    or current['reason'] != recorded):
+                abort(409, description=f"Activity records changed for {reports.FORM_LABELS[kind]}. "
+                      "Reload the draft or choose the decision manually before saving.")
     for kind in reports.FORM_KINDS:
         value = form.get(f'forms.{kind}.status')
         reuse = form.get(f'forms.{kind}.reuse')
         upload = files.get(f'forms.{kind}.document')
+        if (kind == 'terminal_report' and reuse and reuse == suggested_id and not value
+                and not (upload and upload.filename)):
+            pending_suggestion = {'suggested_source_id': reuse,
+                                  'reason': form.get(f'forms.{kind}.reason', '').strip()[:2000]}
+            continue
         if reuse and (value != 'required' or (upload and upload.filename)):
             abort(400, description='Choose Required and select either an existing file or a new upload.')
         if not value:
@@ -666,9 +730,12 @@ def _apply_save_forms(report, form, files, store):
             item.update({k: previous[k] for k in ('document', 'source_id', 'source_activity_id') if k in previous})
         statuses[kind] = item
     try:
-        report.form_statuses = reports.validate_form_statuses(statuses, require_reason=True)
+        reports.validate_form_statuses(statuses, require_reason=True)
     except ValueError as exc:
         abort(400, description=str(exc))
+    if pending_suggestion:
+        statuses['terminal_report'] = pending_suggestion
+    report.form_statuses = statuses
     tracking.record_action(report.reference, report.version, 'report_draft',
         'Recorded form applicability and reasons', actor_id=current_user.id)
 
@@ -694,6 +761,24 @@ def _apply_save_results(report, form):
               for key in ('beneficiaries', 'beneficiary_groups', 'reported_volunteers',
                           'services', 'outcomes', 'challenges', 'recommendations',
                           'survey_summary', 'documented_hours')}
+    suggestion = form.get('volunteer_attendance_suggestion')
+    if suggestion and actual['reported_volunteers'] == suggestion:
+        if str(reports.reported_volunteer_suggestion(report)) != suggestion:
+            abort(409, description='Attendance or the included activities changed. Review the volunteer count and enter the reportable total before saving.')
+    supporting = {key: form.get(f'evidence_source.{key}') for key in actual if form.get(f'evidence_source.{key}')}
+    if supporting:
+        current = reports.supporting_suggestions(report, reports.draft_inputs(report)[0])
+        if any(key not in current or current[key]['source_id'] != source or current[key]['value'] != actual[key]
+               for key, source in supporting.items()):
+            abort(409, description='The verified activity evidence changed. Review the suggested results before saving.')
+    terminal_sources = {key: form.get(f'terminal_actual_source.{key}')
+                        for key in reports.TERMINAL_ACTUAL_LABELS.values()
+                        if form.get(f'terminal_actual_source.{key}')}
+    if terminal_sources:
+        terminal = reports.terminal_actual_suggestion(report)
+        if not terminal or any(source != terminal['source_id'] or actual[key] != terminal['values'].get(key)
+                               for key, source in terminal_sources.items()):
+            abort(409, description='The verified terminal report or the included activities changed. Review the suggestions before saving results.')
     report.expected = expected
     report.actual = actual
     tracking.record_action(report.reference, report.version, 'report_draft',
@@ -713,16 +798,24 @@ def save_results(report_id):
     return _report_saved(report)
 
 
-def _apply_save_item(report, form, item_id):
+def _apply_save_item(report, form, item_id, terminal_sources=None):
     item = db.session.get(HubReportItem, item_id) or abort(404)
     if item.report_id != report.id:
         abort(404)
+    source_id = form.get('terminal_item_source')
+    if source_id:
+        if terminal_sources is None:
+            terminal_sources = reports.draft_inputs(report)[0].get('terminal_report', {})
+        if terminal_sources.get(source_id, {}).get('activity_id') != item.activity_id:
+            abort(409, description='The verified terminal report changed. Review the activity details before saving.')
+        item.evidence_versions = {**(item.evidence_versions or {}), 'reviewed_terminal': source_id}
     item.category = form.get('category', '').strip()[:50] or item.category
     item.conducted = bool(form.get('conducted'))
     item.participated = bool(form.get('participated'))
     codes = [code for code in dict.fromkeys(form.getlist(f'item.{item.id}.codes'))
              if code in categories.LABELS]
-    categories.set_categories(item.activity_id, codes)
+    if not source_id or codes != [reports._code_parts(entry)[1] for entry in item.category_codes or []]:
+        categories.set_categories(item.activity_id, codes)
     item.category_codes = [dict(group=code.split('-', 1)[0], code=code,
                                 label=categories.LABELS[code]) for code in codes]
     raw_count = form.get(f'item.{item.id}.beneficiary_encounters', '').strip()
@@ -788,6 +881,17 @@ def endorse(report_id):
     tracking.reserve_sqlite_writer()
     report = _visible(report_id)
     db.session.refresh(report, with_for_update=True)
+    try:
+        _freeze_endorsed_report(report)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(500, description='Endorsement could not be completed. The draft is unchanged.')
+    flash('Report endorsed. Its totals and evidence references are frozen.', 'success')
+    return _report_saved(report)
+
+
+def _freeze_endorsed_report(report):
     if report.status != 'draft':
         abort(409, description='Only a draft report can be endorsed.')
     try:
@@ -805,35 +909,28 @@ def endorse(report_id):
     issue = reports.endorsement_issue(report, local_now(), lock=True)
     if issue:
         abort(409, description=issue)
-    try:
-        if report.scope != 'annual':
-            for item in report.items:
-                if item.activity_id not in reports.excluded_ids(report):
-                    item.evidence_versions = _linked_evidence(item.activity_id)
-        report.calculation_version = reports.CALCULATION_VERSION
-        reports.recovery_rows(report).delete(synchronize_session=False)
-        report.status = 'endorsed'
-        report.endorsed_at = datetime.utcnow()
-        report.endorsed_by_id = current_user.id
-        report.frozen = reports.build_frozen(report)
-        tracking.record_action(report.reference, report.version, 'report_endorsed',
-            'Endorsed report version', actor_id=current_user.id)
-        notify_directors('Campus report endorsed',
-            workflow_message(f'{report.reference} v{report.version} for {report.year} is ready for review.',
-                             'report', report.id, report.campus_id),
-            'workflow', commit=False)
-        if report.supersedes_id:
-            prior = db.session.get(HubReport, report.supersedes_id)
-            if prior and prior.status in ('draft', 'returned', 'endorsed'):
-                prior.status = 'superseded'
-                tracking.record_action(prior.reference, prior.version, 'report_superseded',
-                    'Marked superseded by a corrected version', actor_id=current_user.id)
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        abort(500, description='Endorsement could not be completed. The draft is unchanged.')
-    flash('Report endorsed. Its totals and evidence references are frozen.', 'success')
-    return _report_saved(report)
+    if report.scope != 'annual':
+        for item in report.items:
+            if item.activity_id not in reports.excluded_ids(report):
+                item.evidence_versions = _linked_evidence(item.activity_id)
+    report.calculation_version = reports.CALCULATION_VERSION
+    reports.recovery_rows(report).delete(synchronize_session=False)
+    report.status = 'endorsed'
+    report.endorsed_at = datetime.utcnow()
+    report.endorsed_by_id = current_user.id
+    report.frozen = reports.build_frozen(report)
+    tracking.record_action(report.reference, report.version, 'report_endorsed',
+        'Endorsed report version', actor_id=current_user.id)
+    notify_directors('Campus report endorsed',
+        workflow_message(f'{report.reference} v{report.version} for {report.year} is ready for review.',
+                         'report', report.id, report.campus_id),
+        'workflow', commit=False)
+    if report.supersedes_id:
+        prior = db.session.get(HubReport, report.supersedes_id)
+        if prior and prior.status in ('draft', 'returned', 'endorsed'):
+            prior.status = 'superseded'
+            tracking.record_action(prior.reference, prior.version, 'report_superseded',
+                'Marked superseded by a corrected version', actor_id=current_user.id)
 
 
 @reports_bp.route('/<int:report_id>/return', methods=['POST'])
@@ -896,7 +993,8 @@ def revise(report_id):
         scope=previous.scope, title=previous.title, campus_id=previous.campus_id,
         year=previous.year, quarter=previous.quarter, status='draft',
         replaces_id=previous.id, supersedes_id=previous.id,
-        activity_ids=previous.activity_ids, form_statuses=previous.form_statuses,
+        activity_ids=previous.activity_ids,
+        form_statuses={k: v for k, v in (previous.form_statuses or {}).items() if k in reports.FORM_KINDS},
         expected=previous.expected, actual=previous.actual,
         exclusions=previous.exclusions, beneficiary_basis=previous.beneficiary_basis,
         reporting_deadline_reference=previous.reporting_deadline_reference)
@@ -905,7 +1003,8 @@ def revise(report_id):
     for item in previous.items:
         db.session.add(HubReportItem(report_id=revised.id, activity_id=item.activity_id,
             category=item.category, conducted=item.conducted,
-            participated=item.participated, evidence_versions=item.evidence_versions,
+            participated=item.participated,
+            evidence_versions={k: v for k, v in (item.evidence_versions or {}).items() if k != 'impact_analysis'},
             category_codes=item.category_codes,
             beneficiary_encounters=item.beneficiary_encounters,
             distinct_person_supported=item.distinct_person_supported))

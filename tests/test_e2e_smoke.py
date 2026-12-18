@@ -37,7 +37,7 @@ def test_e2e_smoke_flow(hub):
         # 2. Coordinator opens the campus call (gated on planning_verified).
         coord = login(hub.test_client(), hub, 'coordinator_l')
         opened = coord.post(f'/hub/calls/{memo.id}/open', data={
-            'close_in_days': '10', 'campus_commitment': '7'})
+            'memo_confirmed': '1', 'close_in_days': '10', 'campus_commitment': '7'})
         assert opened.status_code == 302, opened.get_data(as_text=True)[:400]
         campus_call = ProposalCall.query.filter_by(
             memorandum_id=memo.id, campus_id=hub.extra['campuses']['Lingayen'].id).one()
@@ -133,6 +133,15 @@ def test_e2e_smoke_flow(hub):
             'actual.beneficiaries': '25', 'actual.beneficiary_groups': 'Residents',
             'actual.reported_volunteers': '5', 'actual.services': 'Community outreach',
             'actual.outcomes': 'Service delivered'}).status_code == 302
+        assert coord.post(f'/hub/reports/{quarterly.id}/endorse').status_code == 409
+        forms = {}
+        for kind in reports.FORM_KINDS:
+            forms[f'forms.{kind}.status'] = 'not_applicable'
+            forms[f'forms.{kind}.reason'] = 'Only a terminal report applies to this activity.'
+        forms['forms.terminal_report.status'] = 'required'
+        forms['forms.terminal_report.reason'] = 'Documents delivery and attendance.'
+        forms['forms.terminal_report.document'] = pdf('terminal.pdf')
+        assert coord.post(f'/hub/reports/{quarterly.id}/forms', data=forms).status_code == 302
         endorsed_report = coord.post(f'/hub/reports/{quarterly.id}/endorse')
         assert endorsed_report.status_code == 302, endorsed_report.get_data(as_text=True)[:400]
         db.session.refresh(quarterly)

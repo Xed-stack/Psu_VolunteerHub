@@ -239,7 +239,6 @@ def seed_simple_hub_demo(database):
     statuses = {
         'proposal': {'status': 'required', 'reason': '', 'document': approval_doc},
         'post_evaluation': {'status': 'required', 'reason': '', 'document': approval_doc},
-        'impact_analysis': {'status': 'not_applicable', 'reason': 'No impact study this quarter.'},
         'terminal_report': {'status': 'required', 'reason': '', 'document': approval_doc},
         'client_survey': {'status': 'not_applicable', 'reason': 'No client survey administered.'},
     }

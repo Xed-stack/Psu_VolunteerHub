@@ -15,18 +15,44 @@ from app.models.simple_hub import (ActivityEvidenceDecision, ConsolidatedReport,
                                    ReportingExclusion, ReportExport)
 from app.services import hub_categories as categories
 from app.services import hub_tracking as tracking
+from app.services.rei_forms import read_results
 from app.services.roster_identity import repeated_presence
-from app.services.activity_workflow import attendance_close, local_now
+from app.services.activity_workflow import POST_ACTIVITY_FORMS, attendance_close, local_now
 from app.services.attendance_state import default_condition
 
-FORM_KINDS = ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey')
+FORM_KINDS = ('proposal', *POST_ACTIVITY_FORMS)
+FORM_NUMBERS = {'proposal': '1.1', 'post_evaluation': '1.2', 'terminal_report': '1.4', 'client_survey': '1.5'}
+VERIFIED_REASONS = {
+    'proposal': 'The proposal documents the planned activity.',
+    'post_evaluation': 'The evaluation records how the activity was carried out.',
+    'terminal_report': 'The terminal report documents services and results.',
+    'client_survey': 'The survey records client feedback.',
+}
 FORM_LABELS = {'proposal': 'Proposal', 'post_evaluation': 'Post-activity evaluation',
-               'impact_analysis': 'Impact analysis', 'terminal_report': 'Terminal report',
+               'terminal_report': 'Terminal report',
                'client_survey': 'Client satisfaction survey'}
 REQUIRED_EXPECTED_RESULTS = ('beneficiaries', 'beneficiary_groups', 'volunteers', 'services', 'outcomes')
 REQUIRED_ACTUAL_RESULTS = ('beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes')
+TERMINAL_ACTUAL_LABELS = {
+    'actual beneficiaries': 'beneficiaries',
+    'actual beneficiary groups': 'beneficiary_groups',
+    'actual services': 'services',
+    'actual outcomes': 'outcomes',
+    'challenges': 'challenges',
+    'recommendations': 'recommendations',
+}
 CALCULATION_VERSION = 'simple-hub-frozen-v1'
 UNCONFIGURED_DEADLINE = 'Reporting deadline not configured'
+
+
+def impact_review_date(event):
+    end = (event.end_date or event.date).date()
+    year = end.year + 5
+    if year > date.max.year:
+        return None
+    if end.month == 2 and end.day == 29:
+        end = end.replace(day=28)
+    return end.replace(year=year).isoformat()
 
 
 def working_days_after(start, days=5, holidays=()):
@@ -58,7 +84,7 @@ def record_report_deadline(link):
 
 
 def validate_endorsement_forms(report):
-    statuses = report.form_statuses or {}
+    statuses = {k: v for k, v in (report.form_statuses or {}).items() if k != 'impact_analysis'}
     if report.scope == 'quarterly':
         missing = [FORM_LABELS[kind] for kind in FORM_KINDS if kind not in statuses]
         if missing:
@@ -104,7 +130,8 @@ def quarter_for(value):
 
 
 def evidence_count(event_id):
-    return Milestone.query.filter_by(event_id=event_id).count()
+    return Milestone.query.filter_by(event_id=event_id).filter(
+        or_(Milestone.category.is_(None), Milestone.category != 'impact_analysis')).count()
 
 
 def attendance_gaps(event_id, now=None):
@@ -116,13 +143,16 @@ def attendance_gaps(event_id, now=None):
     return [f'Attendance not recorded for registration {row.id}' for row in rows]
 
 
-def correction_gaps(decisions):
+def correction_gaps(decisions, *, verifying_terminal=False):
     gaps = []
     for row in decisions:
+        if row.kind not in FORM_KINDS:
+            continue
         doc = row.document or {}
         if doc.get('correction_requested_at'):
             gaps.append(f'{row.kind}: replace the document returned for correction')
-        elif doc.get('replaces_milestone_id') and not doc.get('verified_at'):
+        elif (doc.get('replaces_milestone_id') and not doc.get('verified_at')
+              and not (verifying_terminal and row.kind == 'terminal_report')):
             gaps.append(f'{row.kind}: verify the replacement document')
     return gaps
 
@@ -130,7 +160,7 @@ def correction_gaps(decisions):
 def report_corrections(report):
     included = {item.activity_id for item in report.items} - excluded_ids(report)
     decisions = ActivityEvidenceDecision.query.filter(
-        ActivityEvidenceDecision.activity_id.in_(included)).all()
+        ActivityEvidenceDecision.activity_id.in_(included), ActivityEvidenceDecision.kind.in_(FORM_KINDS)).all()
     gaps = correction_gaps(decisions)
     for row in decisions:
         form = (report.form_statuses or {}).get(row.kind, {})
@@ -141,11 +171,14 @@ def report_corrections(report):
     return gaps
 
 
-def evidence_gaps(event_id):
+def evidence_gaps(event_id, *, corrections_only=False, verifying_terminal=False):
     """List missing evidence. Coordinator decisions take priority over legacy uploads."""
-    decisions = ActivityEvidenceDecision.query.filter_by(activity_id=event_id).all()
+    decisions = ActivityEvidenceDecision.query.filter_by(activity_id=event_id).filter(
+        ActivityEvidenceDecision.kind.in_(FORM_KINDS)).all()
     terminal = next((row for row in decisions if row.kind == 'terminal_report'), None)
-    gaps = correction_gaps(decisions)
+    gaps = correction_gaps(decisions, verifying_terminal=verifying_terminal)
+    if corrections_only:
+        return gaps
     if terminal is None or terminal.status not in ('required', 'not_applicable'):
         gaps.append('Terminal report applicability not recorded')
     elif terminal.status == 'not_applicable' and not (terminal.reason or '').strip():
@@ -179,11 +212,32 @@ def ended_activities(campus_id, year, quarter, now=None):
     return rows
 
 
-def eligible_activities(campus_id, year, quarter, now=None):
+def eligible_activities(campus_id, year, quarter, now=None, *, verifying_terminal_for=None):
     """Ended, published, non-cancelled activities with complete attendance and evidence."""
     now = now or local_now()
     return [event for event in ended_activities(campus_id, year, quarter, now)
-            if not attendance_gaps(event.id, now) and not evidence_gaps(event.id)]
+            if not attendance_gaps(event.id, now) and not evidence_gaps(
+                event.id, verifying_terminal=event.id == verifying_terminal_for)]
+
+
+def active_quarterly_reports(campus_id, year, quarter):
+    return HubReport.query.filter_by(campus_id=campus_id, year=year, quarter=quarter,
+        scope='quarterly').filter(HubReport.status != 'superseded')
+
+
+def terminal_draft_option(event, milestone, now):
+    from app.services.hub_documents import private_file
+
+    year, quarter = event.date.year, (event.date.month - 1) // 3 + 1
+    if (not 2000 <= year <= 9998 or not milestone.filename.lower().endswith(('.pdf', '.docx'))
+            or not private_file(milestone.upload_path, 'milestones')
+            or active_quarterly_reports(event.campus_id, year, quarter).first()):
+        return None
+    events = eligible_activities(event.campus_id, year, quarter, now,
+                                 verifying_terminal_for=event.id)
+    if any(row.id == event.id for row in events):
+        return dict(year=year, quarter=quarter, activity_count=len(events))
+    return None
 
 
 def endorsement_issue(report, now=None, *, lock=False):
@@ -258,6 +312,36 @@ def excluded_ids(report):
             if isinstance(row, dict) and str(row.get('activity_id', '')).isdigit()}
 
 
+def reported_volunteer_suggestion(report, now=None):
+    """Suggest a distinct count only from complete, closed volunteer rosters."""
+    if report.scope != 'quarterly':
+        return None
+    now = now or local_now()
+    excluded = excluded_ids(report)
+    events = [item.event for item in report.items if item.activity_id not in excluded]
+    if not events or any(
+        not event or event.campus_id != report.campus_id
+        or event.lifecycle_status != 'approved' or event.participant_type != 'Volunteer'
+        or not event.end_date or event.end_date <= event.date or now < attendance_close(event)
+        for event in events
+    ):
+        return None
+    ids = {event.id for event in events}
+    roster = (db.session.query(Registration.event_id, Registration.user_id,
+                               Registration.external_participant_id, Attendance.status)
+              .outerjoin(Attendance, (Attendance.registration_id == Registration.id)
+                         & (Attendance.event_id == Registration.event_id))
+              .filter(Registration.event_id.in_(ids), Registration.status != 'cancelled').all())
+    if ({row.event_id for row in roster} != ids or
+            any(row.user_id is None or row.external_participant_id is not None or row.status is None
+                for row in roster)):
+        return None
+    present = [row.user_id for row in roster if row.status == 'present']
+    if not present or len(present) != len(set(present)):
+        return None
+    return len(present)
+
+
 def draft_inputs(report):
     """Return private document choices and editable suggestions for included activities."""
     from app.services.hub_documents import private_file
@@ -268,11 +352,13 @@ def draft_inputs(report):
     ids = [event.id for event in events]
     decisions = {(row.activity_id, row.kind): row for row in ActivityEvidenceDecision.query.filter(
         ActivityEvidenceDecision.activity_id.in_(ids)).all()}
-    files, plans = {}, {}
+    files, plans, plan_sources = {}, {}, {}
     for event in events:
         proposal = event.proposal_document or {}
         if event.proposal_record:
-            plans[proposal.get('path') or event.id] = event.proposal_record.content or {}
+            source = proposal.get('path') or event.id
+            plans[source] = event.proposal_record.content or {}
+            plan_sources[source] = proposal.get('name') or event.title
         for kind in FORM_KINDS:
             decision = decisions.get((event.id, kind))
             if decision and decision.status != 'required':
@@ -300,14 +386,112 @@ def draft_inputs(report):
             counts = [str(plan.get(field, '')) for plan in plans.values()]
             if all(value.isdecimal() and len(value) <= 9 for value in counts):
                 expected[key] = str(sum(map(int, counts)))
+        services = [plan.get('expected_services') for plan in plans.values()]
+        if all(isinstance(service, str) and service.strip() for service in services):
+            value = ', '.join(dict.fromkeys(service.strip() for service in services))
+            if len(value) <= 2000:
+                expected['services'] = value
         for field in ('beneficiary_groups', 'outcomes'):
             groups = [plan.get(field) for plan in plans.values()]
             if all(isinstance(group, list) and group for group in groups):
                 value = ', '.join(dict.fromkeys(item for group in groups for item in group))
                 if len(value) <= 2000:
                     expected[field] = value
+    reasons = {}
+    for kind in FORM_KINDS:
+        rows = [decisions.get((event.id, kind)) for event in events]
+        if not rows or any(not row for row in rows):
+            continue
+        values = {(row.status, (row.reason or '').strip()) for row in rows}
+        if values == {('required', '')}:
+            values = {('required', VERIFIED_REASONS[kind])}
+        if len(values) != 1:
+            continue
+        status, reason = values.pop()
+        verified_ids = {source['activity_id'] for key, source in files.get(kind, {}).items()
+                        if key.startswith('milestone-')}
+        if reason and len(reason) <= 2000 and (status == 'not_applicable'
+                                    or (status == 'required' and verified_ids == set(ids))):
+            reasons[kind] = dict(status=status, reason=reason, activities=len(ids))
     present = Attendance.query.filter(Attendance.event_id.in_(ids), Attendance.status == 'present').count()
-    return files, expected, present if events else None
+    return files, expected, present if events else None, dict(
+        expected_sources=list(plan_sources.values()) if expected else [], reason_suggestions=reasons)
+
+
+def _terminal_values(source):
+    labels = {**TERMINAL_ACTUAL_LABELS, 'campus role': 'role', 'beneficiary encounters': 'encounters'}
+    return read_results(source, 'terminal_report', labels)
+
+
+def supporting_suggestions(report, files):
+    if report.scope != 'quarterly' or report.status != 'draft':
+        return {}
+    included = {item.activity_id for item in report.items} - excluded_ids(report)
+    if len(included) != 1:
+        return {}
+    candidates = {}
+    for kind in ('post_evaluation', 'client_survey'):
+        choices = files.get(kind, {})
+        if len(choices) != 1:
+            continue
+        source_id, source = next(iter(choices.items()))
+        if source['activity_id'] not in included or not source_id.startswith('milestone-'):
+            continue
+        for key, value in read_results(source, kind).items():
+            saved = (report.actual or {}).get(key)
+            if saved is None or not str(saved).strip():
+                candidates.setdefault(key, []).append(dict(
+                    value=value, source_id=source_id, label=source['label'], kind=kind))
+    return {key: rows[0] for key, rows in candidates.items() if len({row['value'] for row in rows}) == 1}
+
+
+def terminal_item_suggestions(report, files, parsed):
+    if report.scope != 'quarterly' or report.status != 'draft':
+        return {}
+    items = {item.activity_id: item for item in report.items}
+    suggestions = {}
+    for source_id, source in files.get('terminal_report', {}).items():
+        item = items.get(source['activity_id'])
+        if not item or not source['name'].lower().endswith(('.pdf', '.docx')):
+            continue
+        if (item.evidence_versions or {}).get('reviewed_terminal') == source_id:
+            continue
+        needs_role = not (item.conducted or item.participated)
+        if not needs_role and item.beneficiary_encounters is not None:
+            continue
+        values = parsed[source_id] = _terminal_values(source)
+        role = values.get('role', '').casefold()
+        count = values.get('encounters', '')
+        details = {}
+        if needs_role and role in ('conducted', 'participated'):
+            details['role'] = role
+        if item.beneficiary_encounters is None and count.isascii() and count.isdecimal() and len(count) <= 9:
+            details['encounters'] = int(count)
+        if details:
+            suggestions[item.id] = dict(source_id=source_id, label=source['label'], **details)
+    return suggestions
+
+
+def terminal_actual_suggestion(report, files=None, parsed=None):
+    """Read actuals from the current verified terminal report for one included activity."""
+    if report.scope != 'quarterly':
+        return None
+    included = {item.activity_id for item in report.items} - excluded_ids(report)
+    if len(included) != 1:
+        return None
+    choices = (draft_inputs(report)[0] if files is None else files).get('terminal_report', {})
+    if len(choices) != 1:
+        return None
+    source_id, source = next(iter(choices.items()))
+    if source['activity_id'] not in included or not source['name'].lower().endswith(('.pdf', '.docx')):
+        return None
+
+    fields = parsed[source_id] if parsed and source_id in parsed else _terminal_values(source)
+    values = {key: fields[key] for key in TERMINAL_ACTUAL_LABELS.values() if key in fields}
+    count = values.get('beneficiaries')
+    if count and not (count.isascii() and count.isdecimal() and len(count) <= 9):
+        del values['beneficiaries']
+    return dict(source_id=source_id, label=source['label'], values=values) if values else None
 
 
 def current_reports(reports_rows):
@@ -380,7 +564,7 @@ def build_frozen(report):
         # shortcut: evidence snapshots keep names only; private paths never enter a frozen row.
         evidence = {kind: {key: value.get(key) for key in ('name', 'version') if key in value}
                     for kind, value in (item.evidence_versions or {}).items()
-                    if isinstance(value, dict)}
+                    if kind != 'impact_analysis' and isinstance(value, dict)}
         activities.append(dict(title=event.title, start=event.date.isoformat(),
                                activity_id=activity_id,
                                reference=tracking.reference_for_activity(activity_id),
@@ -423,7 +607,7 @@ def build_frozen(report):
                 attendance_verified=verified,
                 form_statuses={kind: {**item, 'document': {'name': item['document'].get('name')}}
                                if item.get('document') else item
-                               for kind, item in (report.form_statuses or {}).items()},
+                               for kind, item in (report.form_statuses or {}).items() if kind in FORM_KINDS},
                 documents_excluded=True, rosters_excluded=True)
 
 
@@ -779,6 +963,10 @@ def draft_revision(report):
               [(row.id, row.activity_id, row.category, row.conducted, row.participated,
                 row.category_codes, row.beneficiary_encounters, row.distinct_person_supported)
                for row in sorted(report.items, key=lambda row: row.id)]]
+    reviewed = sorted((row.id, source) for row in report.items
+                      if (source := (row.evidence_versions or {}).get('reviewed_terminal')))
+    if reviewed:
+        values.append(reviewed)
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
 

@@ -78,6 +78,23 @@ def test_upload_private_storage_download_permissions_and_anchor(app,client,actor
     sign_in(client,actors,'volunteer');assert client.get(download).status_code==403
 
 
+@pytest.mark.parametrize('kind', ['post_evaluation', 'client_survey'])
+def test_closed_activity_keeps_explicit_not_applicable(app, client, actors, kind):
+    sign_in(client, actors)
+    event = db.session.get(Event, 1)
+    event.date = datetime(2020, 1, 1, 9)
+    event.end_date = datetime(2020, 1, 1, 17)
+    decision = ActivityEvidenceDecision(activity_id=1, kind=kind, status='not_applicable', reason='Internal event')
+    db.session.add(decision)
+    db.session.commit()
+    response = client.post('/events/1/milestones', data={
+        'file': (io.BytesIO(PDF), 'late.pdf'), 'category': kind, 'evidence_kind': kind})
+    assert response.status_code == 409
+    db.session.refresh(decision)
+    assert decision.status == 'not_applicable' and decision.reason == 'Internal event'
+    assert not Milestone.query.filter_by(event_id=1, category=kind).first()
+
+
 def test_ended_activity_accepts_missing_evidence_only(app,client,actors):
     sign_in(client,actors)
     event=db.session.get(Event,1)
@@ -93,6 +110,10 @@ def test_ended_activity_accepts_missing_evidence_only(app,client,actors):
     saved=ActivityEvidenceDecision.query.filter_by(activity_id=1,kind='terminal_report').one()
     original=saved.document['milestone_id']
     assert upload('terminal_report').status_code==409
+    assert upload('client_survey').status_code==302
+    assert upload('client_survey').status_code==409
+    assert upload('impact_analysis').status_code==400
+    assert upload('proposal').status_code==409
     assert upload('post_evaluation','photo').status_code==409
     assert upload('post_evaluation').status_code==302
     assert client.post('/events/1/milestones',data={
@@ -101,7 +122,7 @@ def test_ended_activity_accepts_missing_evidence_only(app,client,actors):
         'announcement_type':'event_update','message':'Late change'}).status_code==409
     db.session.refresh(saved)
     assert saved.document['milestone_id']==original
-    assert Milestone.query.filter_by(event_id=1).count()==2
+    assert Milestone.query.filter_by(event_id=1).count()==3
 
 
 @pytest.mark.parametrize('legacy',[False,True])

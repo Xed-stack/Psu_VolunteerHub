@@ -20,6 +20,19 @@ def activity_ended(event, now=None):
     return (now or local_now()) >= (event.end_date or event.date)
 
 
+POST_ACTIVITY_FORMS = ('post_evaluation', 'terminal_report', 'client_survey')
+
+
+def can_verify_evidence(event, kind, document, role, now=None):
+    """Allow review of required post-activity forms without reopening evidence decisions."""
+    if not document or document.get('correction_requested_at'):
+        return False
+    if not activity_ended(event, now) or document.get('replaces_milestone_id'):
+        return True
+    return (role == 'coordinator' and kind in POST_ACTIVITY_FORMS
+            and event.lifecycle_status == 'approved' and not document.get('verified_at'))
+
+
 ATTENDANCE_HOURS = ('Attendance opens 30 minutes before the scheduled start and closes at '
                     'midnight after the scheduled end date (Philippine time).')
 

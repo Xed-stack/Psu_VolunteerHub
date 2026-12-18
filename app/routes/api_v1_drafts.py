@@ -53,7 +53,8 @@ def workspace():
         resume_url = '/workspace/drafts'
         proposal_id = None
 
-        if key == 'activity:new':
+        discard_url = None
+        if key.startswith('activity:new'):
             kind = 'Activities'
             title = payload.get('title') or 'New activity'
             if isinstance(title, list):
@@ -64,8 +65,14 @@ def workspace():
             blockers = ', '.join(name.replace('_', ' ').title() + ' not entered'
                                  for name in missing) if missing else 'Ready to review before publishing'
             exclusions = 'Not published; no public registration'
-            resume_url = (url_for('workspaces.activities', compose=proposal_id) if proposal_id
-                          else url_for('workspace.create_activity', step=1))
+            resume_url = url_for('workspace.create_activity', step=1)
+            if proposal_id:
+                from app.services.hub_activity import posting_url
+                resume_url = posting_url(payload)
+                discard_url = url_for('workspace.drafts', key=key, draft_id=row.id,
+                                      proposal=proposal_id, revision=payload.get('_hub_proposal_version'))
+                reference = f"Proposal #{proposal_id} · Revision {payload.get('_hub_proposal_version', 1)}"
+
         elif key.startswith('form:'):
             path = key[5:]
             endpoint = None
@@ -93,7 +100,7 @@ def workspace():
         return dict(id=row.id, key=key, type=kind, title=title, reference=reference,
                     campus=campus.name if campus else 'University-wide',
                     saved_at=row.updated_at.isoformat() if row.updated_at else None,
-                    blockers=blockers, exclusions=exclusions, resume_url=resume_url)
+                    blockers=blockers, exclusions=exclusions, resume_url=resume_url, discard_url=discard_url)
 
     drafts = [draft_row(row) for row in rows]
     campus_id = current_user.campus_id

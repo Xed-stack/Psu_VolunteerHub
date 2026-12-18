@@ -680,7 +680,14 @@ def upload_milestone(event_id):
     Keep sanitized original filename in database for download. File save
     precedes database commit; validation and private download checks are separate.
     """
-    event = db.session.get(Event, event_id)
+    evidence_kind = request.form.get('evidence_kind', '').strip()
+    first_terminal_pdf = request.form.get('first_terminal_pdf') == '1'
+    from app.services.activity_workflow import POST_ACTIVITY_FORMS
+    post_activity = evidence_kind in POST_ACTIVITY_FORMS
+    if post_activity:
+        from app.services.hub_tracking import reserve_sqlite_writer
+        reserve_sqlite_writer()
+    event = db.session.get(Event, event_id, with_for_update=post_activity)
     if event is None:
         abort(404)
     if event.campus_id != current_user.campus_id:
@@ -688,17 +695,30 @@ def upload_milestone(event_id):
     from app.services.activity_workflow import activity_ended
     from app.models.simple_hub import ActivityEvidenceDecision
     from app.services.hub_reports import FORM_KINDS
-    evidence_kind = request.form.get('evidence_kind', '').strip()
+    from app.services.activity_documents import form_context,form_failure,consume_draft,form_success
+    first_terminal = first_terminal_pdf or request.form.get('first_terminal_document') == '1'
+    if first_terminal:
+        if evidence_kind != 'terminal_report':
+            return form_failure(event, 'upload', {'file': 'Choose a terminal report PDF or DOCX.'})
+        decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=evidence_kind).first()
+        if (event.lifecycle_status == 'cancelled' or
+                (decision and (decision.document or decision.status == 'not_applicable')) or
+                Milestone.query.filter_by(event_id=event.id, category=evidence_kind).first()):
+            return form_failure(event, 'upload', {
+                'file': 'The terminal report is no longer a first upload. Refresh documents to check its current status.'
+            }, 409)
+    if 'impact_analysis' in (evidence_kind, request.form.get('category')):
+        abort(400)
     if activity_ended(event):
-        if evidence_kind not in FORM_KINDS:
+        if event.lifecycle_status == 'cancelled' or evidence_kind not in FORM_KINDS:
             abort(409, description='Choose a missing evidence requirement for an ended activity.')
         existing = ActivityEvidenceDecision.query.filter_by(
             activity_id=event.id, kind=evidence_kind).first()
         if (existing and (existing.status != 'required' or
                 (existing.document and not existing.document.get('correction_requested_at'))) or
-                existing is None and evidence_kind != 'terminal_report'):
+                existing is None and (not post_activity or event.lifecycle_status != 'approved' or
+                    Milestone.query.filter_by(event_id=event.id, category=evidence_kind).first())):
             abort(409, description='Only a missing required document can be uploaded after the activity ends.')
-    from app.services.activity_documents import form_context,form_failure,consume_draft,form_success
     form_context(event,'upload')
     file = request.files.get('file')
     if request.form.get('reuse_proposal') == '1':
@@ -715,14 +735,16 @@ def upload_milestone(event_id):
     if not file:
         return form_failure(event,'upload',{'file':'Select a supporting evidence file.'})
     category = request.form.get('category', 'photo')
-    if evidence_kind in FORM_KINDS and category != evidence_kind:
-        abort(400, description='Choose the matching evidence form.')
     if activity_ended(event) and category != evidence_kind:
         abort(409, description='The upload must match the missing evidence requirement.')
+    if evidence_kind in FORM_KINDS and category != evidence_kind:
+        abort(400, description='Choose the matching evidence form.')
     try:
         ext = _validate_milestone(file)
     except ValueError as exc:
         return form_failure(event,'upload',{'file':str(exc)})
+    if first_terminal and ext not in (('pdf',) if first_terminal_pdf else ('pdf', 'docx')):
+        return form_failure(event, 'upload', {'file': 'Choose a PDF or DOCX for immediate upload.'})
     upload_dir = os.path.join(current_app.config['PRIVATE_UPLOAD_FOLDER'], 'milestones')
     filename = f"{uuid.uuid4().hex}.{ext}"
     filepath = os.path.join(upload_dir, filename)
@@ -737,21 +759,31 @@ def upload_milestone(event_id):
         os.makedirs(upload_dir, exist_ok=True)
         file.save(filepath)
         db.session.add(milestone)
-        if evidence_kind in ('proposal', 'post_evaluation', 'impact_analysis', 'terminal_report', 'client_survey'):
+        if evidence_kind in FORM_KINDS:
             from app.models.simple_hub import ActivityEvidenceDecision
             decision = ActivityEvidenceDecision.query.filter_by(
                 activity_id=event.id, kind=evidence_kind).first()
             if decision is None:
                 decision = ActivityEvidenceDecision(activity_id=event.id, kind=evidence_kind)
                 db.session.add(decision)
+            if decision.status != 'required':
+                decision.reason = None
             decision.status = 'required'
-            decision.reason = None
             decision.decided_by_id = current_user.id
             db.session.flush()
             previous = decision.document or {}
             document = {'name': secure_filename(file.filename), 'milestone_id': milestone.id}
             if previous.get('correction_requested_at') or previous.get('replaces_milestone_id'):
                 document['replaces_milestone_id'] = previous.get('milestone_id')
+                requester = previous.get('correction_requested_by_id')
+                if requester:
+                    document['replacement_requested_by_id'] = requester
+                    from app.models.notification import notify, workflow_message
+                    from app.services.hub_reports import FORM_LABELS
+                    notify(requester, 'Replacement evidence uploaded',
+                           workflow_message(f'{event.title} · {FORM_LABELS[evidence_kind]} · {milestone.filename}', 'evidence',
+                                            decision.id, event.campus_id),
+                           'workflow', event.id, commit=False)
             decision.document = document
         consumed=consume_draft(event,'upload')
         db.session.commit()
@@ -765,7 +797,8 @@ def upload_milestone(event_id):
         return form_failure(event,'upload',{'file':'The evidence could not be uploaded. Retry with the saved attachment shown below, or select the file again.'},500)
     from app.routes.workspace import remove_staged_files
     remove_staged_files(consumed)
-    return form_success(event, 'documents', 'Evidence uploaded.', f'document-{milestone.id}')
+    return form_success(event, 'documents', 'Evidence uploaded.', f'document-{milestone.id}',
+                        milestone_id=milestone.id)
 
 
 @coordinator_bp.route('/milestones/<int:milestone_id>/download')

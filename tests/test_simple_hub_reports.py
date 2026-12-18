@@ -130,6 +130,164 @@ def test_approved_posting_defaults(app):
     assert stored_record(defaults)['volunteer_count'] == '12'
 
 
+def test_reported_volunteer_suggestion_requires_closed_complete_volunteer_rosters(app):
+    first = make_event(app)
+    second = make_event(app, title='Second activity')
+    report = make_report(app, events=[first, second])
+    after_close = datetime(2026, 11, 12, 1)
+    assert reports.reported_volunteer_suggestion(report, after_close) is None
+
+    first.participant_type = second.participant_type = 'Volunteer'
+    assert reports.reported_volunteer_suggestion(report, after_close) is None  # The same volunteer attended both.
+    report.exclusions = [{'activity_id': second.id}]
+    assert reports.reported_volunteer_suggestion(report, datetime(2026, 11, 11, 23, 59)) is None
+    assert reports.reported_volunteer_suggestion(report, after_close) == 1
+
+    first.participant_type = 'Mixed'
+    assert reports.reported_volunteer_suggestion(report, after_close) is None
+    first.participant_type = 'Volunteer'
+    db.session.add(Registration(event_id=first.id, user_id=app.extra['users']['coordinator_a'],
+                               status='confirmed'))
+    db.session.flush()
+    assert reports.reported_volunteer_suggestion(report, after_close) is None
+
+
+def test_verified_terminal_pdf_suggests_only_clear_blank_actuals(app):
+    from reportlab.pdfgen.canvas import Canvas
+
+    event = make_event(app)
+    milestone = Milestone.query.filter_by(event_id=event.id, category='terminal_report').one()
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'milestones'
+    folder.mkdir()
+    path = folder / 'terminal.pdf'
+    pdf = Canvas(str(path))
+    for index, line in enumerate([
+        'Actual Beneficiaries: 12', 'Actual Beneficiary Groups: Readers',
+        'Actual Services: Reading workshops', 'Actual Outcomes: Increased access',
+        'Actual Outcomes: Improved reading', 'Campus role: Participated', 'Beneficiary encounters: 0',
+    ]):
+        pdf.drawString(50, 790 - index * 22, line)
+    pdf.save()
+    milestone.filename = path.name
+    milestone.upload_path = f'milestones/{path.name}'
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind='terminal_report').one()
+    decision.document = {'milestone_id': milestone.id}
+    report = make_report(app, events=[event])
+    item = report.items[0]
+    item.conducted = False
+    assert not reports.terminal_item_suggestions(report, reports.draft_inputs(report)[0], {})
+    assert reports.terminal_actual_suggestion(report) is None
+
+    decision.document = dict(decision.document, verified_at='2026-11-12T08:00:00')
+    report.actual = {'services': 'Coordinator’s saved text'}
+    db.session.commit()
+    source = f'milestone-{milestone.id}'
+    parsed = reports.terminal_actual_suggestion(report)
+    assert parsed['values'] == {
+        'beneficiaries': '12', 'beneficiary_groups': 'Readers', 'services': 'Reading workshops',
+    }
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={report.id}'
+    selected = client.get(url).json['selected']
+    assert selected['terminal_items'] == {str(item.id): {
+        'source_id': source, 'label': 'Quarter activity · terminal.pdf', 'role': 'participated', 'encounters': 0}}
+    assert selected['terminal_actual_suggestion'] == {
+        'source_id': source, 'label': 'Quarter activity · terminal.pdf',
+        'values': {'beneficiaries': '12', 'beneficiary_groups': 'Readers'},
+    }
+    assert selected['actual']['services'] == 'Coordinator’s saved text'
+
+    save_url = f'/hub/reports/{report.id}/results'
+    data = {'actual.beneficiaries': '12', 'terminal_actual_source.beneficiaries': source}
+    headers = {'Accept': 'application/json'}
+    assert client.post(save_url, data=data, headers=headers).status_code == 200
+    decision.document = dict(decision.document, correction_requested_at='2026-11-13T08:00:00')
+    db.session.commit()
+    assert client.post(save_url, data=data, headers=headers).status_code == 409
+    item_url = selected['items'][0]['save_url']
+    assert client.post(item_url, data={'terminal_item_source': source}, headers=headers).status_code == 409
+    assert client.post(save_url, data={'actual.beneficiaries': '15'}, headers=headers).status_code == 200
+    assert report.actual['beneficiaries'] == '15'
+
+    decision.document = {'milestone_id': milestone.id, 'verified_at': '2026-11-12T08:00:00'}
+    second = make_event(app, title='Second activity')
+    group = make_report(app, version=2, events=[event, second])
+    assert reports.terminal_actual_suggestion(group) is None
+    suggestions = reports.terminal_item_suggestions(group, reports.draft_inputs(group)[0], {})
+    assert list(suggestions) == [group.items[0].id]
+    assert 'role' not in suggestions[group.items[0].id]
+    assert client.post(item_url, data={'terminal_item_source': source, 'conducted': 'on',
+        f'item.{item.id}.beneficiary_encounters': '22'}, headers=headers).status_code == 200
+    saved = client.get(url).json['selected']
+    assert saved['terminal_items'] == {}
+    assert saved['items'][0]['conducted'] and saved['items'][0]['beneficiary_encounters'] == 22
+    assert client.post(item_url, data={'terminal_item_source': source}, headers=headers).status_code == 200
+    cleared = client.get(url).json['selected']
+    assert not cleared['items'][0]['conducted'] and cleared['items'][0]['beneficiary_encounters'] is None
+    assert not cleared['terminal_items']
+
+
+def test_terminal_activity_suggestions_need_explicit_unambiguous_labels(app, tmp_path):
+    from reportlab.pdfgen.canvas import Canvas
+
+    report = make_report(app)
+    item = report.items[0]
+    item.conducted = False
+    path = tmp_path / 'activity.pdf'
+    files = {'terminal_report': {'milestone-1': dict(activity_id=item.activity_id, path=path,
+        name=path.name, label='Activity PDF')}}
+
+    def preview(*lines):
+        pdf = Canvas(str(path))
+        for index, line in enumerate(lines):
+            pdf.drawString(50, 790 - index * 22, line)
+        pdf.save()
+        return reports.terminal_item_suggestions(report, files, {})
+
+    assert not preview('Actual beneficiaries: 22', 'Attendance: 12')
+    assert not preview('Campus role: Conducted', 'Campus role: Participated', 'Beneficiary encounters: -1')
+    assert not preview('Campus role: Organizer', 'Beneficiary encounters: 10', 'Beneficiary encounters: 22')
+    item.beneficiary_encounters = 0
+    assert preview('Campus role: Conducted', 'Beneficiary encounters: 22')[item.id] == {
+        'role': 'conducted', 'source_id': 'milestone-1', 'label': 'Activity PDF'}
+
+
+def test_stale_attendance_suggestion_requires_review_and_allows_manual_total(app):
+    report = make_report(app)
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    url = f'/hub/reports/{report.id}/results'
+    headers = {'Accept': 'application/json'}
+    payload = {'actual.reported_volunteers': '1', 'volunteer_attendance_suggestion': '1'}
+    assert coordinator.post(url, data=payload, headers=headers).status_code == 409
+    assert report.actual['reported_volunteers'] == '18'
+    payload['actual.reported_volunteers'] = '2'
+    assert coordinator.post(url, data=payload, headers=headers).status_code == 200
+    assert report.actual['reported_volunteers'] == '2'
+
+
+def test_first_terminal_pdf_upload_requires_separate_verification_and_rejects_retry(app):
+    from io import BytesIO
+
+    event = make_event(app)
+    Milestone.query.filter_by(event_id=event.id, category='terminal_report').delete()
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind='terminal_report').one()
+    decision.document = None
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/workspace/activities/{event.id}/documents/upload'
+
+    def upload():
+        return client.post(url, data={'category': 'terminal_report', 'evidence_kind': 'terminal_report',
+                                     'first_terminal_pdf': '1',
+                                     'file': (BytesIO(b'%PDF-1.4 sample'), 'terminal.pdf')},
+                           headers={'Accept': 'application/json'})
+
+    assert upload().status_code == 200
+    assert not decision.document.get('verified_at') and HubReport.query.count() == 0
+    assert upload().status_code == 409
+    assert Milestone.query.filter_by(event_id=event.id, category='terminal_report').count() == 1
+
+
 def test_reuse_only_included_verified_files(app):
     from app.models.workspace import ActivityProposal
     event = make_event(app)
@@ -145,13 +303,24 @@ def test_reuse_only_included_verified_files(app):
     decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id).one()
     decision.document = dict(name=row.filename, milestone_id=row.id)
     db.session.commit()
-    choices, expected, present = reports.draft_inputs(report)
+    choices, expected, present, suggestions = reports.draft_inputs(report)
     assert 'proposal' in choices and 'terminal_report' not in choices
     assert expected == {'volunteers': '12'} and present == 1
+    assert suggestions['expected_sources'] == ['plan.pdf']
+    assert 'terminal_report' not in suggestions['reason_suggestions']
     assert report.expected['volunteers'] == '20'
-    decision.document = dict(decision.document, verified_at='2026-11-12')
-    db.session.commit()
+    verify = f'/workspace/activities/{event.id}/documents/verify'
+    payload = dict(kind='terminal_report', milestone_id=row.id)
+    assert login(app.test_client(), app, 'director').post(verify, data=payload).status_code == 409
+    assert login(app.test_client(), app, 'coordinator_b').post(verify, data=payload).status_code == 404
     client = login(app.test_client(), app, 'coordinator_a')
+    assert client.post(verify, data=dict(payload, milestone_id=row.id + 999)).status_code == 409
+    assert client.post(verify, data=payload).status_code == 302
+    assert decision.document['verified_by_id'] == app.extra['users']['coordinator_a']
+    assert reports.draft_inputs(report)[3]['reason_suggestions']['terminal_report'] == {
+        'status': 'required', 'reason': 'Completed activity report', 'activities': 1,
+    }
+    assert client.post(verify, data=payload).status_code == 409
     url = f'/hub/reports/{report.id}/forms'
     data = {'forms.terminal_report.status': 'required', 'forms.terminal_report.reason': 'Results',
             'forms.terminal_report.reuse': f'proposal-{event.id}'}
@@ -170,6 +339,157 @@ def test_reuse_only_included_verified_files(app):
     assert saved.read_bytes() != source.read_bytes()
     login(client, app, 'coordinator_b')
     assert client.post(url, data=data).status_code in (403, 404)
+
+
+def test_expected_services_suggestions_respect_scope_and_preserve_edits(app):
+    from app.models.workspace import ActivityProposal
+
+    first, second = make_event(app), make_event(app, 'Second activity')
+    first.proposal_record = ActivityProposal(content={'expected_services': 'Reading workshops'})
+    second.proposal_record = ActivityProposal(content={})
+    report = make_report(app, events=[first, second])
+    assert 'services' not in reports.draft_inputs(report)[1]
+    second.proposal_record.content = {'expected_services': 'Reading workshops'}
+    assert reports.draft_inputs(report)[1]['services'] == 'Reading workshops'
+    second.proposal_record.content = {'expected_services': 'Tutoring'}
+    assert set(reports.draft_inputs(report)[1]['services'].split(', ')) == {'Reading workshops', 'Tutoring'}
+    report.exclusions = [dict(activity_id=second.id, reason='Outside the scope')]
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={report.id}'
+    selected = client.get(url).json['selected']
+    assert selected['expected_defaults']['services'] == 'Reading workshops'
+    assert selected['expected']['services'] == 'Health outreach'
+    assert selected['actual']['services'] == 'Health outreach'
+
+
+def test_report_reason_suggestions_require_agreement_of_included_activities(app):
+    one, two = make_event(app), make_event(app)
+    report = make_report(app, events=[one, two])
+    records = [ActivityEvidenceDecision(activity_id=event.id, kind='client_survey',
+               status='not_applicable', reason='No client survey for this activity type')
+               for event in (one, two)]
+    db.session.add_all(records)
+    db.session.commit()
+    suggestion = reports.draft_inputs(report)[3]['reason_suggestions']['client_survey']
+    assert suggestion['activities'] == 2 and suggestion['status'] == 'not_applicable'
+    records[1].reason = 'The campus logged feedback separately'
+    db.session.commit()
+    assert 'client_survey' not in reports.draft_inputs(report)[3]['reason_suggestions']
+    client = login(app.test_client(), app, 'coordinator_a')
+    data = {'forms.client_survey.status': suggestion['status'],
+            'forms.client_survey.reason': 'Coordinator edit',
+            'forms.client_survey.suggested': suggestion['reason']}
+    url = f'/hub/reports/{report.id}/forms'
+    assert client.post(url, data=data).status_code == 409
+    report.exclusions = [dict(activity_id=two.id, reason='Outside the scope')]
+    db.session.commit()
+    assert reports.draft_inputs(report)[3]['reason_suggestions']['client_survey'] == {
+        **suggestion, 'activities': 1,
+    }
+    assert client.post(url, data=data).status_code == 302
+    assert report.form_statuses['client_survey']['reason'] == 'Coordinator edit'
+
+
+def test_verify_terminal_and_create_private_quarterly_draft(app):
+    event = make_event(app)
+    other = make_event(app, 'Other eligible activity')
+    make_event(app, 'Other campus', campus_id=app.extra['campus_b'])
+    row = Milestone.query.filter_by(event_id=event.id).one()
+    row.upload_path = 'milestones/terminal.pdf'
+    file = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / row.upload_path
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(b'%PDF-1.4 activity result')
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id).one()
+    decision.document = dict(milestone_id=row.id, replaces_milestone_id=999)
+    other_upload = Milestone.query.filter_by(event_id=other.id).one()
+    other_upload.filename = 'other-terminal.pdf'
+    other_upload.upload_path = 'milestones/other-terminal.pdf'
+    (file.parent / other_upload.filename).write_bytes(b'%PDF-1.4 another result')
+    other_decision = ActivityEvidenceDecision.query.filter_by(activity_id=other.id).one()
+    other_decision.document = dict(milestone_id=other_upload.id, verified_at='2026-11-13T09:00:00')
+    db.session.commit()
+    verify = f'/workspace/activities/{event.id}/documents/verify'
+    payload = dict(kind='terminal_report', milestone_id=row.id, create_quarterly_draft='1')
+    path = f'/api/v1/workspaces/activities?year=2026&record={event.id}&detail=documents'
+    director = login(app.test_client(), app, 'director')
+    assert director.post(verify, data=payload).status_code == 403
+    client = login(app.test_client(), app, 'coordinator_a')
+    data = client.get(path).get_json()['selected']['detail_data']
+    terminal = next(row for row in data['evidence_decisions'] if row['kind'] == 'terminal_report')
+    assert terminal['draft_option'] == dict(year=2026, quarter=4, activity_count=2)
+    assert client.post(verify, data=dict(payload, milestone_id=row.id + 999)).status_code == 409
+    assert not decision.document.get('verified_at')
+    assert HubReport.query.count() == 0
+
+    response = client.post(verify, data=payload)
+    assert response.status_code == 302
+    report = HubReport.query.one()
+    assert response.location.endswith(f'/hub/reports/{report.id}')
+    assert report.status == 'draft' and report.frozen is None
+    assert {item.activity_id for item in report.items} == {event.id, other.id}
+    assert decision.document['verified_by_id'] == app.extra['users']['coordinator_a']
+    suggestion = f'milestone-{row.id}'
+    assert report.form_statuses == {'terminal_report': {'suggested_source_id': suggestion}}
+    path = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={report.id}'
+    selected = client.get(path).get_json()['selected']
+    assert selected['terminal_report_suggestion'] == suggestion
+    assert {item['id']: item['label'] for item in selected['reuse_options']['terminal_report']} == {
+        suggestion: f'{event.title} · {row.filename}',
+        f'milestone-{other_upload.id}': f'{other.title} · {other_upload.filename}',
+    }
+    assert client.post(verify, data=payload).status_code == 409
+    assert HubReport.query.count() == 1
+    assert login(director, app, 'director').get(response.location).status_code == 403
+
+    client = login(client, app, 'coordinator_a')
+    forms_url = f'/hub/reports/{report.id}/forms'
+    pending = {'forms.proposal.status': 'not_applicable', 'forms.proposal.reason': 'Separate record',
+               'forms.terminal_report.reuse': suggestion}
+    assert client.post(forms_url, data=pending).status_code == 302
+    assert report.form_statuses['terminal_report']['suggested_source_id'] == suggestion
+    assert 'document' not in report.form_statuses['terminal_report']
+    assert client.post(f'/hub/reports/{report.id}/endorse').status_code == 409
+
+    decision.document = {**decision.document, 'correction_requested_at': '2026-11-14T10:00:00'}
+    db.session.commit()
+    selected = client.get(path).get_json()['selected']
+    assert selected['terminal_report_suggestion'] == suggestion
+    assert suggestion not in {item['id'] for item in selected['reuse_options']['terminal_report']}
+    replacement = dict(pending, **{'forms.terminal_report.status': 'required',
+                                  'forms.terminal_report.reason': 'Documents the quarter'})
+    assert client.post(forms_url, data=replacement).status_code == 409
+    replacement['forms.terminal_report.reuse'] = f'milestone-{other_upload.id}'
+    assert client.post(forms_url, data=replacement).status_code == 302
+    assert report.form_statuses['terminal_report']['source_id'] == f'milestone-{other_upload.id}'
+    assert 'suggested_source_id' not in report.form_statuses['terminal_report']
+
+
+def test_verify_and_create_requires_eligible_activity_and_unused_quarter(app):
+    event = make_event(app)
+    row = Milestone.query.filter_by(event_id=event.id).one()
+    row.upload_path = 'milestones/terminal.pdf'
+    file = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / row.upload_path
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(b'%PDF-1.4 activity result')
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id).one()
+    db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind='post_evaluation',
+                                           status='required'))
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    verify = f'/workspace/activities/{event.id}/documents/verify'
+    payload = dict(kind='terminal_report', milestone_id=row.id, create_quarterly_draft='1')
+    assert client.post(verify, data=payload).status_code == 409
+    assert decision.document.get('verified_at') is None
+    assert HubReport.query.count() == 0
+
+    make_report(app, events=[event])
+    assert client.post(verify, data=payload).status_code == 409
+    assert decision.document.get('verified_at') is None
+    payload.pop('create_quarterly_draft')
+    assert client.post(verify, data=payload).status_code == 302
+    assert decision.document.get('verified_at')
+    assert HubReport.query.count() == 1
 
 
 def test_annual_consolidation_csv_preserves_quarterly_exclusions(app):
@@ -192,7 +512,7 @@ def test_annual_consolidation_csv_preserves_quarterly_exclusions(app):
 
 def test_form_requirement_logic(app):
     with app.app_context():
-        assert set(reports.FORM_KINDS) == {'proposal', 'post_evaluation', 'impact_analysis',
+        assert set(reports.FORM_KINDS) == {'proposal', 'post_evaluation',
                                            'terminal_report', 'client_survey'}
         valid = {'terminal_report': {'status': 'required',
                                      'document': {'name': 'report.pdf', 'path': 'x'}},
@@ -406,6 +726,58 @@ def test_quarterly_endorsement_requires_core_results(app):
         assert response.status_code == 409
         assert b'actual results' in response.data.lower()
         assert report.status == 'draft' and not report.frozen
+
+
+def test_save_and_endorse_rolls_back_files_and_edits_on_readiness_failure(app):
+    from pypdf import PdfWriter
+    from app.models.notification import Notification
+
+    report = make_report(app)
+    extra = make_event(app, 'Additional eligible activity')
+    milestone = Milestone.query.filter_by(event_id=extra.id).one()
+    milestone.upload_path = 'milestones/verified.pdf'
+    source = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / milestone.upload_path
+    source.parent.mkdir(exist_ok=True)
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=400)
+    with source.open('wb') as stream:
+        writer.write(stream)
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=extra.id).one()
+    decision.document = dict(milestone_id=milestone.id, verified_at='2026-12-01T10:00:00')
+    db.session.commit()
+    proposals = source.parent.parent / 'proposals'
+    existing_files = set(proposals.iterdir())
+    version = reports.draft_revision(report)
+    data = {'section': ['results', 'include-activities', 'forms'], 'revision': version,
+            'endorse_after_save': '1', 'include-activities:activity_id': str(extra.id)}
+    for group in ('expected', 'actual'):
+        data.update({f'results:{group}.{key}': value for key, value in getattr(report, group).items()})
+    for kind in reports.FORM_KINDS:
+        data[f'forms:forms.{kind}.status'] = 'required' if kind == 'terminal_report' else 'not_applicable'
+        data[f'forms:forms.{kind}.reason'] = 'Reviewed for this quarter'
+    data['forms:forms.terminal_report.reuse'] = f'milestone-{milestone.id}'
+    old_services = report.actual['services']
+    data['results:actual.services'] = ''
+    client = login(app.test_client(), app, 'coordinator_a')
+    path = f'/hub/reports/{report.id}/draft'
+    headers = {'Accept': 'application/json'}
+    response = client.post(path, data=data, headers=headers)
+    assert response.status_code == 409 and 'actual results' in response.get_json()['error'].lower()
+    assert report.status == 'draft' and report.frozen is None
+    assert reports.draft_revision(report) == version
+    assert report.actual['services'] == old_services
+    assert set(proposals.iterdir()) == existing_files
+    notices = Notification.query.filter_by(title='Campus report endorsed',
+                                           user_id=app.extra['users']['director'])
+    assert notices.count() == 0
+
+    data['results:actual.services'] = 'Community reading sessions'
+    assert client.post(path, data=data, headers=headers).get_json()['status'] == 'endorsed'
+    assert report.frozen['actual']['services'] == 'Community reading sessions'
+    assert extra.id in {item['activity_id'] for item in report.frozen['activities']}
+    assert report.form_statuses['terminal_report']['source_id'] == f'milestone-{milestone.id}'
+    assert client.post(path, data=data, headers=headers).status_code == 409
+    assert notices.count() == 1
 
 
 def test_frozen_beneficiary_total_stays_unknown_until_all_items_have_counts(app):

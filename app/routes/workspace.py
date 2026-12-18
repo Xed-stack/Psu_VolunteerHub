@@ -195,11 +195,18 @@ def drafts(key):
         abort(400)
     if key.startswith('activity:') and current_user.role != 'coordinator':
         abort(403)
+    if key.startswith('activity:new:') and request.method == 'PUT':
+        abort(400)
     draft = draft_for(key, create=request.method == 'PUT')
     if clean_activity_draft(draft):
         db.session.commit()
     if request.method == 'DELETE':
         if draft:
+            if 'draft_id' in request.args and (
+                    request.args.get('draft_id', type=int) != draft.id
+                    or request.args.get('proposal', type=int) != draft.payload.get('_hub_proposal_id')
+                    or request.args.get('revision', type=int) != draft.payload.get('_hub_proposal_version')):
+                abort(409)
             files = draft.payload.get('_files', {})
             proposal_files = [None if draft.payload.get('_hub_proposal_id') else draft.payload.get('_proposal'),
                               draft.payload.get('_partnership_document'),
@@ -273,10 +280,11 @@ def draft_list():
     for draft in rows:
         draft.resume_url = url_for('workspace.create_activity', step=1) if draft.key == 'activity:new' else draft.key.removeprefix('form:')
         draft.label = 'New Activity' if draft.key == 'activity:new' else 'Unfinished Form'
-        if draft.key == 'activity:new' and draft.payload.get('_hub_proposal_id'):
-            from app.ui import vite_entry
-            if vite_entry('ui/activities/main.tsx'):
-                draft.resume_url = url_for('workspaces.activities', compose=draft.payload['_hub_proposal_id'])
+        if draft.key.startswith('activity:new') and draft.payload.get('_hub_proposal_id'):
+            from app.services.hub_activity import posting_url
+            draft.resume_url = posting_url(draft.payload)
+            title = draft.payload.get('title') or 'New Activity'
+            draft.label = title[0] if isinstance(title, list) else title
         if draft.key.startswith('form:'):
             try:
                 endpoint, values = current_app.url_map.bind('').match(urlsplit(draft.key[5:]).path, method='GET')
@@ -1728,19 +1736,26 @@ def verify_activity_document(event_id):
     """Record a review of the exact uploaded activity document."""
     from app.models.event import Milestone
     from app.models.simple_hub import ActivityEvidenceDecision
-    from app.services.hub_reports import FORM_KINDS
-    event = owned_event(event_id)
-    from app.services.activity_workflow import activity_ended
+    from app.services import hub_reports as reports
+    from app.services.hub_tracking import reserve_sqlite_writer
+    reserve_sqlite_writer()
+    create_draft = request.form.get('create_quarterly_draft') == '1'
+    if create_draft:
+        if current_user.role != 'coordinator' or not current_user.campus_id:
+            abort(403)
+        Campus.query.filter_by(id=current_user.campus_id).with_for_update().one()
+    event = owned_event(event_id, lock=True)
+    from app.services.activity_workflow import can_verify_evidence
     kind = request.form.get('kind', '').strip()
     milestone_id = request.form.get('milestone_id', type=int)
-    if kind not in FORM_KINDS or not milestone_id:
+    if kind not in reports.FORM_KINDS or not milestone_id or (create_draft and kind != 'terminal_report'):
         abort(400)
-    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).first_or_404()
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).populate_existing().with_for_update().first_or_404()
     document = decision.document
     if document and document.get('correction_requested_at'):
         abort(409, description='Replace the returned file before verifying it.')
-    if activity_ended(event) and not (document or {}).get('replaces_milestone_id'):
-        abort(409, description='Only corrected replacements can be verified after the activity ends.')
+    if not can_verify_evidence(event, kind, document, current_user.role):
+        abort(409, description='This document is not available for verification.')
     milestone = db.session.get(Milestone, milestone_id)
     if (decision.status != 'required' or not document or not milestone
             or milestone.event_id != event.id or milestone.category != kind):
@@ -1754,10 +1769,30 @@ def verify_activity_document(event_id):
         abort(409, description='The selected document is no longer the current form upload.')
     if not (Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / milestone.upload_path).is_file():
         abort(409, description='The uploaded document cannot be opened for review.')
+    if create_draft:
+        from app.services.hub_documents import private_file
+        year, quarter = event.date.year, (event.date.month - 1) // 3 + 1
+        if (document.get('verified_at') or not 2000 <= year <= 9998
+                or not milestone.filename.lower().endswith(('.pdf', '.docx'))
+                or not private_file(milestone.upload_path, 'milestones')):
+            abort(409, description='This terminal report is no longer available for the draft shortcut.')
+        if reports.active_quarterly_reports(event.campus_id, year, quarter).with_for_update().first():
+            abort(409, description='A quarterly report already exists. Reopen Documents to verify the file separately.')
     decision.document = {**document, 'milestone_id': milestone.id,
                          'verified_at': datetime.utcnow().isoformat(),
                          'verified_by_id': current_user.id}
     decision.decided_by_id = current_user.id
+    if create_draft:
+        from app.routes.hub_reports import add_quarterly_draft, _draft_created
+        events = reports.eligible_activities(event.campus_id, year, quarter)
+        if not any(row.id == event.id for row in events):
+            db.session.rollback()
+            abort(409, description='Complete this activity and its evidence before creating the quarterly draft.')
+        report = add_quarterly_draft(event.campus_id, year, quarter, events)
+        report.form_statuses = {'terminal_report': {'suggested_source_id': f'milestone-{milestone.id}'}}
+        db.session.commit()
+        flash('Terminal report verified. Review the private quarterly draft.', 'success')
+        return _draft_created(report)
     db.session.commit()
     flash('Document verification recorded.', 'success')
     return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,
@@ -1783,8 +1818,13 @@ def request_activity_correction(event_id):
         abort(400)
     if not reason:
         abort(400, description='Give a reason when requesting a correction.')
-    decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).first_or_404()
+    from app.services.hub_tracking import reserve_sqlite_writer
+    reserve_sqlite_writer()
+    decision = ActivityEvidenceDecision.query.filter_by(
+        activity_id=event.id, kind=kind).populate_existing().with_for_update().first_or_404()
     document = decision.document
+    if document and document.get('correction_requested_at'):
+        abort(409, description='A correction has already been requested for this file.')
     milestone = db.session.get(Milestone, milestone_id)
     if (decision.status != 'required' or not document or not milestone
             or milestone.event_id != event.id or milestone.category != kind):
@@ -1805,6 +1845,10 @@ def request_activity_correction(event_id):
                          'verified_at': None,
                          'verified_by_id': None}
     decision.decided_by_id = current_user.id
+    from app.models.notification import notify_campus_coordinators, workflow_message
+    notify_campus_coordinators(event.campus_id, 'Evidence correction requested',
+        workflow_message(f'{event.title} · {milestone.filename}: {reason}', 'evidence', decision.id,
+                         event.campus_id), 'workflow', event.id, commit=False)
     db.session.commit()
     flash('Correction requested for the uploaded document.', 'success')
     return redirect(url_for('workspaces.activities', tab='all', year=event.date.year,

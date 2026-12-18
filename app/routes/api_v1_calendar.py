@@ -88,7 +88,8 @@ def workspace_calendar():
 
     from app.models.workspace import FormDraft
     from app.models.simple_hub import DepartmentProposal
-    draft_query = FormDraft.query.filter(FormDraft.key == 'activity:new')
+    from app.services.hub_activity import posting_url
+    draft_query = FormDraft.query.filter(FormDraft.key.startswith('activity:new'))
     if role == 'coordinator':
         draft_query = draft_query.filter_by(campus_id=campus_id)
     drafts = []
@@ -105,7 +106,7 @@ def workspace_calendar():
             campus=(db.session.get(Campus, row.campus_id).name if row.campus_id else 'Not assigned'),
             unit=(proposal.department_name if proposal else 'Not recorded'),
             can_resume=can_resume,
-            resume_url=((url_for('workspaces.activities', compose=proposal_id) if proposal_id
+            resume_url=((posting_url(payload) if proposal_id
                          else url_for('workspace.create_activity', step=1)) if can_resume else None)))
 
     # The compact screen starts the week on Sunday; the shared context is Monday-first.

@@ -67,6 +67,20 @@ def guidance_content(note):
                     return unavailable
                 link = url_for('workspaces.annual', tab='masterlist', year=cycle_for(row.call),
                                call_id=row.call_id, record=row.id, view='react')
+            elif kind == 'evidence':
+                from app.models.simple_hub import ActivityEvidenceDecision
+                from app.models.event import Event
+                decision = db.session.get(ActivityEvidenceDecision, record_id)
+                event = db.session.get(Event, decision.activity_id) if decision else None
+                if not event or event.campus_id != campus_id or event.id != note.related_event_id:
+                    return unavailable
+                if current_user.role == 'coordinator':
+                    if current_user.campus_id != campus_id:
+                        return unavailable
+                elif current_user.role not in ('director', 'admin') or event.lifecycle_status != 'approved':
+                    return unavailable
+                link = url_for('workspaces.activities', year=event.date.year, record=event.id,
+                               detail='documents', evidence=decision.kind, view='react')
             elif kind == 'report':
                 row = db.session.get(HubReport, record_id)
                 if not row or row.campus_id != campus_id:
@@ -79,6 +93,8 @@ def guidance_content(note):
                     return unavailable
                 link = url_for('workspaces.reports', tab='reports', year=row.year,
                                quarter=row.quarter or 0, record=row.id)
+                if current_user.role == 'coordinator' and note.title == 'Campus report returned':
+                    return dict(text=text, url=link, label='Review correction request')
             else:
                 return unavailable
             return dict(text=text, url=link)

@@ -53,12 +53,16 @@ def test_reuse_attached_proposal_as_activity_evidence(hub):
         folder = Path(hub.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
         folder.mkdir(exist_ok=True)
         (folder / 'plan.pdf').write_bytes(b'%PDF-1.4 example')
+        db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind='proposal',
+            status='not_applicable', reason='A proposal was not required for the original scope.'))
+        db.session.commit()
         client = login(hub.test_client(), hub, 'coordinator_l')
         url = f'/workspace/activities/{event.id}/documents/upload'
         data = dict(reuse_proposal='1', category='proposal', evidence_kind='proposal')
         assert client.post(url, data=dict(data, category='terminal_report')).status_code == 400
         assert client.post(url, data=data).status_code == 302
         decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind='proposal').one()
+        assert decision.status == 'required' and decision.reason is None
         assert not decision.document.get('verified_at')
         row = db.session.get(Milestone, decision.document['milestone_id'])
         assert (folder.parent / row.upload_path).read_bytes() == (folder / 'plan.pdf').read_bytes()
@@ -74,25 +78,49 @@ def test_returned_evidence_requires_verified_replacement_even_after_end(hub):
         db.session.commit()
         base = f'/workspace/activities/{event.id}/documents/'
         kind = 'terminal_report'
+        original_reason = 'The terminal report documents delivery of the activity.'
+        db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind=kind,
+            status='required', reason=original_reason))
+        db.session.commit()
         client = login(hub.test_client(), hub, 'coordinator_l')
         def upload(name):
             return client.post(base + 'upload', data=dict(category=kind, evidence_kind=kind, file=pdf(name)))
         assert upload('original.pdf').status_code == 302
         decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).one()
+        assert decision.reason == original_reason
         old = dict(kind=kind, milestone_id=decision.document['milestone_id'])
         director = login(hub.test_client(), hub, 'director')
         assert director.post(base + 'request-correction', data=dict(old, reason='Missing appendix')).status_code == 302
+        assert director.post(base + 'request-correction', data=dict(old, reason='Duplicate')).status_code == 409
+        notices = Notification.query.filter_by(title='Evidence correction requested', related_event_id=event.id).all()
+        recipients = User.query.filter_by(role='coordinator', campus_id=event.campus_id).all()
+        assert sorted(note.user_id for note in notices) == sorted(user.id for user in recipients)
+        from app.services.coordinator_home import overview
+        with hub.test_request_context():
+            tasks = overview(event.campus_id, event.date.year, None)['queue']
+            task = next(row for row in tasks if row['title'] == event.title)
+            assert task['label'] == 'Replace file' and 'evidence=terminal_report' in task['url']
         assert reports.evidence_gaps(event.id)
         client = login(client, hub, 'coordinator_l')
         assert client.post(base + 'verify', data=old).status_code == 409
         event.end_date = local_now() - timedelta(minutes=5)
         db.session.commit()
         assert upload('replacement.pdf').status_code == 302
+        assert decision.reason == original_reason
+        notice = Notification.query.filter_by(title='Replacement evidence uploaded', related_event_id=event.id).one()
+        assert notice.user_id == hub.extra['users']['director']
+        from app.services.director_home import replacement_updates
+        def updates():
+            with hub.test_request_context():
+                return list(replacement_updates(notice.user_id, event.campus_id, event.date.year, 0))
+        assert 'evidence=terminal_report' in updates()[0]['url']
         assert reports.evidence_gaps(event.id)
         assert client.post(base + 'verify', data=old).status_code == 409
         current = dict(kind=kind, milestone_id=decision.document['milestone_id'])
         assert client.post(base + 'verify', data=current).status_code == 302
+        assert decision.reason == original_reason
         assert not reports.evidence_gaps(event.id)
+        assert updates() == []
         assert upload('extra.pdf').status_code == 409
 
 
@@ -204,14 +232,18 @@ def test_coordinators_see_published_university_call_for_every_campus(hub):
             'close_in_days': '0', 'campus_commitment': '7'},
             headers={'Accept': 'application/json'})
         assert invalid.status_code == 400
+        missing = coordinator.post(f'/hub/calls/{memo.id}/open', data={
+            'close_in_days': '10', 'campus_commitment': '7'}, headers={'Accept': 'application/json'})
+        assert missing.status_code == 400 and 'memo_confirmed' in missing.json['errors']
         now = datetime.utcnow()
         opened = coordinator.post(f'/hub/calls/{memo.id}/open', data={
-            'close_in_days': '10',
+            'close_in_days': '10', 'memo_confirmed': '1', 'campus_memorandum': pdf('campus.pdf'),
             'campus_commitment': '7'})
         assert opened.status_code == 302
         campus_call = ProposalCall.query.filter_by(
             memorandum_id=memo.id, campus_id=hub.extra['campuses']['Urdaneta'].id).one()
         assert campus_call.is_open and campus_call.campus_commitment == 7
+        assert campus_call.received_memorandum and campus_call.campus_memorandum['name'] == 'campus.pdf'
         assert now <= campus_call.opens_at <= datetime.utcnow()
         assert campus_call.deadline_at - campus_call.opens_at == timedelta(days=10)
         same_deadline = campus_call.deadline_at
@@ -233,6 +265,7 @@ def open_calls(app, memo):
     for key in ('coordinator_l', 'coordinator_u'):
         client = login(app.test_client(), app, key)
         response = client.post(f'/hub/calls/{memo.id}/open', data={
+            'memo_confirmed': '1',
             'opens_at': (datetime.utcnow() - timedelta(hours=1)).isoformat(timespec='minutes'),
             'deadline_at': (datetime.utcnow() + timedelta(days=10)).isoformat(timespec='minutes')})
         assert response.status_code == 302, response.get_data(as_text=True)[:400]
@@ -469,7 +502,7 @@ def test_full_two_campus_journey(hub):
         assert other_campus.get(form['document']['file_url']).status_code == 403
         coord_l = login(coord_l, hub, 'coordinator_l')
         assert not FormDraft.query.filter_by(user_id=hub.extra['users']['coordinator_l'],
-                                             key='activity:new').first()
+                                             key=f'activity:new:{lingayen.id}:{lingayen.version}').first()
         assert coord_l.get(f'/api/v1/workspaces/activities?year={YEAR}&compose={urdaneta.id}').status_code == 404
         headers = {'Accept': 'application/json'}
         opened = coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id)}, headers=headers)
@@ -485,7 +518,7 @@ def test_full_two_campus_journey(hub):
         prefill = coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id)})
         assert prefill.status_code == 302
         draft = FormDraft.query.filter_by(user_id=hub.extra['users']['coordinator_l'],
-                                          key='activity:new').first()
+                                          key=f'activity:new:{lingayen.id}:{lingayen.version}').first()
         assert draft.payload['_hub_proposal_id'] == lingayen.id
         assert draft.payload['_hub_campus'] == 'Lingayen'
         assert draft.payload['_hub_unit'] == 'New Extension Unit'
@@ -582,6 +615,14 @@ def test_full_two_campus_journey(hub):
                                                 decided_by_id=hub.extra['users']['coordinator_l']))
         db.session.commit()
         coord_l = login(coord_l, hub, 'coordinator_l')
+        documents = f'/api/v1/workspaces/activities?year={YEAR}&record={incomplete.event_id}&detail=documents'
+        for role in ('coordinator_l', 'director'):
+            viewer = login(hub.test_client(), hub, role)
+            detail = viewer.get(documents).json['selected']['detail_data']
+            assert len(detail['roster']) == 1
+            assert 'external_reference' not in detail['roster'][0]
+            assert bool(detail['upload_url']) == (role == 'coordinator_l')
+        coord_l = login(coord_l, hub, 'coordinator_l')
         assert not reports.attendance_gaps(ended_one.event.id) and not reports.evidence_gaps(
             ended_one.event.id)
         gaps = reports.incomplete_activities(hub.extra['campuses']['Lingayen'].id, YEAR, None)
@@ -591,13 +632,13 @@ def test_full_two_campus_journey(hub):
         incomplete_page = coord_l.get('/hub/reports/incomplete').get_data(as_text=True)
         assert 'Lingayen incomplete session' in incomplete_page
 
-        # Five versioned form templates and per-activity applicability with reasons.
+        # Four versioned form templates and per-activity applicability with reasons.
         director = login(director, hub, 'director')
         for kind in reports.FORM_KINDS:
             assert director.post('/hub/reports/templates', data={
                 'kind': kind, 'title': f'{kind} working form', 'document': pdf(f'{kind}.pdf')},
                 content_type='multipart/form-data').status_code == 302
-        assert EvidenceTemplate.query.count() == 5
+        assert EvidenceTemplate.query.count() == 4
 
         # 8. Reports: exclusions, form decisions, categories 69/82, freezes and corrections.
         coord_l = login(coord_l, hub, 'coordinator_l')

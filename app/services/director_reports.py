@@ -17,7 +17,8 @@ def directory(year, quarter, campus_id, campus_names):
     for row in rows:
         latest[row.reference] = max(latest.get(row.reference, 0), row.version)
     replaced = {row.supersedes_id for row in rows if row.supersedes_id}
-    queued = {row['id'] for row in director_report_review.queue(year, quarter, campus_id)}
+    queued = {row['id']: index for index, row in enumerate(
+        director_report_review.queue(year, quarter, campus_id))}
     packs = ConsolidatedReport.query.filter_by(year=year).order_by(ConsolidatedReport.id.desc()).all()
     membership, packages = {}, []
     for pack in packs:
@@ -63,6 +64,7 @@ def directory(year, quarter, campus_id, campus_names):
             url=url_for('workspaces.reports', tab='reports', year=year, quarter=quarter,
                 campus_id=campus_id or '', record=row.id))
         (current if is_current else history).append(item)
+    current.sort(key=lambda row: queued.get(row['id'], len(queued)))
     campuses = 1 if campus_id else len(campus_names)
     return dict(rows=current, history=history, packages=packages,
         eligible_campuses=len(covered), campus_count=campuses,

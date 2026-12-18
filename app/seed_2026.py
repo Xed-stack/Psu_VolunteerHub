@@ -685,8 +685,6 @@ def seed_year_2026(database):
                 'post_evaluation': {'status': 'required',
                                     'reason': 'Post-activity evaluation is recorded',
                                     'document': form_document},
-                'impact_analysis': {'status': 'not_applicable',
-                                    'reason': 'No impact analysis is required for this activity type'},
                 'terminal_report': {'status': 'required',
                                     'reason': 'Terminal report is the primary accomplishment record',
                                     'document': form_document},
@@ -888,7 +886,6 @@ def _seed_demo_workspaces(year, campuses, coordinators, volunteers, proposals, e
 
         example = events[campus.name][-1]
         for kind, reason in (
-            ('impact_analysis', 'This activity has no scheduled long-term impact study.'),
             ('client_survey', 'No client survey was required for this activity.'),
         ):
             db.session.add(ActivityEvidenceDecision(

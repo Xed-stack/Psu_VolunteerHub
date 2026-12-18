@@ -105,12 +105,95 @@ def test_activity_start_gating_and_prefill(app):
     good = client.post('/hub/activities/new', data={'proposal_id': str(approved.id)})
     assert good.status_code == 302
     draft = FormDraft.query.filter_by(user_id=app.extra['users']['coordinator_a'],
-                                      key='activity:new').first()
+                                      key=f'activity:new:{approved.id}:1').first()
     assert draft.payload['_hub_proposal_id'] == approved.id
     assert draft.payload['_hub_proposal_version'] == 1
     assert draft.payload['conducting_department'] == ['Approved']
     assert draft.payload['title'] == ['Approved proposal']
     assert draft.payload['_proposal'] == approved.document
+
+
+def test_independent_preparation_drafts(app):
+    from io import BytesIO
+    from PIL import Image
+    from urllib.parse import urlsplit
+
+    client = login(app.test_client(), app, 'coordinator_a')
+    first = make_confirmed(app)
+    second = make_confirmed(app, name='Office B')
+    uploads = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'draft-uploads'
+    headers = {'Accept': 'application/json'}
+    for proposal in (first, second):
+        cover = BytesIO()
+        Image.new('RGB', (2, 2)).save(cover, format='PNG')
+        cover.seek(0)
+        response = client.post('/hub/activities/new', headers=headers, data={
+            'proposal_id': proposal.id, 'proposal_version': 1, 'save_draft': 'yes',
+            'title': proposal.department_name, 'cover_image': (cover, f'{proposal.id}.png')})
+        assert response.status_code == 200, response.data
+    rows = client.get('/api/v1/drafts').json['drafts']
+    assert len(rows) == 2
+    for row in rows:
+        query = urlsplit(row['resume_url']).query
+        start = client.get(f'/api/v1/workspaces/activities?{query}').json['start']
+        assert set(start['saved_ids']) == {first.id, second.id}
+        assert start['form']['values']['title'] == [row['title']]
+        assert start['form']['cover'] == f"{start['form']['proposal_id']}.png"
+    assert len(list(uploads.iterdir())) == 2
+    assert client.delete(rows[0]['discard_url']).status_code == 204
+    survivor = FormDraft.query.one()
+    assert survivor.payload['title'] == [rows[1]['title']]
+    assert list(uploads.iterdir()) == [uploads / survivor.payload['_files']['cover_image']['path']]
+    assert (uploads.parent / 'proposals' / 'approved.pdf').exists()
+
+
+def test_legacy_preparation_revision(app):
+    client = login(app.test_client(), app, 'coordinator_a')
+    proposal = make_confirmed(app)
+    proposal.title = 'Approved activity title'
+    legacy = FormDraft(user_id=app.extra['users']['coordinator_a'], campus_id=proposal.campus_id,
+                       key='activity:new', payload={'_hub_proposal_id': proposal.id,
+                       '_hub_proposal_version': 1, 'title': ['Saved work']})
+    db.session.add(legacy)
+    db.session.commit()
+    url = f'/api/v1/workspaces/activities?year={tracking.cycle_for(proposal.call)}&compose={proposal.id}'
+    compose = client.get(url).json['start']['form']
+    assert compose['values']['title'] == ['Saved work']
+    assert compose['approved_values']['title'] == [proposal.title]
+    assert legacy.key == 'activity:new'
+    client.post('/hub/activities/new', data={'proposal_id': proposal.id})
+    assert legacy.key == f'activity:new:{proposal.id}:1'
+    proposal.version = 2
+    db.session.commit()
+    assert client.get(url + '&revision=1').status_code == 409
+    assert client.get(url).json['start']['saved_ids'] == []
+    assert client.post('/hub/activities/new', data={'proposal_id': proposal.id, 'proposal_version': 1}).status_code == 409
+    assert client.post('/hub/activities/new', data={'proposal_id': proposal.id, 'proposal_version': 2}).status_code == 302
+    assert FormDraft.query.count() == 2
+    assert legacy.payload['title'] == ['Saved work']
+
+
+def test_documents_for_ended_activity_with_external_participant(app):
+    from app.models.event import ExternalParticipant, Registration
+
+    link = make_link(app, make_confirmed(app), status='approved')
+    link.event.date = datetime.utcnow() - timedelta(days=2)
+    link.event.end_date = None
+    db.session.commit()
+    path = f'/api/v1/workspaces/activities?year={link.event.date.year}&record={link.event_id}&detail=documents'
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    assert coordinator.get(path).json['selected']['detail_data']['roster'] == []
+    guest = ExternalParticipant(name='Guest', id_number='PRIVATE-EXTERNAL-REFERENCE')
+    db.session.add(Registration(event_id=link.event_id, external_participant=guest, status='confirmed'))
+    db.session.commit()
+    for role in ('coordinator_a', 'director'):
+        viewer = login(app.test_client(), app, role)
+        response = viewer.get(path)
+        assert guest.id_number not in response.text
+        details = response.json['selected']['detail_data']
+        assert details['documents_locked'] and details['roster'][0]['name'] == 'Guest'
+        assert [row['kind'] for row in details['evidence_decisions']
+                if row['status'] == 'required'] == ['post_evaluation', 'terminal_report', 'client_survey']
 
 
 def test_multiple_activities_per_proposal(app):

@@ -70,10 +70,10 @@ def form_failure(event,kind,errors,status=400):
     return redirect(document_url(event.id,view='announcements' if kind=='announcement' else 'documents'))
 
 
-def form_success(event, kind, message, anchor):
+def form_success(event, kind, message, anchor, **metadata):
     flash(message, 'success')
     if request.accept_mimetypes.best == 'application/json':
-        return jsonify(redirect_url=url_for('workspaces.activities', tab='all',
+        return jsonify(**metadata, redirect_url=url_for('workspaces.activities', tab='all',
             year=event.date.year, record=event.id, detail='documents', view='react'))
     return redirect(document_url(event.id, view=kind, page=1, anchor=anchor))
 
