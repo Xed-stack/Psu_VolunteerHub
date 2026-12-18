@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import { SelectEligible } from '../shared/SelectEligible';
 import { Figures } from './Reconciliation';
 import type { Workspace, Report, ActivityRequirement, RecoveryEntries } from './main';
+import { EndorsementSummary, resultRows, missingReasonKinds, reasonFieldId, type EndorsementEdits } from './EndorsementSummary';
 
 const status = (row: Report) => row.status.toLowerCase();
 const released = (row: Report) => ['endorsed', 'submitted'].includes(status(row));
@@ -81,11 +82,45 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   const editable = report?.status === 'Draft';
   const frozen = report && ['endorsed', 'submitted', 'superseded'].includes(status(report));
   const included = report?.items.filter(item => !report.exclusions.some(row => row.activity_id === item.activity_id)) || [];
+  const hasSuggestedResults = report?.reported_volunteer_suggestion != null || !!report?.terminal_actual_suggestion
+    || Object.keys(report?.supporting_suggestions ?? {}).length > 0
+    || (report && resultRows.some(([, key]) => report.expected[key] == null && report.expected_defaults?.[key]));
+  const hasSuggestedItems = included.some(item => report?.terminal_items?.[item.id]);
+  const counts = included.map(item => item.beneficiary_encounters ?? report?.terminal_items?.[item.id]?.encounters);
+  const preview = hasSuggestedItems && report?.preview ? {
+    ...report.preview,
+    conducted_count: included.filter(item => item.conducted || report.terminal_items?.[item.id]?.role === 'conducted').length,
+    participated_count: included.filter(item => item.participated || report.terminal_items?.[item.id]?.role === 'participated').length,
+    beneficiary_encounters: counts.every(value => value != null) ? counts.reduce((sum, value) => sum + value, 0) : null,
+  } : report?.preview;
+  const saveAndEndorse = (dirty || hasSuggestedResults || hasSuggestedItems) && report?.scope === 'quarterly' && Boolean(report.draft_url);
 
   useEffect(() => { setDirty(false); setError(''); failedForm.current = null; }, [report?.id]);
   const recoveryKey = editable && report?.draft_owner && report.draft_revision
     ? ['psu-draft',report.draft_owner,report.id,report.draft_revision].join('-') : '';
   const [backup, setBackup] = useState('');
+  const [endorsementEdits, setEndorsementEdits] = useState<EndorsementEdits | null>(null);
+  const reviewFrame = useRef(0);
+  useLayoutEffect(() => () => cancelAnimationFrame(reviewFrame.current), [report?.draft_revision]);
+
+  function updateEndorsementSummary() {
+    if (report?.scope !== 'quarterly' || !editable) return;
+    cancelAnimationFrame(reviewFrame.current);
+    reviewFrame.current = requestAnimationFrame(() => {
+      if (!root.current || sending.current) return;
+      function editedForm(id: string) {
+        const form = root.current?.querySelector<HTMLFormElement>(`#${id} form[data-inline-dirty="true"]`);
+        return form ? new FormData(form) : undefined;
+      }
+      const activities = new Map<number, FormData>();
+      root.current.querySelectorAll<HTMLFormElement>('form[data-report-item][data-inline-dirty=true]').forEach(form => {
+        activities.set(Number(form.dataset.reportItem), new FormData(form));
+      });
+      setEndorsementEdits({ revision: report?.draft_revision, activities, exclusions: editedForm('cr-exclusions'),
+        additions: editedForm('cr-activities'),
+        results: editedForm('cr-results'), forms: editedForm('cr-forms') });
+    });
+  }
 
   const recovery = useRef({timer: 0, token: null as string | null, pending: Promise.resolve(), restoring: false});
   function sectionName(form: HTMLFormElement) {
@@ -157,19 +192,56 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         const values = entries.get(sectionName(form)) || entries.get(form.action);
         if (!values) continue;
         const fields = new URLSearchParams(values);
+        const savedTerminal = fields.get('terminal_item_source');
+        const changedTerminal = savedTerminal && new FormData(form).get('terminal_item_source') !== savedTerminal;
+        const attendanceSource = form.elements.namedItem('volunteer_attendance_suggestion');
+        const recoveredSource = fields.get('volunteer_attendance_suggestion');
+        if (recoveredSource && recoveredSource === fields.get('actual.reported_volunteers')
+            && (!(attendanceSource instanceof HTMLInputElement) || attendanceSource.value !== recoveredSource)) {
+          fields.delete('actual.reported_volunteers');
+        } else if (attendanceSource instanceof HTMLInputElement && recoveredSource === '') {
+          attendanceSource.value = '';
+        }
+        for (const [name, source] of values) {
+          if (name.endsWith('.suggested') && source) {
+            const kind = name.split('.')[1];
+            const suggestion = report?.reason_suggestions?.[kind];
+            const status = `forms.${kind}.status`;
+            const reason = `forms.${kind}.reason`;
+            if (!suggestion || suggestion.status !== fields.get(status) || suggestion.reason !== source) {
+              fields.delete(status);
+              if (fields.get(reason) === source) fields.delete(reason);
+              continue;
+            }
+            const marker = form.elements.namedItem(name);
+            if (marker instanceof HTMLInputElement) marker.value = source;
+          }
+          const prefix = name.startsWith('evidence_source.') ? 'evidence_source.' : 'terminal_actual_source.';
+          if (!name.startsWith(prefix)) continue;
+          const current = form.elements.namedItem(name);
+          if (source && (!(current instanceof HTMLInputElement) || current.value !== source)) {
+            fields.delete(`actual.${name.slice(prefix.length)}`);
+          } else if (current instanceof HTMLInputElement && !source) {
+            current.value = '';
+          }
+        }
         for (const input of [...form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select')]) {
           if (!input.name || ['file','hidden'].includes(input.type)) continue;
+          if (changedTerminal && (input.name === 'conducted' || input.name === 'participated'
+              || input.name.endsWith('.beneficiary_encounters'))) continue;
           if (input instanceof HTMLInputElement && input.type === 'checkbox') {
             input.checked = fields.getAll(input.name).includes(input.value);
           } else if (fields.has(input.name)) {
             input.value = fields.get(input.name)!;
-            if (input.name.endsWith('.reuse')) input.dispatchEvent(new Event('change', {bubbles:true}));
+            if (input.name.endsWith('.reuse') || input.name.endsWith('.status'))
+              input.dispatchEvent(new Event('change', {bubbles:true}));
           }
         }
         form.dataset.inlineDirty = String(formSignature(form) !== originals.current.get(form));
         if (form.action.endsWith('/include-activities')) form.querySelector('input[name=activity_id]')?.dispatchEvent(new Event('input', {bubbles:true}));
       }
       setDirty(!!root.current.querySelector('form[data-inline-dirty=true]'));
+      updateEndorsementSummary();
       setBackup('Recovered private edits. Check your selections and reselect any uploads before saving.');
       if (saved) queueMicrotask(backupDraft);
     } catch { setBackup('Could not recover private edits.'); }
@@ -234,8 +306,16 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     form.dataset.inlineDirty = String(formSignature(form) !== originals.current.get(form));
     if (form.closest('.cr-preparation') && !recovery.current.restoring) queueMicrotask(backupDraft);
     setSuccess('');
-    if (input.validity?.valid) { input.removeAttribute('aria-invalid'); input.parentElement?.querySelector('.cr-field-error')?.remove(); input.removeAttribute('aria-describedby'); }
+    if (input.validity?.valid) {
+      input.removeAttribute('aria-invalid');
+      const errorNote = input.parentElement?.querySelector('.cr-field-error');
+      if (errorNote) {
+        errorNote.remove();
+        if (input.getAttribute('aria-describedby') === errorNote.id) input.removeAttribute('aria-describedby');
+      }
+    }
     setDirty(!!root.current?.querySelector('form[data-inline-dirty=true]'));
+    if (form.closest('#cr-results, #cr-forms, #cr-exclusions, #cr-activities, [data-report-item]')) updateEndorsementSummary();
   }
   function prepare(form: HTMLFormElement, submitter?: HTMLElement | null) {
     failedForm.current = form;
@@ -259,23 +339,50 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     if (form.action.endsWith('/endorse') && dirty) { setError('Save all changed preparation sections before endorsing.'); return; }
     return {form, body};
   }
-  async function save(form?: HTMLFormElement, submitter?: HTMLElement | null) {
+  async function save(form?: HTMLFormElement, submitter?: HTMLElement | null, endorse = false) {
     if (sending.current) return;
     const batch = !form || !!form.closest('.cr-preparation');
     const forms = !batch && form ? [form] : [...root.current!.querySelectorAll<HTMLFormElement>('.cr-preparation form[data-inline-dirty=true]')];
-    if (batch && form && !forms.length) forms.push(form);
+    if (endorse && hasSuggestedResults) {
+      const results = root.current?.querySelector<HTMLFormElement>('#cr-results form');
+      if (results && !forms.includes(results)) forms.push(results);
+    }
+    if (!form && hasSuggestedItems) {
+      const exclusions = forms.find(section => section.closest('#cr-exclusions'));
+      const excluded = new FormData(exclusions).getAll('exclusion.activity_id').map(Number);
+      for (const item of included) {
+        if (excluded.includes(item.activity_id)) continue;
+        const section = root.current?.querySelector<HTMLFormElement>(`form[data-report-item="${item.id}"][data-suggested]`);
+        if (section && !forms.includes(section)) forms.push(section);
+      }
+    }
+    if (batch && form && (!forms.length || (form.dataset.suggested && !forms.includes(form)))) forms.push(form);
     const requests = [];
     for (const section of forms) {
       const request = prepare(section, submitter);
-      if (!request) return;
+      if (!request) {
+        if (endorse) failedForm.current = null;
+        return;
+      }
       requests.push(request);
     }
     if (!requests.length) return;
+    if (endorse && report) {
+      const formEdits = requests.find(request => sectionName(request.form) === 'forms')?.body;
+      const missing = missingReasonKinds(report, formEdits);
+      if (missing.length) {
+        failedForm.current = null;
+        setError(`Add ${missing.length === 1 ? 'a reason' : 'reasons'} for ${missing.map(kind => report.form_labels[kind]).join(', ')} before endorsing.`);
+        document.getElementById(reasonFieldId(missing[0]))?.focus();
+        return;
+      }
+    }
     const body = batch ? new FormData() : requests[0].body;
     const action = batch ? report!.draft_url! : requests[0].form.action;
     if (batch) {
       body.set('csrf_token', csrf);
       body.set('revision', report!.draft_revision!);
+      if (endorse) body.set('endorse_after_save', '1');
       for (const request of requests) {
         const section = sectionName(request.form);
         body.append('section', section);
@@ -310,12 +417,18 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       setSuccess(result.status === 'endorsed' ? 'Endorsed and frozen' : action.endsWith('/revise') ? 'Revised draft opened' : 'Changes saved');
       const next = new URL(location.href);
       next.searchParams.set('record', String(result.record_id || new URL(result.redirect_url, location.href).searchParams.get('record')));
+      if (action === new URL(prep?.quarterly_url || '', location.href).href)
+        next.searchParams.set('quarter', String(body.get('quarter')));
       next.searchParams.delete('rtab');
       if (next.href !== location.href) {
         window.history.pushState(null, '', next); window.dispatchEvent(new PopStateEvent('popstate'));
       }
       onRefresh();
     } catch (failure) {
+      if (endorse) {
+        failedForm.current = null;
+        requestAnimationFrame(backupDraft);
+      }
       setError(failure instanceof TypeError ? 'Could not reach the server. Check your connection and retry.' : (failure as Error).message);
       requestAnimationFrame(() => feedback.current?.focus());
     } finally { sending.current = false; setBusy(false); if (batch && failedForm.current) requestAnimationFrame(backupDraft); }
@@ -334,7 +447,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       {rows.length ? rows.map(row => <tr key={row.id} className={report?.id === row.id ? 'is-selected' : ''}><th scope="row"><a href={link(row.id)}>{row.reference}</a></th><td>{row.scope === 'project' ? row.title : `${row.quarter ? `Q${row.quarter}` : 'Annual'} ${row.year}`} · {row.campus}</td>
         <td>v{row.version}<small>{status(row) === 'superseded' ? 'Historical version' : row.replaces_version ? `Replaces v${row.replaces_version}` : status(row) === 'returned' ? 'Returned · Read-only' : status(row) === 'draft' ? 'Current draft' : 'Endorsed · Read-only'}</small></td>
         <td><span className={`cr-badge ${released(row) ? 'is-ok' : status(row) === 'returned' ? 'is-error' : ''}`}>{row.status}</span></td><td>{row.item_count} included{row.exclusion_count ? ` · ${row.exclusion_count} excluded` : ''}</td>
-        <td>{status(row) === 'returned' && !row.revised_draft && row.revise_url ? mutation(row.revise_url, 'Fix and resubmit') : <a className={`cr-button ${status(row) === 'draft' ? 'cr-primary' : status(row) === 'returned' ? 'is-warning' : ''}`} href={link(row.revised_draft?.id || row.id)}>{status(row) === 'draft' ? row.replaces_version ? `Fix and resubmit (v${row.version})` : 'Resume draft' : status(row) === 'returned' ? row.revised_draft ? `Fix and resubmit (v${row.revised_draft.version})` : 'Review return' : status(row) === 'superseded' ? 'View historical version' : 'View endorsed version'}</a>}</td></tr>) : <tr><td colSpan={6}>No reports for this section in {year}.</td></tr>}
+        <td>{status(row) === 'returned' && !row.revised_draft && row.revise_url ? mutation(row.revise_url, 'Start correction') : <a className={`cr-button ${status(row) === 'draft' ? 'cr-primary' : status(row) === 'returned' ? 'is-warning' : ''}`} href={link(row.revised_draft?.id || row.id)}>{status(row) === 'draft' ? row.replaces_version ? 'Open correction draft' : 'Resume draft' : status(row) === 'returned' ? row.revised_draft ? `Fix and resubmit (v${row.revised_draft.version})` : 'Review return' : status(row) === 'superseded' ? 'View historical version' : 'View endorsed version'}</a>}</td></tr>) : <tr><td colSpan={6}>No reports for this section in {year}.</td></tr>}
     </tbody></table></div>;
   }
   const prep = data.preparation;
@@ -342,7 +455,8 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     (type === 'quarterly' && row.quarter === (quarter || 4))) || [];
   return <div ref={root} className="cr-workspace" onSubmitCapture={submit} onInputCapture={markDirty} onChangeCapture={markDirty}>
     <header><p>{data.campus_name} · {year} reporting year</p><h1>Reports &amp; analytics</h1><p>Manage {data.campus_name} accomplishment reports, endorse versions, and inspect annual report history separately.</p></header>
-    <nav className="cr-tabs" aria-label="Report sections"><a href={backUrl} aria-current="page">Reports</a><a href={data.analytics_url}>Analytics</a></nav>
+    <nav className="cr-tabs" aria-label="Report sections"><a href={backUrl} aria-current="page">Reports</a><a href={data.analytics_url}>Analytics</a>
+      {data.templates_url && <a href={data.templates_url}>Forms</a>}</nav>
     {prep && <section className="cr-create"><div className="cr-section-head"><div><h2>Create campus report</h2><p>Target period: {year} · {type === 'quarterly' ? period : type === 'annual' ? 'Full year' : 'Project'}. Selecting a type previews its scope without creating a draft.</p></div>
       {draft ? <a className="cr-button cr-primary" href={link(draft.id)}>Resume {type === 'quarterly' ? period : 'annual'} draft</a>
         : existingAnnual ? <a className="cr-button cr-primary" href={link(existingAnnual.id)}>Open annual report</a>
@@ -375,7 +489,14 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       <h2>{report.title}</h2><p>{report.quarter ? `Q${report.quarter}` : report.scope === 'project' ? 'Project' : 'Annual'} {report.year} · {report.campus} · {included.length} included{report.replaces_version ? ` · Replaces v${report.replaces_version}` : ''}</p><span className="cr-badge">List filter preserved: {year} · {period}</span><p className="cr-record-deadline">Report deadline: {report.deadline.label}{report.deadline.reference ? ` · ${report.deadline.reference}` : ''}</p></header>
       {error && <div ref={feedback} tabIndex={-1} className="cr-notice is-error" role="alert">{error}{failedForm.current && <button type="button" className="cr-button" disabled={busy} onClick={()=>void save(failedForm.current!)}>Retry</button>}</div>}
       {busy && <div role="status" className="cr-notice">Saving… Duplicate submissions are disabled until completion.</div>}
-      {report.return_reason && <section className="cr-notice is-error"><h3>{editable ? 'Original Director return reason' : 'Director return reason (historical record)'}</h3><p>{report.return_reason}</p></section>}
+      {report.return_reason && <section className="cr-notice is-error cr-correction-note">
+        <h3>{editable ? 'Original Director return reason' : 'Director return reason (historical record)'}</h3>
+        <p>{report.return_reason}</p>
+        {editable && <div className="cr-correction-links">
+          <a className="cr-button" href="#cr-results">Edit results</a>
+          <a className="cr-button" href="#cr-forms">Edit attachments</a>
+        </div>}
+      </section>}
       {frozen ? <div className="cr-notice is-ok">{status(report)==='superseded' ? 'Historical version — read-only.' : 'Endorsed & frozen — read-only.'} Saved figures and evidence references are retained.</div> : editable && <section id="cr-checks" tabIndex={-1}><h3>Readiness &amp; evidence checks</h3><ul className="cr-checks">{checks.map((check,index) => <li key={index} className={check.ok ? 'is-ok' : 'is-warning'}><span>{check.ok ? '✓' : '○'} {check.label}</span><a href={check.section === 'activities' ? '#cr-requirements' : `#cr-${check.section}`}>Open {check.section}</a></li>)}</ul>
         <div id="cr-requirements" className="cr-requirements" tabIndex={-1}>
           <Requirements rows={requirements} />
@@ -401,17 +522,34 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         {editor}
         <section id="cr-activities"><h3>Include additional ready activities</h3>{report.include_url && (report.eligible_activities.length ? <ActivitySelection key={report.draft_revision} report={report} csrf={csrf} /> : <p>No additional ready activities in this quarter.</p>)}<a href={`/workspaces/activities?year=${report.year}&view=react`}>Review campus activities</a></section>
         <section className="report-preview" id="cr-preview" tabIndex={-1} aria-live="polite">
-          <h3>Endorsement preview</h3>
-          {dirty ? <p>Save changes to refresh the totals.</p> : report.preview && <>
-            <Figures totals={report.preview} excluded={report.exclusions.length} />
+          <h3>Activity totals</h3>
+          {dirty ? <p>Save changes to refresh the totals.</p> : preview && <>
+            {hasSuggestedItems && <p>These totals include editable suggestions from verified terminal reports.</p>}
+            <Figures totals={preview} excluded={report.exclusions.length} />
             {report.exclusions.map(row => <p key={row.activity_id}>Excluded · {report.items.find(item => item.activity_id === row.activity_id)?.title || row.activity_id} — {row.reason}</p>)}
             {report.attendance_lock_ms != null && <p>Attendance can still change until midnight Philippine time.</p>}
           </>}
           {checks.some(check => !check.ok) && <a className="cr-preview-link" href="#cr-checks">Review outstanding checks</a>}
         </section>
-        <div className="cr-endorse">{dirty && <button type="button" className="cr-button" disabled={busy} onClick={() => void save()}>Save all changes</button>}<p>{checks.every(check=>check.ok) && !dirty ? 'Saved draft is ready for endorsement. Endorsement freezes this version.' : 'Endorsement blocked: save changes and resolve the readiness checks above.'}</p>{report.actions.endorse && mutation(report.actions.endorse, report.replaces_version ? 'Resubmit revised report' : 'Endorse report', dirty || !checks.length || checks.some(check=>!check.ok))}</div>
       </fieldset>}
-      {status(report)==='returned' && <div className="cr-notice"><p>This returned version is read-only. Correct and save a revised draft, then endorse it separately.</p>{report.revised_draft ? <a className="cr-button cr-primary" href={link(report.revised_draft.id)}>Fix and resubmit (v{report.revised_draft.version})</a> : report.actions.revise && mutation(report.actions.revise,'Fix and resubmit')}</div>}
+      {editable && report.scope === 'quarterly' && report.actions.endorse &&
+        <EndorsementSummary report={report} edits={endorsementEdits} />}
+      {editable && <div className="cr-endorse">
+        <p id="cr-endorse-scope">{saveAndEndorse && report.actions.endorse
+          ? `Save & endorse checks readiness and freezes ${report.reference} v${report.version} for Director review.`
+          : checks.length > 0 && checks.every(check => check.ok) && !dirty
+            ? 'Saved draft is ready for endorsement. Endorsement freezes this version.'
+            : 'Resolve the readiness checks and save any edits before endorsing.'}</p>
+        <div className="cr-endorse-actions">
+          {dirty && <button type="button" className="cr-button" disabled={busy} onClick={() => void save()}>Save all changes</button>}
+          {report.actions.endorse && (saveAndEndorse
+            ? <button type="button" className="cr-primary" disabled={busy} aria-describedby="cr-endorse-scope"
+                onClick={() => void save(undefined, undefined, true)}>{busy ? 'Saving…' : 'Save & endorse'}</button>
+            : mutation(report.actions.endorse, report.replaces_version ? 'Resubmit revised report' : 'Endorse report',
+              dirty || !checks.length || checks.some(check => !check.ok)))}
+        </div>
+      </div>}
+      {status(report)==='returned' && <div className="cr-notice"><p>This returned version is read-only. Open a private correction draft and endorse it after reviewing your changes.</p>{report.revised_draft ? <a className="cr-button cr-primary" href={link(report.revised_draft.id)}>Open correction draft (v{report.revised_draft.version})</a> : report.actions.revise && mutation(report.actions.revise, 'Start correction')}</div>}
       <details className="cr-history"><summary>Version history &amp; endorsement record</summary><p>Endorsed by {report.endorsed_by || 'Not recorded'} · {report.endorsed_on ? new Intl.DateTimeFormat('en-PH',{dateStyle:'medium'}).format(new Date(report.endorsed_on)) : 'No endorsement date recorded'}</p>{table(directory.filter(row=>row.reference===report.reference),'Report versions')}</details>
     </section> : <section className="cr-placeholder"><h2>Select a report to open its details.</h2><p>Choose a quarterly, annual, project or historical report above.</p><span className="cr-badge">List filter: {year} · {period}</span></section>}
     {!report && error && <div ref={feedback} className="cr-notice is-error" role="alert" tabIndex={-1}>{error}{failedForm.current && <button className="cr-button" onClick={()=>void save(failedForm.current!)} disabled={busy}>Retry</button>}</div>}

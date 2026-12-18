@@ -27,6 +27,9 @@ def test_distinct_campus_coverage_excludes_private_and_historical_versions(app):
     assert result['eligible_versions'] == 2
     assert result['without_eligible'] == result['campus_count'] - 1
     assert {row['id'] for row in result['rows']} == {current.id, another.id, returned.id}
+    queue = client.get('/api/v1/workspaces/report-review?year=2026&quarter=4').json['queue']
+    assert [row['id'] for row in result['rows'] if row['awaiting_review']] == [
+        row['id'] for row in queue] == [current.id, another.id]
     assert [row['id'] for row in result['history']] == [old.id]
     assert private.id not in {row['id'] for row in result['rows']}
     assert next(row for row in result['rows'] if row['id'] == returned.id)['status'] == 'Returned for correction'

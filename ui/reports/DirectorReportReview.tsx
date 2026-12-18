@@ -19,7 +19,7 @@ type Review = { id: number; reference: string; version: number; title: string; c
   results: Record<string, number | null>; actual: Record<string, string>; expected: Record<string, string>;
   export_urls: Partial<Record<'pdf' | 'xlsx', string>> };
 type Payload = { selected: Review | null; queue: Array<{id: number; reference: string; version: number}>;
-  year: number; quarter: number; campus_id: number | null };
+  year: number; quarter: number; campus_id: number | null; analytics_url: string | null };
 type Filters = { year: string; quarter: string; campus: string; record: string };
 const display = (value: unknown) => value == null || value === '' ? 'Not recorded' : typeof value === 'number' ? value.toLocaleString('en-PH') : String(value);
 function date(value: string | null, time = false) {
@@ -140,7 +140,8 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
   }
 
   const position = data?.queue.findIndex(row => row.id === selected?.id) ?? -1;
-  const next = data?.queue.find((row, index) => row.id !== selected?.id && index > position) || data?.queue.find(row => row.id !== selected?.id);
+  const next = position >= 0 ? data?.queue[position + 1]
+    : returned && selected ? data?.queue.find(row => row.id > selected.id) : undefined;
   const state = selected?.status === 'endorsed' ? 'Campus-endorsed · Awaiting Director review'
     : returned ? 'Returned for correction' : selected?.status === 'superseded' ? 'Superseded · Historical version' : 'Onward submission recorded';
   const findings = selected?.findings || [];
@@ -155,7 +156,9 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
   return <div className="drr" aria-busy={saving || !data && !loadError}>
     <div className="drr-top"><a className="drr-button is-quiet" href={backUrl} data-inline-scroll="restore" aria-disabled={saving || undefined}>← Back to review queue</a>
       <nav aria-label="Breadcrumb">Home / Reports &amp; Analytics / {period} · Awaiting review / <span className="drr-ref">{selected?.reference || 'Queue'}</span></nav>
-      <Badge>{data ? queueCount : 'Loading review…'}</Badge></div>
+      <Badge>{data ? queueCount : 'Loading review…'}</Badge>
+      {!returned && next && !saving && !queueError &&
+        <a className="drr-button" href={recordUrl(next.id)}>Next report</a>}</div>
     {loadError ? <section className="drr-banner is-error" role="alert"><div><h1>Report review unavailable</h1><p>{loadError}</p></div>
       <button className="drr-button" onClick={() => setRefresh(n => n + 1)}>Retry loading review</button></section>
       : !data ? <section className="drr-panel" role="status">Loading campus report review…</section>
@@ -181,7 +184,12 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <Badge tone={returned ? 'warning' : ''}>{state}</Badge><Badge tone={count ? 'error' : 'success'}>{count ? returned ? 'Historical review findings' : 'Review findings unresolved' : selected.can_consolidate ? 'Ready for consolidation' : 'Frozen version'}</Badge></div>
             <h1>{selected.scope === 'project' ? selected.title : `${selected.campus} ${selected.quarter ? `Q${selected.quarter} ` : 'Annual '}${selected.year} Campus Accomplishment Report`}</h1>
             <p>Campus version endorsed by {selected.endorsed_by || 'Not recorded'} · {date(selected.endorsed_on)}
-              {selected.deadline.label && <> · {selected.deadline.label}{selected.deadline.reference ? ` (${selected.deadline.reference})` : ''}</>}</p></header>
+              {selected.deadline.label && <> · {selected.deadline.label}{selected.deadline.reference ? ` (${selected.deadline.reference})` : ''}</>}</p>
+            {data.analytics_url && <div className="drr-actions drr-report-links">
+              <a className="drr-button is-quiet" href={data.analytics_url} aria-disabled={saving || undefined}>
+                Open {selected.quarter ? `Q${selected.quarter} ` : ''}{selected.year} analytics
+              </a>
+            </div>}</header>
           <p className="drr-lock"><span aria-hidden="true">▣</span> This campus version is frozen. Review findings identify corrections for a new version; they do not alter this saved report or its frozen evidence.</p>
           {selected.revision && <section className="drr-subpanel" aria-labelledby="revision-heading">
             <h2 id="revision-heading">Changes since v{selected.revision.version} ({selected.revision.rows.length})</h2>
@@ -209,7 +217,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
         : <section className="drr-panel"><h2>Director actions</h2><p>The Coordinator has already endorsed and frozen this campus version. Continue to the University Consolidation Package when ready, or return this report for a revised Coordinator draft.</p>
           <Badge tone={selected.can_consolidate ? 'success' : 'error'}>{selected.can_consolidate ? 'Ready for consolidation' : 'Not ready for consolidation'}</Badge>
           <div className="drr-decision-grid"><section className="drr-subpanel drr-continue"><h3>A. Continue to consolidation</h3>
-            <p>{selected.can_consolidate ? 'Opens the University Consolidation Package, where campus inclusion and package endorsement are handled separately. Opening consolidation does not automatically include, approve, or endorse this campus report.' : selected.consolidation_note || 'Inspect the saved findings before including this version. Corrections belong in a revised campus draft.'}</p>
+            <p>{selected.can_consolidate ? 'Choose which campus reports to include on the next screen. Opening the package leaves this report unchanged.' : selected.consolidation_note || 'Inspect the saved findings before including this version. Corrections belong in a revised campus draft.'}</p>
             {selected.can_consolidate && !saving ? <a className="drr-button" href={consolidation.toString()}>Continue to consolidation</a> : <button className="drr-button" disabled>Continue to consolidation</button>}</section>
             <section className="drr-subpanel"><h3 id="drr-return-title">B. Return for correction</h3>
               {selected.return_url ? <><p>Returning notifies the Coordinator to create a revised draft while this original frozen version remains preserved in history.</p>

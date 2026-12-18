@@ -1,9 +1,10 @@
 from copy import deepcopy
+from urllib.parse import parse_qs, urlsplit
 
 from tests.test_consolidated_reports import app, login, make_event, make_report
 from app.models import db
 from app.models.event import Attendance, Registration
-from app.models.simple_hub import ConsolidatedReport, WorkflowAction
+from app.models.simple_hub import ConsolidatedReport, HubReport, WorkflowAction
 from app.models.notification import Notification
 
 
@@ -97,6 +98,44 @@ def test_return_server_validation_and_private_draft_access(app):
     client = login(app.test_client(), app, 'volunteer')
     assert review(client).status_code == 403
     assert review(login(app.test_client(), app)).status_code == 401
+
+
+def test_correction_handoff_labels_and_private_draft(app):
+    report = make_report(app, status='endorsed')
+    director = login(app.test_client(), app, 'director')
+    reason = 'Clarify the actual results and terminal report.'
+    assert director.post(f'/hub/reports/{report.id}/return', data={'note': reason}).status_code == 302
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    inbox = coordinator.get('/notifications').get_data(as_text=True)
+    assert 'Review correction request' in inbox and reason in inbox
+    home = '/workspaces/home?year=2026&quarter=4'
+    before = coordinator.get(home).get_data(as_text=True)
+    assert 'Start correction' in before and 'Create a private revised draft' in before
+    assert reason in before
+    detail = f'/workspaces/reports?tab=reports&year=2026&quarter=4&record={report.id}'
+    assert coordinator.get(detail).status_code == 200
+    assert report.status == 'returned'
+    assert HubReport.query.filter_by(replaces_id=report.id).count() == 0
+    response = coordinator.post(f'/hub/reports/{report.id}/revise', headers={'Accept': 'application/json'})
+    assert response.status_code == 200
+    revised_id = response.json['record_id']
+    assert 'Open correction draft' in coordinator.get(home).get_data(as_text=True)
+    selected = coordinator.get(f'/api/v1/workspaces/reports?year=2026&quarter=4&record={revised_id}').json['selected']
+    assert selected['status'] == 'Draft' and selected['return_reason'] == reason
+    director = login(director, app, 'director')
+    assert director.get(f'/hub/reports/{revised_id}').status_code == 403
+
+
+def test_director_review_links_to_report_period_and_selected_campus(app):
+    report = make_report(app, status='endorsed')
+    client = login(app.test_client(), app, 'director')
+    path = f'/api/v1/workspaces/report-review?year=2026&quarter=0&record={report.id}'
+    scope = parse_qs(urlsplit(client.get(path).json['analytics_url']).query)
+    assert scope == {'tab': ['analytics'], 'year': [str(report.year)],
+                     'quarter': [str(report.quarter)]}
+    campus_id = app.extra['campus_a']
+    scoped = parse_qs(urlsplit(client.get(f'{path}&campus_id={campus_id}').json['analytics_url']).query)
+    assert scoped == {**scope, 'campus_id': [str(campus_id)]}
 
 
 def test_queue_filters_and_package_inclusion_are_real_and_read_only(app):

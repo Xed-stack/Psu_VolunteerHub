@@ -110,7 +110,8 @@ def test_workspace_primary_action_and_registration_isolation(client, actors, mon
     assert selected['detail_data']['can_edit']
     clock = event.end_date.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
     selected = activity()
-    assert selected['readiness']['action'] == 'Review attendance'
+    assert selected['readiness']['action'] == 'Complete evidence'
+    assert selected['workflow']['attendance_missing'] == 0
     assert selected['readiness']['attendance_transition_ms'] is None
     assert selected['workflow']['attendance_url']
     assert not selected['detail_data']['can_edit']

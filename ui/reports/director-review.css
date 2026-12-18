@@ -29,6 +29,7 @@
 .drr-panel { padding:24px; background:#fff; border:1px solid #c2c6d4; border-radius:12px; margin-bottom:16px; min-width:0; scroll-margin-top:24px; }
 .drr-report-header { padding-bottom:16px; border-bottom:1px solid #c2c6d4; }
 .drr-report-header p { margin-bottom:0; }
+.drr-report-links { margin-top:12px; }
 .drr-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; }
 .drr-ref { font-family:ui-monospace,Consolas,monospace; color:#00408b; font-size:12px; }
 .drr-badge { display:inline-block; background:#d8e2ff; color:#001a41; padding:3px 6px; border-radius:3px; font-size:12px; line-height:1.35; font-weight:600; }

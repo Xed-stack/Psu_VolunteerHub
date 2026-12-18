@@ -102,9 +102,10 @@ export function DirectorReportsBoard({data,filters,apply}:{data:Workspace;filter
   return <div className="rp-board rp-aligned">
     <header className="rp-head"><div><p className="rp-eyebrow">{scope} · {filters.year} reporting year</p><h1>Reports &amp; analytics</h1>
       <p>Review campus-endorsed reports and track their exact inclusion in university consolidation packages.</p></div>
-      {nextReview?<a className="rp-primary" href={reportUrl(nextReview)} onClick={()=>remember(nextReview.id)}>Review next campus report</a>
+      {nextReview?<a className="rp-primary" href={reportUrl(nextReview)} onClick={()=>remember(nextReview.id)}>Start report review</a>
         :<a className="rp-primary" href={packageUrl(draft||official)} onClick={()=>remember()}>Open consolidation</a>}</header>
-    <nav className="rp-tabs" aria-label="Report sections"><a href={listUrl().toString()} aria-current="page">Reports</a><a href={listUrl('analytics').toString()} onClick={()=>remember()}>Analytics</a><a href={packageUrl()} onClick={()=>remember()}>Consolidation</a></nav>
+    <nav className="rp-tabs" aria-label="Report sections"><a href={listUrl().toString()} aria-current="page">Reports</a><a href={listUrl('analytics').toString()} onClick={()=>remember()}>Analytics</a><a href={packageUrl()} onClick={()=>remember()}>Consolidation</a>
+      {data.templates_url && <a href={data.templates_url} onClick={()=>remember()}>Forms</a>}</nav>
     <form className="rp-filters" onSubmit={apply} aria-label="Report filters">
       <label htmlFor="director-report-year">Year<input id="director-report-year" name="year" autoComplete="off" type="number" min="2000" max="9998" required defaultValue={filters.year}/></label>
       <div className="rp-filter-field"><label htmlFor="director-report-period">Period</label><select id="director-report-period" name="quarter" defaultValue={filters.quarter}><option value="0">Full year</option>{[1,2,3,4].map(q=><option value={q} key={q}>Q{q} ({['Jan–Mar','Apr–Jun','Jul–Sep','Oct–Dec'][q-1]})</option>)}</select></div>

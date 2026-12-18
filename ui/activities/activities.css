@@ -50,6 +50,7 @@
 .ac-source .pdf-preview { max-height: 52vh; overflow: auto; }
 .ac-compare .ac-form-card > p, .ac-source details > p { margin: 4px 0 12px; font-size: .9rem; line-height: 1.5; }
 .ac-field-review { padding: 12px 14px 6px; color: var(--navy); background: #f4f7fc; border-left: 3px solid var(--gold); font-size: .9rem; }
+.ac-field-review .ac-proposal-matches { margin: 0 0 8px; }
 .ac-field-review ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; }
 .ac-field-review button { min-height: 44px; text-align: left; padding: 0; background: transparent; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ac-compare :is(a, summary, button, input, textarea, select):focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
@@ -192,6 +193,8 @@
 .ev-document-content iframe{width:100%;min-height:480px;flex:1;border:1px solid var(--line);background:#f5f6fa}
 .ev-document-fallback{padding:20px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font:400 13px/20px Inter,sans-serif}
 .ev-document-dialog>footer{justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--line);border-bottom:0}
+.ev-document-review-actions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+.ev-document-dialog>footer .ev-document-review-actions .ev-small-button{min-height:44px;white-space:normal}
 .ev-document-dialog :is(button,a):focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .ev-na-dialog h2{margin:0;color:var(--ink);font:700 16px/24px Inter,sans-serif}
 .ev-na-dialog p{margin:2px 0 14px;color:var(--muted);font:400 12px/18px Inter,sans-serif}

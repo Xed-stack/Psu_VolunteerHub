@@ -52,7 +52,8 @@ def test_cancelled_activity_has_no_delivery_actions_and_is_not_ready(app):
     assert other.get(f'/api/v1/workspaces/activities?year=2026&record={event.id}').status_code == 404
 
 
-def test_missing_attendance_and_evidence_have_distinct_destinations(app):
+def test_missing_attendance_and_evidence_have_distinct_destinations(app, monkeypatch):
+    monkeypatch.setitem(app.config, 'ATTENDANCE_DEFAULTS_EFFECTIVE_FROM', '2026-12-01T00:00:00+08:00')
     event = make_event(app, attendance=False, evidence=False)
     client = login(app.test_client(), app, 'coordinator_a')
     url = f'/api/v1/workspaces/activities?year=2026&record={event.id}'
@@ -114,3 +115,26 @@ def test_edit_snapshot_keeps_real_values_and_existing_permission_rules(app):
     assert client.post(frozen['action'], data={}, headers={'Accept': 'application/json'}).status_code == 409
     other = login(app.test_client(), app, 'coordinator_b')
     assert other.get(url).status_code == 404
+
+
+def test_report_handoff_distinguishes_draft_and_frozen_membership(app):
+    from tests.test_consolidated_reports import make_report
+    from app.services.hub_reports import build_frozen
+
+    included = make_event(app)
+    late = make_event(app)
+    report = make_report(app, events=[included])
+    client = login(app.test_client(), app, 'coordinator_a')
+
+    def readiness(event):
+        url = f'/api/v1/workspaces/activities?year=2026&record={event.id}&detail=results'
+        return client.get(url).json['selected']['readiness']
+
+    assert readiness(included)['report_label'] == 'Open draft'
+    assert readiness(late)['report_label'] == 'Add to draft'
+    report.status = 'endorsed'
+    report.frozen = build_frozen(report)
+    db.session.commit()
+    assert 'included in the frozen' in readiness(included)['report_note']
+    assert 'outside the frozen' in readiness(late)['report_note']
+    assert readiness(late)['report_label'] == 'View frozen report'

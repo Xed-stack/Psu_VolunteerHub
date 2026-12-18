@@ -9,6 +9,8 @@ import { CoordinatorReports } from './CoordinatorReports';
 import './coordinator.css';
 import { DirectorReportReview } from './DirectorReportReview';
 import { DirectorReportsBoard, type DirectorDirectory } from './DirectorReportsBoard';
+import { additionalActualResults, expectedValue, reasonFieldId, resultRows } from './EndorsementSummary';
+import { MatchingReasons } from './MatchingReasons';
 
 export type RecoveryEntries = [string, [string, string][]][];
 export type Report = {
@@ -28,12 +30,20 @@ export type ReportSelection = Report & {
   preview?: import('./Reconciliation').Totals;
   requirements?: ActivityRequirement[];
   expected_defaults?: Record<string, string>; recorded_present?: number | null;
+  reported_volunteer_suggestion?: number | null;
+  supporting_suggestions?: Record<string, { value: string; source_id: string; label: string; kind: string }>;
+  terminal_items?: Record<number, { source_id: string; label: string; role?: 'conducted' | 'participated'; encounters?: number }>;
+  terminal_actual_suggestion?: { source_id: string; label: string; values: Record<string, string> };
+  expected_sources?: string[];
+  reason_suggestions?: Record<string, { status: string; reason: string; activities: number }>;
   reuse_options?: Record<string, Array<{id: string; label: string}>>;
+  terminal_attachment_source?: string | null;
+  terminal_report_suggestion?: string | null;
   form_statuses: Record<string, { status?: string; reason?: string }>;
   form_kinds: string[]; form_labels: Record<string, string>;
   form_urls: Record<string, { view: string; download: string; name: string }>;
   frozen: Record<string, any>; exclusions: Array<{ activity_id: number; reason: string }>;
-  items: Array<{ id: number; activity_id: number; reference: string; title: string; category: string;
+  items: Array<{ id: number; activity_id: number; impact_review_date?: string | null; reference: string; title: string; category: string;
     conducted: boolean; participated: boolean; beneficiary_encounters: number | null;
     distinct_person_supported: boolean; category_codes: string[]; save_url: string; unit?: string | null; readiness_note?: string | null; activity_url?: string; evidence_versions?: Record<string, {name?: string; version?: number}> }>;
   category_groups: Array<{ code: string; label: string; items: Array<{ code: string; label: string }> }>;
@@ -567,50 +577,136 @@ function ReportDetail({ report, csrf }: { report: ReportSelection; csrf: string 
   </section>;
 }
 
+function ImpactReview({ item }: { item: ReportSelection['items'][number] }) {
+  return <button type="button" className="reports-button cr-impact-review" onClick={event => {
+    const form = event.currentTarget.form;
+    const field = form?.elements.namedItem('actual.recommendations');
+    if (!(field instanceof HTMLInputElement)) return;
+    const note = `Assess the impact of ${item.title} on ${item.impact_review_date}.`;
+    field.focus();
+    if (field.value.includes(note)) return;
+    const previous = field.value.trim();
+    const value = previous ? previous + (/[.!?]$/.test(previous) ? ' ' : '. ') + note : note;
+    if (value.length > field.maxLength) {
+      field.setCustomValidity('Shorten the recommendation to fit the five-year follow-up.');
+      field.reportValidity();
+      field.setCustomValidity('');
+      return;
+    }
+    const source = form?.elements.namedItem('terminal_actual_source.recommendations');
+    if (source instanceof HTMLInputElement) source.value = '';
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }}>Add five-year impact review for {item.title} on {item.impact_review_date}</button>;
+}
+
 function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string }) {
-  const [reuse, setReuse] = useState<Record<string, string>>({});
+  const suggestedId = report.terminal_report_suggestion;
+  const suggestedFile = report.reuse_options?.terminal_report?.find(file => file.id === suggestedId);
+  const [reuse, setReuse] = useState((): Record<string, string> => suggestedFile
+    ? { terminal_report: suggestedFile.id } : {});
+  const [decisions, setDecisions] = useState<Record<string, string>>({});
   const defaults = report.expected_defaults || {};
-  const expected = ['beneficiaries', 'beneficiary_groups', 'volunteers', 'services', 'outcomes'];
-  const actual = ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes',
-    'challenges', 'recommendations', 'survey_summary', 'documented_hours'];
+  const sources = report.expected_sources || [];
+  const expected = resultRows.map(([, key]) => key);
+  const actual = [...resultRows.map(([, , key]) => key), ...additionalActualResults.map(([, key]) => key)];
+  const volunteerSuggestion = report.reported_volunteer_suggestion;
+  const terminalActual = report.terminal_actual_suggestion;
   const labels = (key: string) => key.replaceAll('_', ' ').replace(/\b\w/g, value => value.toUpperCase());
   return <div className="reports-edit-stack">
-    <section id="cr-forms" className="reports-panel"><h3>Supplied forms</h3>
+    <section id="cr-forms" className="reports-panel" tabIndex={-1}><h3>Supplied forms</h3>
       <p>{report.scope === 'quarterly'
         ? 'Before endorsement, choose Required or Not applicable for every form. Give a reason for each decision and attach each required document.'
         : 'Give a reason for each form decision and attach each required document.'}</p>
       <form method="post" action={report.actions.forms!} encType="multipart/form-data">
         <input type="hidden" name="csrf_token" value={csrf} />
-        {report.form_kinds.map(kind => <fieldset key={kind}>
+        {report.reason_suggestions && Object.keys(report.reason_suggestions).length > 0 &&
+          <MatchingReasons report={report} />}
+        {report.form_kinds.map(kind => {
+          const suggestion = report.reason_suggestions?.[kind];
+          const decision = decisions[kind] ?? report.form_statuses[kind]?.status;
+          return <fieldset key={kind} id={`cr-attachment-${kind}`} tabIndex={-1}>
           <legend>{report.form_labels[kind]}</legend>
-          <label>Decision<select name={`forms.${kind}.status`} defaultValue={report.form_statuses[kind]?.status || ''}>
+          <input type="hidden" name={`forms.${kind}.suggested`} defaultValue="" />
+          <label>Decision<select name={`forms.${kind}.status`} defaultValue={report.form_statuses[kind]?.status || ''}
+            onChange={event => {
+              const value = event.currentTarget.value;
+              setDecisions(previous => ({ ...previous, [kind]: value }));
+              if (value === 'not_applicable' && reuse[kind])
+                setReuse(previous => ({ ...previous, [kind]: '' }));
+            }}>
             <option value="">Not recorded</option><option value="required">Required</option><option value="not_applicable">Not applicable</option>
           </select></label>
-          <label>Reason<input name={`forms.${kind}.reason`} maxLength={2000} defaultValue={report.form_statuses[kind]?.reason || ''} /></label>
+          <label>Reason<input id={reasonFieldId(kind)} name={`forms.${kind}.reason`} maxLength={2000} defaultValue={report.form_statuses[kind]?.reason || ''} /></label>
+          {suggestion && report.form_statuses[kind]?.reason !== suggestion.reason && <div className="cr-reason-suggestion">
+            <p><strong>Suggested reason</strong> · {suggestion.reason}</p>
+            <p>{suggestion.activities === 1 ? 'From the included activity.' : `Based on all ${suggestion.activities} included activities.`}{' '}
+              {decision !== suggestion.status && `Choose ${suggestion.status === 'required' ? 'Required' : 'Not applicable'} to use it.`}</p>
+          </div>}
+          {kind === 'terminal_report' && suggestedId && (suggestedFile
+            ? reuse[kind] === suggestedFile.id && <p className="cr-terminal-suggestion">
+                <strong>Suggested verified file</strong>{' · '}{suggestedFile.label}.
+                {' '}{decision === 'required' ? 'Review or change the selection below.' : 'Choose Required to attach it, or change the selection below.'}
+              </p>
+            : <p className="cr-terminal-suggestion">The suggested verified file is no longer available. Select a current activity document or upload a replacement.</p>)}
           {report.reuse_options?.[kind]?.length && <label>Use activity document
             <select name={`forms.${kind}.reuse`} value={reuse[kind] || ''}
               onChange={event => { const value = event.target.value; setReuse(previous => ({...previous, [kind]: value})); }}>
-              <option value="">{report.form_urls[kind] ? 'Keep current file or upload a replacement' : 'Upload a new file'}</option>
+              <option value="">{report.form_urls[kind] ? 'Keep current file or upload a replacement'
+                : kind === 'terminal_report' && suggestedId ? 'No activity document selected' : 'Upload a new file'}</option>
               {report.reuse_options[kind].map(file => <option key={file.id} value={file.id}>{file.label}</option>)}
             </select></label>}
           {!reuse[kind] && <label>Upload document<input type="file" name={`forms.${kind}.document`} accept=".pdf,.docx" /></label>}
           {report.form_urls[kind] && <p><a href={report.form_urls[kind].view}>View {report.form_urls[kind].name}</a></p>}
-        </fieldset>)}
+        </fieldset>;
+        })}
         <button className="reports-button" type="submit">Save form decisions</button>
       </form>
     </section>
-    <section id="cr-results" className="reports-panel"><h3>Expected and actual results</h3>
+    <section id="cr-results" className="reports-panel" tabIndex={-1}><h3>Expected and actual results</h3>
       <p>Complete expected and actual beneficiaries, beneficiary groups, volunteers, services, and outcomes before endorsing a quarterly report. Enter N/A where a measure does not apply. Attendance records presence; it does not measure impact, satisfaction, or service hours.</p>
       <form method="post" action={report.actions.results}>
         <input type="hidden" name="csrf_token" value={csrf} />
         <fieldset><legend>Expected</legend>
-          {expected.some(key => defaults[key] && report.expected[key] == null) &&
-            <p>Check the targets from the included proposals before saving. Each proposal counts once.</p>}
+          {report.scope === 'quarterly' && <p>Review the suggested values before saving. Blank fields need your input.</p>}
+          {sources.length > 0 && expected.some(key => defaults[key] && report.expected[key] == null) &&
+            <p className="cr-source-note"><strong>Proposal sources</strong> · {sources.slice(0, 3).join(' · ')}
+              {sources.length > 3 ? ` · ${sources.length - 3} more` : ''}. Each proposal counts once.</p>}
           {expected.map(key => <label key={key}>{labels(key)}
-          <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={report.expected[key] ?? defaults[key] ?? ''} /></label>)}</fieldset>
-        <fieldset><legend>Actual</legend>{actual.map(key => <label key={key}>{labels(key)}
-          <input name={`actual.${key}`} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)} defaultValue={report.actual[key] || ''} /></label>)}</fieldset>
-        {report.recorded_present != null && <button type="button" className="reports-button" onClick={event => {
+          <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={expectedValue(report, key)} />
+          {report.expected[key] == null && defaults[key] && <small>Suggested from the included proposals</small>}</label>)}</fieldset>
+        {volunteerSuggestion != null && <input type="hidden" name="volunteer_attendance_suggestion" defaultValue={volunteerSuggestion} />}
+        <fieldset><legend>Actual</legend>
+          {terminalActual && <p id="cr-terminal-actual-source" className="cr-source-note">
+            <strong>Suggested from verified terminal report</strong>{' · '}{terminalActual.label}. Review or edit the suggested results.
+          </p>}
+          {actual.map(key => {
+            const suggestVolunteer = key === 'reported_volunteers' && volunteerSuggestion != null;
+            const terminalValue = terminalActual?.values[key];
+            const evidence = report.supporting_suggestions?.[key];
+            const sourceField = evidence ? `evidence_source.${key}` : suggestVolunteer ? 'volunteer_attendance_suggestion'
+              : terminalValue ? `terminal_actual_source.${key}` : '';
+            const saved = String(report.actual[key] ?? '');
+            const initial = saved.trim() ? saved : evidence?.value ?? terminalValue ?? (suggestVolunteer ? String(volunteerSuggestion) : '');
+            return <React.Fragment key={key}><label>{labels(key)}
+              {evidence && <input type="hidden" name={sourceField} defaultValue={evidence.source_id} />}
+              {terminalValue && <input type="hidden" name={sourceField} defaultValue={terminalActual?.source_id} />}
+              <input name={`actual.${key}`} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)}
+                defaultValue={initial}
+                aria-describedby={evidence ? `cr-source-${key}` : suggestVolunteer ? 'cr-volunteer-source' : terminalValue ? 'cr-terminal-actual-source' : undefined}
+                onChange={sourceField ? event => {
+                  const source = event.currentTarget.form?.elements.namedItem(sourceField);
+                  if (source instanceof HTMLInputElement) source.value = '';
+                } : undefined} />
+              {evidence && <small id={`cr-source-${key}`}>Suggested from verified {report.form_labels[evidence.kind].toLowerCase()} ({evidence.label}).</small>}
+              {suggestVolunteer && <small id="cr-volunteer-source">Closed volunteer attendance recorded {volunteerSuggestion} present. Edit if your reportable total differs.</small>}
+            </label>
+            {key === 'recommendations' && report.items.map(item => item.impact_review_date &&
+              <ImpactReview key={item.id} item={item} />)}
+            </React.Fragment>;
+          })}
+        </fieldset>
+        {volunteerSuggestion == null && report.recorded_present != null && <button type="button" className="reports-button" onClick={event => {
           const field = event.currentTarget.form?.elements.namedItem('actual.reported_volunteers');
           if (field instanceof HTMLInputElement) {
             if (field.value.trim() && !window.confirm('Replace the current reported volunteer count with the attendance total?')) return;
@@ -623,27 +719,34 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
       </form>
     </section>
     <section className="reports-panel"><h3>Included activities and indicators</h3>
-      {report.items.length ? <ul className="reports-edit-items">{report.items.map(item => <li key={item.id}>
+      {report.items.length ? <ul className="reports-edit-items">{report.items.map(item => {
+        const suggestion = report.terminal_items?.[item.id];
+        return <li key={item.id}>
         <strong>{item.title}</strong>
-        <form method="post" action={item.save_url}>
+        <form data-report-item={item.id} data-suggested={suggestion ? 'true' : undefined} method="post" action={item.save_url}>
           <input type="hidden" name="csrf_token" value={csrf} />
+          {suggestion && <>
+            <input type="hidden" name="terminal_item_source" value={suggestion.source_id} />
+            <p className="cr-terminal-suggestion">Review or edit the {[suggestion.role && 'campus role',
+              suggestion.encounters != null && 'beneficiary encounters'].filter(Boolean).join(' and ')} suggested by the verified terminal report ({suggestion.label}).</p>
+          </>}
           <label>Primary category<input name="category" maxLength={50} defaultValue={item.category} /></label>
-          <label className="reports-check"><input type="checkbox" name="conducted" defaultChecked={item.conducted} /> Conducted</label>
-          <label className="reports-check"><input type="checkbox" name="participated" defaultChecked={item.participated} /> Participated</label>
+          <label className="reports-check"><input id={`cr-classification-${item.id}`} type="checkbox" name="conducted" defaultChecked={item.conducted || suggestion?.role === 'conducted'} /> Conducted</label>
+          <label className="reports-check"><input type="checkbox" name="participated" defaultChecked={item.participated || suggestion?.role === 'participated'} /> Participated</label>
           {report.category_groups.map(group => <fieldset key={group.code}><legend>Group {group.code} · {group.label}</legend>
             {group.items.map(category => <label className="reports-check" key={category.code}>
               <input type="checkbox" name={`item.${item.id}.codes`} value={category.code}
                 defaultChecked={item.category_codes.includes(category.code)} /> {category.code} · {category.label}
             </label>)}</fieldset>)}
-          <label>Beneficiary encounters<input type="number" name={`item.${item.id}.beneficiary_encounters`}
-            min="0" step="1" defaultValue={item.beneficiary_encounters ?? ''} /></label>
+          <label>Beneficiary encounters<input id={`cr-encounters-${item.id}`} type="number" name={`item.${item.id}.beneficiary_encounters`}
+            min="0" step="1" inputMode="numeric" autoComplete="off" defaultValue={item.beneficiary_encounters ?? suggestion?.encounters ?? ''} /></label>
           <label className="reports-check"><input type="checkbox" name={`item.${item.id}.distinct_person`}
             defaultChecked={item.distinct_person_supported} /> Distinct person supported</label>
           <button className="reports-button reports-button--quiet" type="submit">Save activity</button>
         </form>
-      </li>)}</ul> : <p className="reports-empty">No activities are included in this report.</p>}
+      </li>; })}</ul> : <p className="reports-empty">No activities are included in this report.</p>}
     </section>
-    {report.items.length > 0 && <section className="reports-panel"><h3>Activity exclusions</h3>
+    {report.items.length > 0 && <section id="cr-exclusions" className="reports-panel"><h3>Activity exclusions</h3>
       <form method="post" action={report.actions.exclusions}>
         <input type="hidden" name="csrf_token" value={csrf} />
         {report.items.map(item => {

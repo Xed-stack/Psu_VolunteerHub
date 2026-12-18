@@ -79,7 +79,7 @@
 .rp-head h1{margin:0 0 4px;font:700 32px/40px Inter,sans-serif;letter-spacing:-.5px;color:var(--reports-navy)}
 .rp-head p{margin:0;color:var(--reports-muted);font:400 14px/20px Inter,sans-serif}
 .rp-primary{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;background:var(--reports-blue);color:#fff;font:600 13px/20px Inter,sans-serif;text-decoration:none;white-space:nowrap}
-.rp-tabs{display:flex;gap:4px;border-bottom:1px solid var(--reports-line);margin-bottom:16px}
+.rp-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--reports-line);margin-bottom:16px}
 .rp-tabs a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-bottom:2px solid transparent;color:var(--reports-muted);font:600 13px/20px Inter,sans-serif;text-decoration:none}
 .rp-tabs a[aria-current="page"]{border-bottom-color:var(--reports-blue);color:var(--reports-navy)}
 .rp-filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin-bottom:16px}

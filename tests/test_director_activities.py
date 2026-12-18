@@ -54,8 +54,10 @@ def test_director_cards_and_entry_match_queue(client,app,actors,activities_case,
         assert all((item['snapshot']['event_id'] if enabled else item['event'].id)==events[name].id for item in context['items'])
     opened=client.get(cards[events['Ready'].id]['open_url'])
     assert urlsplit(opened.location).path==f"/workspace/activities/{events['Ready'].id}"
-    assert client.get(opened.location).status_code==200
-    assert client.get(f"/workspace/activities/{events['Missing End'].id}").status_code==200
+    for name in ('Ready', 'Missing End'):
+        page = client.get(f"/workspace/activities/{events[name].id}", follow_redirects=True)
+        assert page.status_code == 200
+        assert page.request.args['record'] == str(events[name].id)
     assert before==(Attendance.query.count(),FindingReview.query.count(),FindingReviewEvent.query.count())
     sign_in(client,actors)
     assert client.get(cards[events['Ready'].id]['open_url']).status_code==403
