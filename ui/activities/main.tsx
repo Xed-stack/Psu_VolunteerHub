@@ -1,3 +1,4 @@
+import { focusStep } from '../shared/focusStep';
 import { readTabDraft, writeTabDraft } from '../shared/tabDraft';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -983,15 +984,12 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         </p>}
         <strong role="status">{checks.length ? `Still needs input or review (${checks.length})` : 'Required fields filled'}</strong>
         {checks.length > 0 && <ul>{checks.map(({ field, label }) =>
-          <li key={label}><button type="button" onClick={() => {
-            const group = field.closest('details');
-            if (group) group.open = true;
-            field.focus({ preventScroll: true });
-            field.scrollIntoView({ block: 'center' });
-          }}>{label}</button></li>)}</ul>}
+          <li key={label}><button type="button" onClick={() => focusStep(field)}>{label}</button></li>)}</ul>}
       </div>
       <p role="status" className="ac-hint">{backup}</p>
-      <ActionForm action={data.action} csrf={csrf} allowDraft label="Save for review" className="activities-reference-form ac-compose-form"
+      <ActionForm action={data.action} csrf={csrf} allowDraft label="Save for review"
+        nextStep={checks.length > 0 && <button type="button" className="workflow-next"
+          onClick={() => focusStep(checks[0].field)}>Next: {checks[0].label}</button>} className="activities-reference-form ac-compose-form"
         onSaved={() => writeTabDraft(saved.recovery_key)}>
         <input type="hidden" name="proposal_id" value={data.proposal_id} />
         <input type="hidden" name="proposal_version" value={data.proposal_version} />
@@ -1155,7 +1153,7 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
   const entries = <ul className="attendance-rows">
     {visible.map(row => {
       const status = value(row);
-      return <li key={row.id}>
+      return <li key={row.id} data-unmarked={!status}>
         <div><strong>{row.name}</strong><small>{row.kind} · {row.student_id && row.student_id + ' · '}{row.registration_status} · {labels[status]}
           {row.attendance_default && ' (system default)'}</small></div>
         {data.can_edit && <div role="group" aria-label={'Attendance for ' + row.name}>
@@ -1209,7 +1207,12 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
       <ActionForm action={data.submit_url!} csrf={csrf} label="Save attendance" className="attendance-form"
         hasChanges={changed.length > 0} disabled={!data.can_edit || !changed.length}
         onSaved={() => rememberActivitySave(eventId, 'attendance')}
-        saveBar={<><span role="status">{changed.length ? changed.length + ' unsaved' : 'No changes'}</span>
+        saveBar={<><strong>Attendance</strong>
+          {data.can_edit && unmarked.length > 0 && <button type="button" className="workflow-next" onClick={() => {
+            if (!onPage.length) setPage(Math.floor(filtered.indexOf(unmarked[0]) / size) + 1);
+            requestAnimationFrame(() => focusStep(document.querySelector('.attendance-rows [data-unmarked=true] button')));
+          }}>Next unmarked participant</button>}
+          <span role="status">{changed.length ? changed.length + ' unsaved' : 'No changes'}</span>
           {changed.length > 0 && <button type="button" onClick={() => setChanges({})}>Undo all</button>}</>}>
         <input type="hidden" name="event_id" value={eventId} />
         <input type="hidden" name="roster" value="all" />
@@ -1319,7 +1322,11 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   const advanceAfterSave = useRef(savedAction === 'attendance' && detail === 'attendance');
   const firstGap = readiness?.evidence_gaps[0];
   function focusEvidence() {
+    const review = document.querySelector<HTMLElement>('form.ev-batch');
+    if (review) return focusStep(review);
     const row = document.querySelector<HTMLElement>('.ev-mov-form[data-blocker="true"]');
+    const reuse = document.querySelector<HTMLInputElement>('.ev-mov-form input[name=verify_proposal]')?.form?.querySelector('button');
+    if (reuse) return focusStep(reuse);
     const upload = row?.querySelector<HTMLDetailsElement>('.ev-upload-choice');
     if (upload) upload.open = true;
     const target = upload?.querySelector('summary') || row?.querySelector('button') || row || document.getElementById('ev-mov-title');
@@ -1335,10 +1342,15 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       location.replace(detailUrl('documents'));
       return;
     }
-    if (new URLSearchParams(location.search).has('evidence') || detail !== 'documents' || !firstGap || !readiness?.ended) return;
+    if (detail === 'attendance' && !savedAction) {
+      const frame = requestAnimationFrame(() => focusStep(document.querySelector('.attendance-rows [data-unmarked=true] button')));
+      return () => cancelAnimationFrame(frame);
+    }
+    if (detail !== 'documents' || new URLSearchParams(location.search).has('evidence')) return;
+    if (!firstGap && !document.querySelector('.ev-review, .ev-mov-form input[name=verify_proposal]')) return;
     const frame = requestAnimationFrame(focusEvidence);
     return () => cancelAnimationFrame(frame);
-  }, [detail, selected.id, !!selected.detail_data, firstGap]);
+  }, [detail, selected.id, selected.detail_data, firstGap]);
   const nextIncomplete = readiness?.needs_action && !cancelled ? ({ summary: draft ? 'Publication' : 'Preparation', participants: 'Publication', attendance: 'Attendance', documents: 'Evidence & results', results: 'Report readiness' } as Record<string, string>)[readiness.section] : null;
   const metrics = [
     { label: 'Advance registrations', value: stats.registered, note: 'Separate from recorded presence' },
@@ -1381,7 +1393,10 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       {!cancelled && readiness.report_url ? <a className="ac-button" href={readiness.report_url}>{readiness.report_label}</a>
         : !cancelled && detail !== readiness.section && <a className="ac-button" href={detailUrl(readiness.section)}>{readiness.action}</a>}
       {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={focusEvidence}>Complete evidence</button>}
-      {draft && detail === 'summary' && <button className="ac-button" type="button" onClick={() => { const heading = document.getElementById(`publication-checks-${selected.id}`); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: 'center' }); }}>Review &amp; publish</button>}
+      {draft && !cancelled && workflow && detail === 'summary' && <div className="av-preview-action">
+        <a href={`#publication-checks-${selected.id}`}>Review publication checks</a>
+        {workflow.publish_url ? <form method="post" action={workflow.publish_url} className="av-inline-form"><input type="hidden" name="csrf_token" value={csrf} /><button className="av-primary" type="submit">Publish activity</button></form> : <button className="av-primary" disabled>Publish activity</button>}
+      </div>}
     </section>}
 
     {detail === 'summary' && <div className="av-tab">
@@ -1403,7 +1418,6 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
         </dl>
         {role === 'coordinator' && cancelled && <section className="av-cancellation"><div className="av-card-head"><h3>Read-only cancellation details</h3><span className="av-badge av-badge--muted">Cancelled · Read-only</span></div><p>{readiness?.cancellation_reason || 'Cancellation reason not recorded.'}</p>{readiness?.cancelled_at && <p>Recorded {formatDateTime(readiness.cancelled_at)}</p>}<p>Cancelled activities are excluded from reporting.</p></section>}
         {role === 'coordinator' && workflow && draft && !cancelled && <section className="av-publication"><div className="av-card-head"><div><h3 id={`publication-checks-${selected.id}`} tabIndex={-1}>Publication checks</h3><p>All checks must pass before publishing this activity to volunteers.</p></div>
-          {workflow.publish_url ? <form method="post" action={workflow.publish_url} className="av-inline-form"><input type="hidden" name="csrf_token" value={csrf} /><button className="av-primary" type="submit">Publish activity</button></form> : <button className="av-primary" disabled>Publish activity</button>}
         </div><ul className="av-publication-checks">{publicationChecks.map(check => <li key={check.label} className={check.ok ? 'is-ok' : ''}><span aria-hidden="true">{check.ok ? '✓' : '○'}</span> {check.label}</li>)}</ul>
           {workflow.publish_blockers.length > 0 && <ul className="av-publication-blockers">{workflow.publish_blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>}
         </section>}
@@ -1576,9 +1590,12 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
     const choice = row.querySelector('details');
     if (choice && data.evidence_decisions?.find(item => item.kind === target)?.document?.correction_requested_at)
       choice.open = true;
-    row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: 'center' });
-  }, [!!data, target]);
+    const frame = requestAnimationFrame(() => {
+      const reuse = row.querySelector<HTMLInputElement>('input[name=verify_proposal]')?.form?.querySelector('button');
+      focusStep(reuse || row);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data, target]);
 
   function choose(kind: string, file?: File) {
     setPending(previous => {
@@ -1747,6 +1764,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
               <input hidden type="file" multiple ref={batchPicker} accept=".jpg,.jpeg,.png,.webp,.pdf,.docx"
                 aria-label="Post-activity files" onChange={event => {
                   stageBatch(Array.from(event.currentTarget.files || []));
+                  requestAnimationFrame(() => focusStep(uploadForm.current));
                   event.currentTarget.value = '';
                 }} />
               <button type="button" className="ac-button" disabled={saving || missing.every(row => pending[row.kind])}
@@ -1754,7 +1772,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
               <small>Choose several files together. Check the form matched to each filename before saving.</small>
             </div>}
             {!count && !saving && !saved.length && !unassigned.length && reviews.length > 1 &&
-              <form className="ev-batch" method="post" action={primary.verify_url} aria-label="Verify post-activity files">
+              <form className="ev-batch ev-review" method="post" action={primary.verify_url} aria-label="Verify post-activity files">
                 <input type="hidden" name="csrf_token" value={csrf} />
                 <input type="hidden" name="kind" value={primary.kind} />
                 <input type="hidden" name="milestone_id" value={primary.document!.milestone_id!} />
@@ -1767,7 +1785,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                 <div><button className="ac-button" type="submit" name="create_quarterly_draft" value={primary.draft_option ? '1' : '0'}>
                   Verify {reviews.length} reviewed files{primary.draft_option && ' & create Q' + primary.draft_option.quarter + ' draft'}
                 </button>
-                {primary.draft_option && <button type="submit" className="ev-small-button">Verify files only</button>}</div>
+                {primary.draft_option && <button type="submit" className="ev-small-button ev-alternative">Verify files only</button>}</div>
               </form>}
             <div className="ev-mov-forms">{(data.evidence_decisions || []).map(row => {
               const title = evidenceLabel(row.kind);
@@ -1798,7 +1816,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                       <input type="hidden" name="csrf_token" value={csrf} />
                       <input type="hidden" name="kind" value={row.kind} />
                       <input type="hidden" name="milestone_id" value={row.document.milestone_id} />
-                      <button className="ev-small-button" type="submit" aria-label={`Verify reviewed file for ${title}`}>Verify reviewed file</button>
+                      <button className={reviews.length > 1 ? "ev-small-button ev-alternative" : "ev-small-button"} type="submit" aria-label={`Verify reviewed file for ${title}`}>Verify reviewed file</button>
                     </form>}
                   {!count && !unassigned.length && !saving && canUpload && !ended && !uploaded && row.can_reuse_proposal && row.status === 'required' && data.upload_url &&
                     <ActionForm action={data.upload_url} csrf={csrf} label={selected.status === 'approved' && row.proposal_key ? 'Use and verify reviewed proposal' : 'Use attached proposal'} onSaved={onSaved}>

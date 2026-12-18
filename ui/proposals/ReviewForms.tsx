@@ -1,3 +1,4 @@
+import { focusStep } from '../shared/focusStep';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 export type ReviewActions = Partial<Record<'findings' | 'accept' | 'return' | 'reject', string>>;
@@ -17,7 +18,8 @@ const questions = [
 
 function today() { return new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Manila'}).format(new Date()); }
 
-export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycleYear, onSaved, nextReview, acceptInto }: {
+export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycleYear, onSaved, nextReview, acceptInto, reference }: {
+  reference?: string;
   acceptInto?: DraftTarget | null;
   nextReview?: string;
   actions: ReviewActions;
@@ -28,6 +30,10 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
   cycleYear?: number;
   onSaved?: (action: keyof ReviewActions, message: string) => void;
 }) {
+  const heading = useRef<HTMLLegendElement>(null);
+  useEffect(() => {
+    if (reference) focusStep(heading.current, 'start');
+  }, [reference]);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const feedback = useRef<HTMLParagraphElement>(null);
@@ -86,7 +92,7 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
     {reviewAction ? <form aria-label="Review findings" action={reviewAction} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
       {token}
       <fieldset className="cd-findings" disabled={disabled}>
-        <legend id="review-actions-title">Findings</legend>
+        <legend ref={heading} id="review-actions-title">Findings{reference && ` for ${reference}`}</legend>
         <button type="button" className="pc-button pc-button--quiet" onClick={event => {
           const group = event.currentTarget.closest('fieldset')!;
           for (const option of group.querySelectorAll<HTMLInputElement>('input[type=radio][value=yes]')) {
@@ -107,7 +113,7 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       </fieldset>
       <p className="cd-note">Campus ownership and completeness support unit verification. Acceptance alone does not verify the unit.</p>
       {acceptInto && <p className="cd-note">Draft destination for {acceptInto.call} is {acceptInto.draft}. Endorsement is a separate step.</p>}
-      <div className="pc-actions cd-decision-actions">
+      <div className="pc-actions cd-decision-actions workflow-actions">
         {acceptInto && <button type="submit" formAction={acceptInto.url} className="pc-button" disabled={disabled}>Accept and include in draft</button>}
         {actions.findings && <button type="submit" className="pc-button pc-button--quiet" disabled={disabled}>Save findings</button>}
         {actions.accept && <button type="submit" formAction={actions.accept} className={acceptInto ? 'pc-button pc-button--quiet' : 'pc-button'} disabled={disabled}>✓ Accept for consolidation</button>}

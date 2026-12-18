@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult, disabled, onSaved, saveBar, hasChanges, allowDraft }: {
+export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult, disabled, onSaved, saveBar, hasChanges, nextStep, allowDraft }: {
+  nextStep?: ReactNode;
   allowDraft?: boolean;
   action: string; csrf: string; label: string; children: ReactNode; className?: string; confirm?: string;
   submitName?: string; submitValue?: string;
@@ -75,8 +76,9 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
     </div>}
     <input type="hidden" name="csrf_token" value={csrf} />
     {saveBar ? <><fieldset disabled={busy}>{children}</fieldset>
-      <div className="attendance-save">{saveBar}{save}</div></> : <>{children}{allowDraft ?
-        <div className="ac-compose-actions">
+      <div className="attendance-save workflow-actions">{saveBar}{save}</div></> : <>{children}{allowDraft ?
+        <div className="ac-compose-actions workflow-actions">
+          {nextStep}
           <button type="submit" className="ac-secondary" name="save_draft" value="yes" formNoValidate disabled={busy || disabled}>Save draft</button>
           {save}
         </div> : save}</>}

@@ -1,3 +1,4 @@
+import { focusStep } from '../shared/focusStep';
 import { correctionPresets } from './correctionPresets';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SelectEligible } from '../shared/SelectEligible';
@@ -451,12 +452,58 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       {rows.length ? rows.map(row => <tr key={row.id} className={report?.id === row.id ? 'is-selected' : ''}><th scope="row"><a href={link(row.id)}>{row.reference}</a></th><td>{row.scope === 'project' ? row.title : `${row.quarter ? `Q${row.quarter}` : 'Annual'} ${row.year}`} · {row.campus}</td>
         <td>v{row.version}<small>{status(row) === 'superseded' ? 'Historical version' : row.replaces_version ? `Replaces v${row.replaces_version}` : status(row) === 'returned' ? 'Returned · Read-only' : status(row) === 'draft' ? 'Current draft' : 'Endorsed · Read-only'}</small></td>
         <td><span className={`cr-badge ${released(row) ? 'is-ok' : status(row) === 'returned' ? 'is-error' : ''}`}>{row.status}</span></td><td>{row.item_count} included{row.exclusion_count ? ` · ${row.exclusion_count} excluded` : ''}</td>
-        <td>{status(row) === 'returned' && !row.revised_draft && row.revise_url ? mutation(row.revise_url, 'Start correction') : <a className={`cr-button ${status(row) === 'draft' ? 'cr-primary' : status(row) === 'returned' ? 'is-warning' : ''}`} href={link(row.revised_draft?.id || row.id)}>{status(row) === 'draft' ? row.replaces_version ? 'Open correction draft' : 'Resume draft' : status(row) === 'returned' ? row.revised_draft ? `Fix and resubmit (v${row.revised_draft.version})` : 'Review return' : status(row) === 'superseded' ? 'View historical version' : 'View endorsed version'}</a>}</td></tr>) : <tr><td colSpan={6}>No reports for this section in {year}.</td></tr>}
+        <td>{row.id !== report?.id && status(row) === 'returned' && !row.revised_draft && row.revise_url ? mutation(row.revise_url, 'Start correction') : <a className={`cr-button ${status(row) === 'draft' ? 'cr-primary' : status(row) === 'returned' ? 'is-warning' : ''}`} href={link(row.revised_draft?.id || row.id)}>{status(row) === 'draft' ? row.replaces_version ? 'Open correction draft' : 'Resume draft' : status(row) === 'returned' ? row.revised_draft ? `Fix and resubmit (v${row.revised_draft.version})` : 'Review return' : status(row) === 'superseded' ? 'View historical version' : 'View endorsed version'}</a>}</td></tr>) : <tr><td colSpan={6}>No reports for this section in {year}.</td></tr>}
     </tbody></table></div>;
   }
   const prep = data.preparation;
   const incomplete = prep?.requirements?.filter(row => type === 'project' ||
     (type === 'quarterly' && row.quarter === (quarter || 4))) || [];
+  function nextRequirement() {
+    const draft = root.current;
+    if (!draft || !report) return;
+    const forms = draft.querySelector<HTMLFormElement>('#cr-forms form');
+    if (forms) {
+      const values = new FormData(forms);
+      for (const kind of report.form_kinds) {
+        const key = `forms.${kind}.`;
+        const decision = values.get(key + 'status');
+        const field = (suffix: string) => ({
+          target: forms.elements.namedItem(key + suffix) as HTMLElement,
+          label: report.form_labels[kind] + ' ' + (suffix === 'status' ? 'decision' : suffix === 'reuse' ? 'document' : suffix),
+        });
+        if (!decision) return field('status');
+        if (!String(values.get(key + 'reason') || '').trim()) return field('reason');
+        const file = values.get(key + 'document');
+        if (decision === 'required' && !report.form_urls[kind] && !values.get(key + 'reuse') &&
+            !(file instanceof File && file.name)) {
+          return field(values.has(key + 'reuse') ? 'reuse' : 'document');
+        }
+      }
+    }
+    const missing = [...draft.querySelectorAll<HTMLInputElement>('#cr-results input:required')]
+      .find(input => !input.value.trim() || !input.validity.valid);
+    if (missing) return { target: missing, label: missing.name.replace(/[._]/g, ' ') };
+    for (const item of report.items) {
+      const excluded = draft.querySelector<HTMLInputElement>(`[name="exclusion.activity_id"][value="${item.activity_id}"]`);
+      if (excluded?.checked) {
+        const reason = draft.querySelector<HTMLInputElement>(`[name="exclusion.reason.${item.activity_id}"]`);
+        if (reason && !reason.value.trim()) return { target: reason, label: 'Exclusion reason' };
+      }
+    }
+  }
+
+  const [next, setNext] = useState<string>();
+  useLayoutEffect(() => {
+    if (!editable || report?.scope !== 'quarterly') return;
+    setNext(nextRequirement()?.label);
+  }, [editable, report?.id, report?.draft_revision, endorsementEdits, busy]);
+
+  function goToRequirement() {
+    const pending = nextRequirement();
+    if (pending) return focusStep(pending.target);
+    focusStep(root.current?.querySelector('#cr-endorsement-summary') || root.current?.querySelector('#cr-checks'), 'start');
+  }
+
   return <div ref={root} className="cr-workspace" onSubmitCapture={submit} onInputCapture={markDirty} onChangeCapture={markDirty}>
     <header><p>{data.campus_name} · {year} reporting year</p><h1>Reports &amp; analytics</h1><p>Manage {data.campus_name} accomplishment reports, endorse versions, and inspect annual report history separately.</p></header>
     <nav className="cr-tabs" aria-label="Report sections"><a href={backUrl} aria-current="page">Reports</a><a href={data.analytics_url}>Analytics</a>
@@ -507,7 +554,12 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
           <a className="cr-button" href="#cr-forms">Edit attachments</a>
         </div>}
       </section>}
-      {frozen ? <div className="cr-notice is-ok">{status(report)==='superseded' ? 'Historical version — read-only.' : 'Endorsed & frozen — read-only.'} Saved figures and evidence references are retained.</div> : editable && <section id="cr-checks" tabIndex={-1}><h3>Readiness &amp; evidence checks</h3><ul className="cr-checks">{checks.map((check,index) => <li key={index} className={check.ok ? 'is-ok' : 'is-warning'}><span>{check.ok ? '✓' : '○'} {check.label}</span><a href={check.section === 'activities' ? '#cr-requirements' : `#cr-${check.section}`}>Open {check.section}</a></li>)}</ul>
+      {status(report)==='returned' && <div className="cr-notice"><p>This returned version is read-only. Open a private correction draft and endorse it after reviewing your changes.</p>{report.revised_draft ? <a className="cr-button cr-primary" href={link(report.revised_draft.id)}>Open correction draft (v{report.revised_draft.version})</a> : report.actions.revise && mutation(report.actions.revise, 'Start correction')}</div>}
+      {frozen ? <div className="cr-notice is-ok">{status(report)==='superseded' ? 'Historical version — read-only.' : 'Endorsed & frozen — read-only.'} Saved figures and evidence references are retained.</div> : editable && <section id="cr-checks" tabIndex={-1}><h3>Saved draft checks</h3>
+        <p>These checks reflect the last save. Review suggested values and any edits below before endorsing.</p>
+        {report.scope === 'quarterly' && <p role="status">{next ? `Missing in this draft: ${next}.`
+          : (hasSuggestedResults || hasSuggestedItems || dirty) && 'Required fields filled. Review suggestions and edits before saving.'}</p>}
+        <ul className="cr-checks">{checks.map((check,index) => <li key={index} className={check.ok ? 'is-ok' : 'is-warning'}><span>{check.ok ? '✓' : '○'} {check.label}</span><a href={check.section === 'activities' ? '#cr-requirements' : `#cr-${check.section}`}>Open {check.section}</a></li>)}</ul>
         <div id="cr-requirements" className="cr-requirements" tabIndex={-1}>
           <Requirements rows={requirements} />
           <a href="#cr-included">Review included activities</a>
@@ -516,7 +568,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         </div>
       </section>}
       <section id="cr-included" tabIndex={-1}><h3>Included accomplishments ({included.length})</h3><div className="cr-table" tabIndex={0} role="region" aria-label="Included accomplishments"><table><thead><tr>{['Reference','Activity','Unit','Evidence & status','Section link'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{included.length ? included.map(item=><tr key={item.id}><td><code>{item.reference}</code></td><td>{item.title}</td><td>{item.unit || (frozen ? 'Not recorded in snapshot' : 'Not recorded')}</td><td>{frozen ? 'Frozen evidence references' : item.readiness_note || 'See readiness checks'}{Object.values(item.evidence_versions || {}).map((document,index)=><small key={index}>{document.name || 'Document'} · v{document.version || 1}</small>)}</td><td><a href={item.activity_url}>Open current activity record</a></td></tr>):<tr><td colSpan={5}>No included activities.</td></tr>}</tbody></table></div></section>
-      {editable && <fieldset disabled={busy} className="cr-preparation"><legend>Report preparation</legend>{backup && <p role="status">{backup}</p>}{dirty && <div className="cr-notice is-warning">All edited sections save together. <button className="cr-button" type="button" disabled={busy} onClick={() => void save()}>Save all changes</button>{' '}
+      {editable && <fieldset disabled={busy} className="cr-preparation"><legend>Report preparation</legend>{backup && <p role="status">{backup}</p>}{dirty && <div className="cr-notice is-warning">All edited sections save together.{' '}
         <button className="cr-button" type="button" disabled={busy} onClick={async () => {
           if (!window.confirm('Discard your private edits and reload the shared draft?')) return;
           clearTimeout(recovery.current.timer);
@@ -544,13 +596,15 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       </fieldset>}
       {editable && report.scope === 'quarterly' && report.actions.endorse &&
         <EndorsementSummary report={report} edits={endorsementEdits} />}
-      {editable && <div className="cr-endorse">
+      {editable && <div className="cr-endorse workflow-actions" aria-label={`Draft actions for ${report.reference}`} role="group">
         <p id="cr-endorse-scope">{saveAndEndorse && report.actions.endorse
           ? `Save & endorse checks readiness and freezes ${report.reference} v${report.version} for Director review.`
           : checks.length > 0 && checks.every(check => check.ok) && !dirty
             ? 'Saved draft is ready for endorsement. Endorsement freezes this version.'
             : 'Resolve the readiness checks and save any edits before endorsing.'}</p>
         <div className="cr-endorse-actions">
+          {report.scope === 'quarterly' && <button type="button" className={next ? "cr-button workflow-next" : "cr-button"} disabled={busy}
+            onClick={goToRequirement}>{next ? `Next: ${next}` : 'Review before endorsement'}</button>}
           {dirty && <button type="button" className="cr-button" disabled={busy} onClick={() => void save()}>Save all changes</button>}
           {report.actions.endorse && (saveAndEndorse
             ? <button type="button" className="cr-primary" disabled={busy} aria-describedby="cr-endorse-scope"
@@ -559,7 +613,6 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
               dirty || !checks.length || checks.some(check => !check.ok)))}
         </div>
       </div>}
-      {status(report)==='returned' && <div className="cr-notice"><p>This returned version is read-only. Open a private correction draft and endorse it after reviewing your changes.</p>{report.revised_draft ? <a className="cr-button cr-primary" href={link(report.revised_draft.id)}>Open correction draft (v{report.revised_draft.version})</a> : report.actions.revise && mutation(report.actions.revise, 'Start correction')}</div>}
       <details className="cr-history"><summary>Version history &amp; endorsement record</summary><p>Endorsed by {report.endorsed_by || 'Not recorded'} · {report.endorsed_on ? new Intl.DateTimeFormat('en-PH',{dateStyle:'medium'}).format(new Date(report.endorsed_on)) : 'No endorsement date recorded'}</p>{table(directory.filter(row=>row.reference===report.reference),'Report versions')}</details>
     </section> : <section className="cr-placeholder"><h2>Select a report to open its details.</h2><p>Choose a quarterly, annual, project or historical report above.</p><span className="cr-badge">List filter: {year} · {period}</span></section>}
     {!report && error && <div ref={feedback} className="cr-notice is-error" role="alert" tabIndex={-1}>{error}{failedForm.current && <button className="cr-button" onClick={()=>void save(failedForm.current!)} disabled={busy}>Retry</button>}</div>}

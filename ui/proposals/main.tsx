@@ -778,6 +778,10 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
         <label>Annual cycle<select className="pc-select" value={data.year} onChange={event => changeYear(event.target.value)}>
           {[data.year-1, data.year, data.year+1].filter(year => year >= 2000 && year <= 9998).map(year => <option key={year} value={year}>{year} annual cycle</option>)}
         </select></label>
+        {openAction && !isOpen && <button type="button" className="pc-button"
+          onClick={() => focusStep(document.querySelector('.pc-call-fields input:invalid, .pc-call-fields button[type=submit]'))}>
+          Next: Set up campus call
+        </button>}
         {summary.accepted > 0 && <a className="pc-button pc-button--quiet" href={tabUrl('masterlist')}>View masterlists</a>}
         {(isOpen || summary.total > 0) && <a className="pc-button" href={actions.submissions || tabUrl('submissions')}>Review submissions</a>}
       </div>
@@ -845,7 +849,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
           {!isOpen && commitmentField}
           <label className={isOpen ? 'pc-call-reference' : ''}>Extension agenda reference<input className="pc-input" readOnly value={call?.planning_reference_identifier || 'Not supplied by the Director.'} /></label>
           {!isOpen && <div className="pc-notice pc-call-explanation"><strong>What opening the call does</strong><p>Saving and opening activates the public submission link, records your campus commitment, and starts the submission countdown.</p></div>}
-        <div className="pc-actions">
+        <div className="pc-actions workflow-actions">
           <button className={`pc-button ${isOpen ? 'pc-button--quiet' : ''}`} type="submit" disabled={!openAction || saving || refreshing || readingMemo}>
             {saving ? 'Saving…' : isOpen ? 'Update call settings' : period?.opens_at ? 'Save and reopen campus call' : 'Save and open campus call'}
           </button>
@@ -1138,7 +1142,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
         <section className="cd-card" aria-labelledby="cd-decision-title">
           <div className="cd-card-head"><div><h3 id="cd-decision-title" tabIndex={-1}>Record your review decision</h3>
             <p>{editable ? 'Record findings, then accept this revision or expand an alternative decision.' : 'Review the saved findings and permitted next steps.'}</p></div></div>
-          {editable ? <ReviewForms key={selected.id} actions={selected.review || {}} findings={selected.findings}
+          {editable ? <ReviewForms key={selected.id} reference={selected.reference} actions={selected.review || {}} findings={selected.findings}
             acceptInto={selected.accept_into}
             nextReview={pending ? recordUrl(pending) : undefined}
             csrf={csrf} refreshing={refreshing} reload={reload} cycleYear={data.year} onSaved={onSaved} />

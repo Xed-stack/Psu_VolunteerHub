@@ -221,13 +221,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
       {editable && <><ul className="ml-checks">{m.readiness?.checks.map(check => <li key={check.key} className={check.ok ? undefined : 'ml-check--missing'}>{check.ok ? '✓' : '○'} {check.label}</li>)}</ul>
         {m.requires_correction_response && <p className={`ml-response-check ${responseValid ? 'is-ok' : ''}`}>{responseValid ? '✓ Required correction response supplied (3–2,000 characters).' : '○ Required correction response needed (3–2,000 characters).'}</p>}
         {membershipDirty && <p className="ml-warning" role="status">Save membership changes before endorsement.</p>}
-        {m.masterlist_actions?.endorse && <>
-          <p id={freezeNotice} className="cd-note">{m.reference} · v{m.version} · {savedIds.length} {savedIds.length === 1 ? 'saved revision' : 'saved revisions'}. Endorsement freezes this version. Later corrections use a new revision.</p>
-          <button type="button" className="pc-button ml-primary" aria-describedby={freezeNotice}
-            disabled={disabled || membershipDirty || !m.readiness?.can_endorse} onClick={() => void endorse()}>
-            {pending ? 'Saving…' : m.requires_correction_response ? 'Freeze & re-endorse to Director' : 'Freeze & endorse to Director'}
-          </button>
-        </>}
+
       </>}
       {!editable && <><ul className="ml-checks">{[
         [items.length > 0, 'Saved revisions retained in this frozen version.'],
@@ -241,6 +235,13 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
     </section><section className="cd-card"><h3>Version history</h3><ol className="ml-history">{m.history?.length ? [...m.history].reverse().map((entry, index) => <li key={index}>
       <time className="pc-mono" dateTime={entry.created_at || undefined} title={date(entry.created_at)}>v{entry.version} · {shortDate(entry.created_at)}</time><strong>{entry.action}</strong><span>{entry.actor_label}</span>{entry.reason && <p>{entry.reason}</p>}
     </li>) : <li>No workflow events recorded.</li>}</ol></section></div></div>
+    {editable && m.masterlist_actions?.endorse && <div className="workflow-actions">
+      <p id={freezeNotice} className="cd-note">{m.reference} · v{m.version} · {savedIds.length} {savedIds.length === 1 ? 'saved revision' : 'saved revisions'}. Endorsement freezes this version. Later corrections use a new revision.</p>
+      <button type="button" className="pc-button ml-primary" aria-describedby={freezeNotice}
+        disabled={disabled || membershipDirty || !m.readiness?.can_endorse} onClick={() => void endorse()}>
+        {pending ? 'Saving…' : m.requires_correction_response ? 'Freeze & re-endorse to Director' : 'Freeze & endorse to Director'}
+      </button>
+    </div>}
   </section>;
 }
 
