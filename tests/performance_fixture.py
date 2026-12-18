@@ -79,23 +79,22 @@ def build_performance_fixture(app, activity_count=1000):
         source_document='Disposable benchmark', source_page=1, source_row=i,
         title=f'Historical benchmark {i}', unit_name=campuses[i % 9].name, campus_id=campuses[i % 9].id,
         year_conducted=2025, volunteer_count=30) for i in range(500)])
-    for kind in ('AOP', 'ASP'):
-        plan = AnnualPlan(source_key=f'benchmark:{kind}', year=now.year, plan_type=kind,
-                          title='Benchmark annual plan', source_document='Disposable benchmark')
-        db.session.add(plan)
-        db.session.flush()
-        for campus in [None, *campuses]:
-            code = str(campus.id) if campus else 'university'
-            for basis in (('activities', 'verified_attendance') if kind == 'AOP' else ('unique_attendees',)):
-                key = f'benchmark:{code}:{basis}'
-                indicator = AnnualIndicator(source_key=key, plan=plan, code=key, name=basis,
-                    program='Benchmark outreach', unit='count', responsible_office='Extension', evidence_basis=basis)
-                target = AnnualTarget(source_key=key, indicator=indicator, campus_id=campus.id if campus else None,
-                                      target_value=50, deadline=date(now.year, 12, 31))
-                db.session.add(target)
-                db.session.flush()
-                db.session.execute(insert(AnnualActivityMapping), [dict(target_id=target.id, event_id=activity['id'])
-                    for activity in activities if campus is None or activity['campus_id'] == campus.id])
+    plan = AnnualPlan(source_key='benchmark:AOP', year=now.year, plan_type='AOP',
+                      title='Benchmark annual plan', source_document='Disposable benchmark')
+    db.session.add(plan)
+    db.session.flush()
+    for campus in [None, *campuses]:
+        code = str(campus.id) if campus else 'university'
+        for basis in ('activities', 'verified_attendance', 'unique_attendees'):
+            key = f'benchmark:{code}:{basis}'
+            indicator = AnnualIndicator(source_key=key, plan=plan, code=key, name=basis,
+                program='Benchmark outreach', unit='count', responsible_office='Extension', evidence_basis=basis)
+            target = AnnualTarget(source_key=key, indicator=indicator, campus_id=campus.id if campus else None,
+                                  target_value=50, deadline=date(now.year, 12, 31))
+            db.session.add(target)
+            db.session.flush()
+            db.session.execute(insert(AnnualActivityMapping), [dict(target_id=target.id, event_id=activity['id'])
+                for activity in activities if campus is None or activity['campus_id'] == campus.id])
     db.session.commit()
     return dict(activities=activity_count, registrations=len(registrations), attendance=len(attendance),
                 volunteers=len(people), annual_goals=30)

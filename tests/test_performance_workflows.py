@@ -152,7 +152,6 @@ def test_fifty_attendance_rows_use_single_statements_and_leave_next_page_unchang
 @pytest.mark.parametrize('email', ['student@psu.edu', 'benchmark-500@example.test'])
 def test_registration_cancellation_write_budgets_and_state(benchmark_app, email):
     volunteer = signed_in_client(benchmark_app, 'volunteer')
-    coordinator = signed_in_client(benchmark_app, 'coordinator')
     with benchmark_app.app_context():
         person = User.query.filter_by(email=email).one()
         campus = User.query.filter_by(role='coordinator').first().campus_id
@@ -173,12 +172,7 @@ def test_registration_cancellation_write_budgets_and_state(benchmark_app, email)
         assert volunteer.post(f'/registrations/{identity}/cancel', data={'reason': 'Academic Conflict'}).status_code == 302
     assert len(statements) <= 15
     with benchmark_app.app_context():
-        cancellation_id = CancellationRequest.query.filter_by(registration_id=identity, status='pending').one().id
-    with query_count(benchmark_app) as statements:
-        assert coordinator.post('/coordinator/cancellation-requests', data=dict(request_id=cancellation_id,
-            decision='approved', review_note='Schedule confirmed')).status_code == 302
-    assert len(statements) <= 15
-    with benchmark_app.app_context():
+        assert not CancellationRequest.query.filter_by(registration_id=identity).first()
         assert db.session.get(Registration, identity).status == 'cancelled'
 
 
