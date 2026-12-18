@@ -154,6 +154,8 @@
 .proposal-evidence-form input, .proposal-action-form input, .proposal-action-form textarea { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--pr-line-strong); border-radius: var(--pr-radius); padding: 8px 10px; background: white; color: var(--pr-ink); }
 .proposal-evidence-form button, .proposal-action-form button { min-height: 44px; }
 .proposal-action-form { max-width: 520px; padding-top: 12px; }
+.pc-planning-document { min-width: 0; overflow-wrap: anywhere; }
+.pc-planning-document input:focus-visible { outline: 3px solid #00408b; outline-offset: 2px; }
 .proposal-entry-form { margin-block: .75rem; }
 .proposal-entry-form summary { min-height: 44px; align-content: center; color: var(--pr-navy); cursor: pointer; font-weight: 600; }
 .proposal-action-form select { width: 100%; min-height: 44px; padding: .5rem .65rem; border: 1px solid var(--pr-line-strong); border-radius: var(--pr-radius); color: var(--pr-ink); background: white; }

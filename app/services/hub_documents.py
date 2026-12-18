@@ -164,23 +164,53 @@ def pdf_label_values(stream, labels, limit):
     """Suggest only unambiguous single-line fields from readable evidence."""
     from pypdf import PdfReader
 
-    candidates = {}
+    lines = []
     try:
         pages = PdfReader(stream).pages
         if len(pages) > 50:
             return {}
         for page in pages:
-            lines = (page.extract_text(extraction_mode='layout') or '').splitlines()
-            for index, line in enumerate(lines):
-                label, separator, raw = line.partition(':')
-                key = labels.get(label.strip().casefold())
-                if key and separator and raw.strip():
-                    following = lines[index + 1].strip() if index + 1 < len(lines) else ''
-                    # An unlabeled continuation may belong to the preceding value.
-                    value = '' if following and ':' not in following else raw.strip()
-                    candidates.setdefault(key, set()).add(value)
+            lines.extend((page.extract_text(extraction_mode='layout') or '').splitlines())
+            lines.append('')
     except Exception:  # Scanned, malformed or encrypted evidence still allows manual entry.
         return {}
+    return _label_values(lines, labels, limit)
+
+
+def planning_values(upload):
+    labels = {
+        'planning reference id': 'planning_reference_id',
+        'planning reference identifier': 'planning_reference_id',
+        'extension agenda identifier': 'planning_reference_id',
+        'extension agenda id': 'planning_reference_id',
+        'university activity target': 'university_target',
+        'university target': 'university_target',
+    }
+    if upload.filename.lower().endswith('.pdf'):
+        values = pdf_label_values(upload.stream, labels, 120)
+    else:
+        from .activity_workflow import docx_text
+        try:
+            lines = docx_text(upload.read()).splitlines()
+        except ValueError:
+            return {}
+        values = _label_values(lines, labels, 120)
+    target = values.get('university_target', '')
+    if not (target.isascii() and target.isdecimal() and len(target) <= 9 and int(target) > 0):
+        values.pop('university_target', None)
+    return values
+
+
+def _label_values(lines, labels, limit):
+    candidates = {}
+    for index, line in enumerate(lines):
+        label, separator, raw = line.partition(':')
+        key = labels.get(label.strip().casefold())
+        if key and separator and raw.strip():
+            following = lines[index + 1].strip() if index + 1 < len(lines) else ''
+            # An unlabeled continuation may belong to the preceding value.
+            value = '' if following and ':' not in following else raw.strip()
+            candidates.setdefault(key, set()).add(value)
     values = {}
     for key, options in candidates.items():
         if len(options) == 1:

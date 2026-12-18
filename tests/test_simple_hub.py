@@ -217,6 +217,44 @@ def test_revised_membership_keeps_carried_and_replaces_with_latest_accepted(app)
         data={'correction_response': 'Replaced with accepted revision two.'}).status_code == 302
 
 
+def test_director_planning_preview_is_private_and_never_publishes(app):
+    from reportlab.pdfgen.canvas import Canvas
+    from zipfile import ZipFile
+
+    url = '/hub/calls/planning-suggestions'
+    assert login(app.test_client(), app, 'coordinator_a').post(url).status_code == 403
+    director = login(app.test_client(), app, 'director')
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
+    before = set(folder.glob('*'))
+
+    def preview(*lines):
+        stream = io.BytesIO()
+        document = Canvas(stream)
+        for index, line in enumerate(lines):
+            document.drawString(50, 790 - index * 22, line)
+        document.save()
+        stream.seek(0)
+        response = director.post(url, data={'planning_reference_document': (stream, 'agenda.pdf')})
+        assert response.cache_control.no_store
+        return response.json['values']
+
+    assert preview('Planning reference ID: PLAN-27', 'University activity target: 100') == {
+        'planning_reference_id': 'PLAN-27', 'university_target': '100'}
+    assert preview('Planning reference ID: A', 'Extension agenda ID: B', 'University target: 0') == {}
+    assert preview('University target: 10', 'University activity target: 20', 'Campus commitment: 10') == {}
+    assert preview('University target: 1.5', 'Planning reference ID: A', 'continued') == {}
+    stream = io.BytesIO()
+    with ZipFile(stream, 'w') as archive:
+        archive.writestr('word/document.xml',
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:p><w:r><w:t>Extension agenda identifier: REI-27</w:t></w:r></w:p></w:document>')
+    stream.seek(0)
+    assert director.post(url, data={'planning_reference_document': (stream, 'agenda.docx')}).json == {
+        'values': {'planning_reference_id': 'REI-27'}}
+    assert not CallMemorandum.query.count()
+    assert set(folder.glob('*')) == before
+
+
 def test_campus_memo_suggestions_do_not_open_call(app):
     from reportlab.pdfgen.canvas import Canvas
 

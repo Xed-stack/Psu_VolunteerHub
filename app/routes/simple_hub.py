@@ -294,11 +294,6 @@ def _call_form_values(memo, form, errors):
     document = memo.document if memo else {}
     planning_document = memo.planning_reference_document if memo else None
     agenda_file = request.files.get('planning_reference_document')
-    if agenda_file and agenda_file.filename:
-        try:
-            planning_document, _ = save_document(agenda_file)
-        except ValueError as exc:
-            errors['planning_reference_document'] = str(exc)
     target_raw = (form.get('university_target') or '').strip()
     target = None
     try:
@@ -306,6 +301,11 @@ def _call_form_values(memo, form, errors):
     except Exception:
         errors['university_target'] = 'Enter a positive whole number for university target.'
     identifier = (form.get('planning_reference_id') or '').strip()[:120] or None
+    if not errors and agenda_file and agenda_file.filename:
+        try:
+            planning_document, _ = save_document(agenda_file)
+        except ValueError as exc:
+            errors['planning_reference_document'] = str(exc)
     return dict(title=title, year=year, target_campuses=campus_ids, document=document,
                 planning_reference=(form.get('planning_reference_title') or 'Extension Agenda').strip()[:200],
                 planning_reference_id=identifier, planning_reference_document=planning_document,
@@ -493,6 +493,19 @@ def call_initialize(call_id):
     _ensure_campus_call(memo, _campus_scope())
     db.session.commit()
     return _call_saved(memo)
+
+
+@hub_bp.post('/calls/planning-suggestions')
+@login_required
+@role_required('director')
+def planning_suggestions():
+    upload = request.files.get('planning_reference_document')
+    if not upload or not upload.filename.lower().endswith(('.pdf', '.docx')):
+        abort(400, description='Choose a PDF or DOCX planning document.')
+    if upload.stream.seek(0, 2) > 10 * 1024 * 1024:
+        abort(413, description='Choose a document up to 10 MB.')
+    upload.stream.seek(0)
+    return jsonify(values=docs.planning_values(upload)), 200, {'Cache-Control': 'no-store'}
 
 
 @hub_bp.post('/calls/<int:call_id>/memo-suggestions')

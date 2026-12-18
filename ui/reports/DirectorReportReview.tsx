@@ -1,3 +1,4 @@
+import { correctionPresets } from './correctionPresets';
 import React, { useEffect, useRef, useState } from 'react';
 import './director-review.css';
 
@@ -223,6 +224,16 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
               {selected.return_url ? <><p>Returning notifies the Coordinator to create a revised draft while this original frozen version remains preserved in history.</p>
                 <form action={selected.return_url} method="post" data-managed-dirty="true" aria-labelledby="drr-return-title" noValidate onSubmit={event => void submit(event)}>
                   <input type="hidden" name="csrf_token" value={csrf} /><div className="drr-section-head"><label htmlFor="drr-reason">Reason for returning report <span aria-hidden="true">*</span></label><small>{Array.from(reason.trim()).length.toLocaleString()} / 2,000 characters</small></div>
+                  <label htmlFor="drr-preset">Add a standard remark (optional)</label>
+                  <select id="drr-preset" value="" disabled={saving} onChange={event => {
+                    const note = event.currentTarget.value;
+                    if (note && !reason.includes(note)) { setReason([reason.trim(), note].filter(Boolean).join('\n')); setFieldError(''); }
+                    input.current?.focus();
+                  }}>
+                    <option value="">Choose a topic</option>
+                    {correctionPresets.map(item => <option key={item.label} value={item.note}
+                      disabled={reason.includes(item.note) || reason.length + item.note.length + 1 > 2000}>{item.label}</option>)}
+                  </select>
                   <textarea ref={input} id="drr-reason" name="note" autoComplete="off" required minLength={3} maxLength={2000} disabled={saving}
                     aria-invalid={Boolean(fieldError)} aria-describedby={`drr-reason-help${fieldError ? ' drr-reason-error' : ''}`}
                     value={reason} onChange={event => { setReason(event.target.value); if (fieldError && event.target.value.trim().length >= 3) setFieldError(''); }}

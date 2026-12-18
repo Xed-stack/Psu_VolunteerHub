@@ -404,16 +404,64 @@ function OverviewApp() {
   </div>;
 }
 
+function PlanningDocument({ csrf }: { csrf: string }) {
+  const [message, setMessage] = useState('');
+  const applied = useRef(new Map<HTMLInputElement, string>());
+  const hint = useId();
+  async function preview(input: HTMLInputElement) {
+    const form = input.form!;
+    const file = input.files?.[0];
+    for (const [field, value] of applied.current) {
+      if (field.value === value) field.value = '';
+    }
+    applied.current.clear();
+    if (!file) { setMessage(''); return; }
+    if (file.size > 10 * 1024 * 1024) { setMessage('Choose a file up to 10 MB.'); return; }
+    const current = () => input.isConnected && input.files?.[0] === file;
+    const body = new FormData();
+    body.set(input.name, file);
+    setMessage('Reading planning document…');
+    try {
+      const response = await fetch('/hub/calls/planning-suggestions', { method: 'POST', body,
+        headers: { Accept: 'application/json', 'X-CSRFToken': csrf }, signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error();
+      const { values } = await response.json();
+      if (!current()) return;
+      const found: string[] = [];
+      for (const [name, label] of [['planning_reference_id', 'Reference'], ['university_target', 'Target']]) {
+        const field = form.elements.namedItem(name);
+        if (!(field instanceof HTMLInputElement) || !values[name]) continue;
+        found.push(label + ' ' + values[name]);
+        if (!field.value.trim()) {
+          field.value = values[name];
+          applied.current.set(field, field.value);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+      setMessage(found.length ? found.join(' · ') + '. Check both fields before saving. Existing entries are kept.'
+        : 'No clear planning details found. Enter the reference and target manually.');
+    } catch {
+      if (current()) setMessage('Could not read the document. Enter the reference and target manually.');
+    }
+  }
+  return <div className="pc-planning-document">
+    <label>Planning reference document (optional)<input name="planning_reference_document" type="file"
+      accept=".pdf,.docx" aria-describedby={hint} onChange={event => void preview(event.currentTarget)} /></label>
+    <small id={hint}>PDF or DOCX up to 10 MB. Labeled planning details fill blank fields.</small>
+    <div role="status">{message}</div>
+  </div>;
+}
+
 function CallForm({ action, csrf, year, selected, submitLabel }: { action: string; csrf: string; year: number;
   campuses: ProposalWorkspace['campuses']; selected?: NonNullable<ProposalWorkspace['selected']>;
   submitLabel?: string }) {
   return <ActionForm action={action} csrf={csrf} label={submitLabel || 'Save & publish annual call'} className="proposal-action-form">
     <label>Call title<input name="title" required maxLength={200} defaultValue={selected?.title || `${year} Annual Call`} /></label>
     <label>Annual cycle<input name="year" type="number" min={2000} max={2100} required defaultValue={year} /></label>
+    <PlanningDocument csrf={csrf} />
     <label>University activity target<input name="university_target" type="number" min={1} required defaultValue={selected?.university_target ?? ''} /></label>
     <label>Planning reference title<input name="planning_reference_title" maxLength={200} defaultValue={selected?.planning_reference_title || 'Extension Agenda'} /></label>
     <label>Planning reference identifier<input name="planning_reference_id" maxLength={120} defaultValue={selected?.planning_reference_identifier || ''} /></label>
-    <label>Planning reference document<input name="planning_reference_document" type="file" accept=".pdf,.docx" /></label>
   </ActionForm>;
 }
 
@@ -529,7 +577,8 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
         {(call.target_campuses?.length ? call.target_campuses : data.campuses.map(c => c.id)).map(id =>
           <input key={id} type="hidden" name="campuses" value={id} />)}
         <div className="pc-form-grid">
-          <label>Extension agenda identifier<input className="pc-input" name="planning_reference_id" defaultValue={call?.planning_reference_identifier || ''} /></label>
+          <PlanningDocument csrf={csrf} />
+          <label>Extension agenda identifier<input className="pc-input" name="planning_reference_id" maxLength={120} defaultValue={call?.planning_reference_identifier || ''} /></label>
           <label>University memorandum title<input className="pc-input" name="title" defaultValue={call?.title || `${data.year} Annual Call`} required /></label>
           <label>University activity target <span className="pc-req">*</span><input className="pc-input" name="university_target" type="number" min={1} required defaultValue={call?.university_target ?? ''} /></label>
           <label>Call state<input className="pc-input" readOnly value={callStatus} /></label>

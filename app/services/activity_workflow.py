@@ -118,6 +118,19 @@ def stage_cover(file):
     return dict(path=stored,name=name)
 
 
+def docx_text(data):
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            info = archive.getinfo('word/document.xml')
+            if info.file_size > 5 * 1024 * 1024:
+                raise ValueError('The document text is too large.')
+            root = ElementTree.fromstring(archive.read(info))
+            return '\n'.join(''.join(p.itertext()) for p in root.iter(
+                '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p'))
+    except (KeyError, zipfile.BadZipFile, ElementTree.ParseError, RuntimeError, OSError) as exc:
+        raise ValueError('Choose a valid DOCX document.') from exc
+
+
 def save_document(file):
     if not file or not file.filename:
         raise ValueError('Choose a PDF or DOCX document.')
@@ -136,16 +149,7 @@ def save_document(file):
             # Scanned/encrypted proposals remain attachable for manual review.
             text = ''
     elif suffix == '.docx' and zipfile.is_zipfile(io.BytesIO(data)):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                info = archive.getinfo('word/document.xml')
-                if info.file_size > 5 * 1024 * 1024:
-                    raise ValueError('The document text is too large.')
-                root = ElementTree.fromstring(archive.read(info))
-                text = '\n'.join(''.join(p.itertext()) for p in root.iter(
-                    '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p'))
-        except (KeyError, zipfile.BadZipFile, ElementTree.ParseError) as exc:
-            raise ValueError('Choose a valid DOCX document.') from exc
+        text = docx_text(data)
     else:
         raise ValueError('Choose a valid PDF or DOCX document.')
     folder = Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
