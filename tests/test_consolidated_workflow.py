@@ -260,6 +260,14 @@ def _endorsed_batch(app, count=2):
     return masterlist, proposals
 
 
+def masterlist_record(client, masterlist):
+    page = client.get(f'/hub/masterlists/{masterlist.id}', follow_redirects=True)
+    assert page.status_code == 200 and page.request.args['tab'] == 'masterlist'
+    data = client.get('/api/v1/workspaces/proposals', query_string=page.request.args)
+    assert data.status_code == 200 and data.json['selected']['id'] == masterlist.id
+    return data.json['selected']
+
+
 def test_strict_coverage_batch_document_and_confirmation_notification(app):
     masterlist, proposals = _endorsed_batch(app)
     director = login(app.test_client(), app, 'director')
@@ -278,12 +286,16 @@ def test_strict_coverage_batch_document_and_confirmation_notification(app):
         assert saved.status_code == 302
     records = ApprovalRecord.query.filter_by(masterlist_id=masterlist.id).all()
     assert len(records) == 2 and all(row.batch_document_id == batch.id for row in records)
-    page = director.get(f'/hub/masterlists/{masterlist.id}').get_data(as_text=True)
-    assert 'Confirm Institutional Approval' in page and 'Coverage Gaps' not in page
+    selected = masterlist_record(director, masterlist)
+    assert selected['coverage'] == {'covered': 2, 'total': 2}
+    assert selected['masterlist_actions']['confirm'] == f'/hub/masterlists/{masterlist.id}/confirm'
     confirmed = director.post(f'/hub/masterlists/{masterlist.id}/confirm',
                               data={'confirmation_reference': 'CONF-1'})
     assert confirmed.status_code == 302
     assert masterlist.status == 'confirmed'
+    from app.models.simple_hub import WorkflowAction
+    assert masterlist_record(director, masterlist)['masterlist_actions']['confirm'] is None
+    assert WorkflowAction.query.filter_by(reference=masterlist.reference, stage='confirmed').count() == 1
     assert all(row.status == 'confirmed' for row in proposals)
     assert Notification.query.filter_by(title='Institutional approval confirmed').count() >= 1
 
@@ -297,8 +309,9 @@ def test_wrong_revision_is_not_coverage_and_return_creates_new_batch_revision(ap
         'covered_revision': '2', 'supporting_document': pdf('approval.pdf')},
         content_type='multipart/form-data')
     assert wrong.status_code == 400
-    page = director.get(f'/hub/masterlists/{masterlist.id}').get_data(as_text=True)
-    assert 'Covered revision' in page
+    selected = masterlist_record(director, masterlist)
+    assert selected['coverage'] == {'covered': 0, 'total': 1}
+    assert selected['masterlist_actions']['confirm'] is None
     returned = director.post(f'/hub/masterlists/{masterlist.id}/return',
                              data={'note': 'Attach the shared authorization document'})
     assert returned.status_code == 302
