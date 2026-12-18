@@ -1,0 +1,53 @@
+Scenario,Role,Stage,Clicks,Typed fields,Dropdowns,File selections
+manual,Director,Call,1,2,0,0
+manual,Coordinator,Intake,2,2,0,1
+manual,Coordinator,Review,6,0,0,0
+manual,Director,Approval,2,3,0,1
+manual,Coordinator,Posting,4,5,3,0
+manual,Coordinator,Evidence,3,0,0,0
+manual,Coordinator,Attendance,2,0,0,0
+manual,Coordinator,Closeout,12,0,0,4
+manual,Coordinator,Report,2,19,9,0
+manual,Director,Review v1,1,1,0,0
+manual,Coordinator,Correction,2,1,0,0
+manual,Director,Review v2,1,0,0,0
+manual,Director,Consolidation,5,0,0,0
+forms-off,Director,Call,1,2,0,0
+forms-off,Coordinator,Intake,2,0,0,1
+forms-off,Coordinator,Review,6,0,0,0
+forms-off,Director,Approval,2,0,0,1
+forms-off,Coordinator,Posting,4,5,3,0
+forms-off,Coordinator,Evidence,3,0,0,0
+forms-off,Coordinator,Attendance,2,0,0,0
+forms-off,Coordinator,Closeout,12,0,0,4
+forms-off,Coordinator,Report,2,19,9,0
+forms-off,Director,Review v1,1,1,0,0
+forms-off,Coordinator,Correction,2,1,0,0
+forms-off,Director,Review v2,1,0,0,0
+forms-off,Director,Consolidation,5,0,0,0
+auto,Director,Call,1,2,0,0
+auto,Coordinator,Intake,2,0,0,1
+auto,Coordinator,Review,6,0,0,0
+auto,Director,Approval,2,0,0,1
+auto,Coordinator,Posting,4,2,3,0
+auto,Coordinator,Evidence,3,0,0,0
+auto,Coordinator,Attendance,2,0,0,0
+auto,Coordinator,Closeout,12,0,0,4
+auto,Coordinator,Report,2,6,9,0
+auto,Director,Review v1,1,1,0,0
+auto,Coordinator,Correction,2,1,0,0
+auto,Director,Review v2,1,0,0,0
+auto,Director,Consolidation,5,0,0,0
+late,Director,Call,1,2,0,0
+late,Coordinator,Intake,2,0,0,1
+late,Coordinator,Review,6,0,0,0
+late,Director,Approval,2,0,0,1
+late,Coordinator,Posting,4,2,3,0
+late,Coordinator,Evidence,3,0,0,0
+late,Coordinator,Attendance,2,0,0,0
+late,Coordinator,Closeout,2,0,0,1
+late,Coordinator,Report,2,10,6,3
+late,Director,Review v1,1,1,0,0
+late,Coordinator,Correction,2,1,0,0
+late,Director,Review v2,1,0,0,0
+late,Director,Consolidation,5,0,0,0

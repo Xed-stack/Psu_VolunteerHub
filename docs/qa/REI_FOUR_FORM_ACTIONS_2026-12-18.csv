@@ -1,0 +1,130 @@
+scenario,role,stage,action,control,characters
+auto,D,Call,type,@planning_reference_id,9
+auto,D,Call,type,@university_target,3
+auto,D,Call,click,Save & publish annual call,0
+auto,C,Intake,click,@memo_confirmed,0
+auto,C,Intake,file,@campus_memorandum,0
+auto,C,Intake,click,Save and open campus call,0
+auto,C,Review,click,Review submission,0
+auto,C,Review,click,[name=finding_campus_owned][value=yes],0
+auto,C,Review,click,[name=finding_complete][value=yes],0
+auto,C,Review,click,[name=finding_aligned][value=yes],0
+auto,C,Review,click,Accept and include in draft,0
+auto,C,Review,click,Freeze & endorse to Director,0
+auto,D,Approval,file,@supporting_document,0
+auto,D,Approval,click,Save approval evidence,0
+auto,D,Approval,click,Confirm institutional approval,0
+auto,C,Posting,type,@description,46
+auto,C,Posting,choice,@category,0
+auto,C,Posting,click,"[name=sdg_ids][value=""4""]",0
+auto,C,Posting,type,@slots,2
+auto,C,Posting,choice,@participant_type,0
+auto,C,Posting,choice,@pr.partnership_status,0
+auto,C,Posting,click,@proposal_reviewed,0
+auto,C,Posting,click,Save for review,0
+auto,C,Posting,click,Publish activity,0
+auto,C,Evidence,click,Use attached proposal,0
+auto,C,Evidence,click,[data-evidence-kind=proposal] form[aria-label] button,0
+auto,C,Attendance,click,Attended,0
+auto,C,Attendance,click,Save attendance,0
+auto,C,Closeout,click,[data-evidence-kind=post_evaluation] summary,0
+auto,C,Closeout,file,[data-evidence-kind=post_evaluation] input[type=file],0
+auto,C,Closeout,click,[data-evidence-kind=client_survey] summary,0
+auto,C,Closeout,file,[data-evidence-kind=client_survey] input[type=file],0
+auto,C,Closeout,click,Save selected files (2),0
+auto,C,Closeout,click,[data-evidence-kind=post_evaluation] form[aria-label] button,0
+auto,C,Closeout,click,[data-evidence-kind=client_survey] form[aria-label] button,0
+auto,C,Closeout,click,[data-evidence-kind=terminal_report] summary,0
+auto,C,Closeout,file,[data-evidence-kind=terminal_report] input[type=file],0
+auto,C,Closeout,click,Verify & create Q2 draft,0
+auto,C,Report,click,Use 4 matching decisions,0
+auto,C,Report,click,Add five-year impact review for Reading Day on 2032-05-12,0
+auto,C,Report,click,@conducted,0
+auto,C,Report,type,[id^=cr-encounters-],2
+auto,C,Report,click,Save & endorse,0
+auto,D,Review v1,type,@note,35
+auto,D,Review v1,click,Return for correction,0
+auto,C,Correction,click,Start correction,0
+auto,C,Correction,type,@actual.services,28
+auto,C,Correction,click,Save & endorse,0
+auto,D,Review v2,click,Open Q2 2027 analytics,0
+auto,D,Consolidation,click,Include Lingayen QR-Q2-2027-0001 v2,0
+auto,D,Consolidation,click,Save package,0
+auto,D,Consolidation,click,Record external endorsement,0
+auto,D,Consolidation,click,Record endorsement,0
+auto,D,Consolidation,click,Download package (ZIP),0
+manual,D,Call,type,@planning_reference_id,9
+manual,D,Call,type,@university_target,3
+manual,D,Call,click,Save & publish annual call,0
+manual,C,Intake,click,@memo_confirmed,0
+manual,C,Intake,file,@campus_memorandum,0
+manual,C,Intake,type,@close_in_days,2
+manual,C,Intake,type,@campus_commitment,2
+manual,C,Intake,click,Save and open campus call,0
+manual,C,Review,click,Review submission,0
+manual,C,Review,click,[name=finding_campus_owned][value=yes],0
+manual,C,Review,click,[name=finding_complete][value=yes],0
+manual,C,Review,click,[name=finding_aligned][value=yes],0
+manual,C,Review,click,Accept and include in draft,0
+manual,C,Review,click,Freeze & endorse to Director,0
+manual,D,Approval,file,@supporting_document,0
+manual,D,Approval,type,@approving_authority,16
+manual,D,Approval,type,@approval_identifier,7
+manual,D,Approval,type,@decision_date,10
+manual,D,Approval,click,Save approval evidence,0
+manual,D,Approval,click,Confirm institutional approval,0
+manual,C,Posting,type,@description,46
+manual,C,Posting,type,@date,16
+manual,C,Posting,type,@end_date,16
+manual,C,Posting,type,@location,14
+manual,C,Posting,choice,@category,0
+manual,C,Posting,click,"[name=sdg_ids][value=""4""]",0
+manual,C,Posting,type,@slots,2
+manual,C,Posting,choice,@participant_type,0
+manual,C,Posting,choice,@pr.partnership_status,0
+manual,C,Posting,click,@proposal_reviewed,0
+manual,C,Posting,click,Save for review,0
+manual,C,Posting,click,Publish activity,0
+manual,C,Evidence,click,Use attached proposal,0
+manual,C,Evidence,click,[data-evidence-kind=proposal] form[aria-label] button,0
+manual,C,Attendance,click,Attended,0
+manual,C,Attendance,click,Save attendance,0
+manual,C,Closeout,click,[data-evidence-kind=post_evaluation] summary,0
+manual,C,Closeout,file,[data-evidence-kind=post_evaluation] input[type=file],0
+manual,C,Closeout,click,[data-evidence-kind=client_survey] summary,0
+manual,C,Closeout,file,[data-evidence-kind=client_survey] input[type=file],0
+manual,C,Closeout,click,Save selected files (2),0
+manual,C,Closeout,click,[data-evidence-kind=post_evaluation] form[aria-label] button,0
+manual,C,Closeout,click,[data-evidence-kind=client_survey] form[aria-label] button,0
+manual,C,Closeout,click,[data-evidence-kind=terminal_report] summary,0
+manual,C,Closeout,file,[data-evidence-kind=terminal_report] input[type=file],0
+manual,C,Closeout,click,Verify & create Q2 draft,0
+manual,C,Report,type,@expected.beneficiaries,2
+manual,C,Report,type,@expected.beneficiary_groups,7
+manual,C,Report,type,@expected.volunteers,1
+manual,C,Report,type,@expected.services,17
+manual,C,Report,type,@expected.outcomes,28
+manual,C,Report,type,@actual.beneficiaries,2
+manual,C,Report,type,@actual.beneficiary_groups,7
+manual,C,Report,type,@actual.reported_volunteers,1
+manual,C,Report,type,@actual.services,13
+manual,C,Report,type,@actual.outcomes,21
+manual,C,Report,type,@actual.challenges,4
+manual,C,Report,type,@actual.recommendations,6
+manual,C,Report,type,@actual.survey_summary,33
+manual,C,Report,click,Use 4 matching decisions,0
+manual,C,Report,click,Add five-year impact review for Reading Day on 2032-05-12,0
+manual,C,Report,click,@conducted,0
+manual,C,Report,type,[id^=cr-encounters-],2
+manual,C,Report,click,Save & endorse,0
+manual,D,Review v1,type,@note,35
+manual,D,Review v1,click,Return for correction,0
+manual,C,Correction,click,Start correction,0
+manual,C,Correction,type,@actual.services,28
+manual,C,Correction,click,Save & endorse,0
+manual,D,Review v2,click,Open Q2 2027 analytics,0
+manual,D,Consolidation,click,Include Lingayen QR-Q2-2027-0001 v2,0
+manual,D,Consolidation,click,Save package,0
+manual,D,Consolidation,click,Record external endorsement,0
+manual,D,Consolidation,click,Record endorsement,0
+manual,D,Consolidation,click,Download package (ZIP),0

@@ -1,5 +1,149 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Current handoff, 18 December 2026
+
+### Resume here
+
+The code fixes are committed on `New-Flow`. The 18 December full Python
+suite collected 1,644 tests. After rerunning files changed during that run,
+1,311 passed, 314 failed, 16 skipped and three were expected failures.
+All 52 annual-goal tests and 91 registration and signup tests passed.
+Twenty-nine JavaScript tests passed. The remaining Python failures are
+listed in the local, Git-ignored `instance/full-recheck-18/failures.csv`.
+The QA records below are dated evidence, including earlier superseded counts.
+
+The latest work reduces typing and backtracking for Coordinators and Directors.
+Keep the flowchart and **one Director institutional approval per masterlist**.
+The Coordinator verifies evidence, reviews the private quarterly draft and
+explicitly endorses it. The Director reviews accomplishments and can request a
+correction. Preserve frozen v1, keep v2 private until re-endorsement, and retain
+the original attachment for results-only corrections.
+
+The working form DOCX files stay private under `instance/rei-forms/2026/`.
+No live database was changed.
+The older 16 December next step is superseded. [Activity preparation drafts](app/services/hub_activity.py)
+now use `activity:new:{proposal.id}:{proposal.version}` with legacy draft lookup.
+
+### Four active outreach forms, 18 December
+
+Use 1.1 Proposal, 1.2 Evaluation, 1.4 Terminal report and 1.5 Client survey.
+The private 1.3 file is retired. Keep historical evidence and frozen reports.
+Coordinators can add an editable five-year impact review under Recommendations
+for each included activity. No scheduled task or additional approval is involved.
+
+After delivery, Coordinators can first upload 1.2, 1.4 and 1.5. Existing
+decisions and file replacement restrictions still apply. Verify each reviewed
+file explicitly. The quarterly draft can fill matching decisions, editable
+reasons and unambiguous verified attachments together. Review the selections
+before endorsement. See the [four-form retest](docs/qa/REI_FOUR_FORM_WORKFLOW_2026-12-18.md).
+
+### Earlier five-form implementation, superseded 18 December
+
+Coordinators and Directors can open **Reports & analytics → Forms**.
+The five 2026 DOCX working copies live in the Git-ignored
+`instance/rei-forms/2026/` directory. Files use the names `proposal.docx`,
+`post_evaluation.docx`, `impact_analysis.docx`, `terminal_report.docx` and
+`client_survey.docx`. Keep these copies outside static assets and source
+control. A separate installation needs its own private copies. Director
+uploads remain versioned separately. The default local MySQL service was
+offline. Verification used disposable databases.
+
+Form 1.1 supplies proposal and planning suggestions. For a single included
+activity, verified forms 1.2–1.5 can supply editable results for blank fields.
+Review the source filename beside each suggestion. Terminal values take
+precedence. Only an explicit individual survey rating that matches its
+score is suggested. It is not a campus average. Photographs, scans and
+ambiguous layouts require manual entry. Required post-activity forms can
+be verified after completion without reopening applicability decisions.
+The approval and endorsement sequence is unchanged.
+
+The five original documents matched their source bytes. Blank originals
+produced no suggestions. In-memory filled copies exercised all five readers.
+Chromium verified staff access, keyboard navigation, responsive layout and
+edited results on disposable data. The build and TypeScript passed. Five
+test modules passed 74 tests before final refinements. A subsequent focused
+run passed nine tests, including DOCX upload and PDF table extraction.
+The full suite and click audit remain outstanding.
+
+### PDF suggestions implemented locally, 18 December
+
+1. The private quarterly editor suggests **Campus role** (Conducted or
+   Participated) and **Beneficiary encounters** from the current verified
+   terminal PDF for each included activity. Both remain editable. Zero counts
+   are valid. The editor preserves saved choices and warns about missing details.
+2. Selecting a campus memorandum PDF suggests **Submission period (days)**
+   and **Campus commitment** from clear labels. Manual entries take priority.
+   An open call keeps its deadline unless staff enter a reset period.
+   The closing preview and explicit issuance confirmation remain in place.
+
+Disposable Chromium checks covered memo replacement, a saved 30-day call
+with commitment 12, the open-call deadline safeguard, editable warnings,
+and endorsement freezing one conducted activity and 22 encounters. The React
+build, TypeScript and diff checks passed. The Simple Hub, Simple Hub reports
+and consolidated end-to-end suites passed 63 tests. Six focused tests passed
+after further changes, including a new ambiguity test. The full suite and
+end-to-end click counts were not rerun.
+
+Next, repeat the workflow audit with both features enabled. An opt-in
+shortcut for matching decisions during verification remains untested.
+
+The **earlier simulations** yielded 33 clicks and four typed entries with complete
+activity details, or 32 and four with attendance saved after delivery. The
+simulation excludes choosing the optional campus PDF. No additional approval
+is needed.
+
+### Verified workflow
+
+Use the [latest audit and stage breakdown](docs/qa/STAFF_WORKFLOW_AUDIT_2026-12-18.md#recheck-after-expanding-the-sample-proposal)
+for comparisons. Six app runs and two simulations used disposable synthetic
+records in desktop Chromium. Each reached Q2 2027 analytics with one approval.
+
+| Current app path | Coordinator clicks | Director clicks | Total | Typed fields | Dropdowns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 22 | 7 | 29 | 4 | 3 |
+| Correction | 24 | 9 | 33 | 6 | 3 |
+| Correction after delivery | 23 | 9 | 32 | 6 | 3 |
+| Correction with Conducted and 22 encounters | 25 | 9 | 34 | 7 | 3 |
+| Same completed details after delivery | 24 | 9 | 33 | 7 | 3 |
+| Correction without prior decisions | 23 | 9 | 32 | 11 | 8 |
+
+The **33-click, six-entry** run left classification and encounters blank.
+Use **34 clicks and seven entries** as the baseline for complete activity
+details. After-delivery runs saved attendance while the roster was still
+editable and opened Documents directly. Matching runs assumed five existing
+decisions and reasons, readable labeled PDFs and one eligible volunteer.
+Counts exclude login, Home resets, native file selection and non-staff actions.
+The six entries were planning reference ID, university target, submission
+period, campus commitment, Director return reason and revised actual services.
+
+### Implemented locally
+
+- The [sample proposal](static/guides/sample-volunteer-proposal.pdf) supplies
+  posting fields and all five editable expected quarterly results. Follow
+  [proposal capture](app/services/proposal_record.py), [activity defaults](app/services/hub_activity.py)
+  and [quarterly suggestions](app/services/hub_reports.py). Expected services
+  stay separate from actual services.
+- [Director evidence](ui/proposals/ApprovalEvidenceForm.tsx) suggests authority,
+  ID and date from a labeled PDF. One shared PDF can cover selected revisions
+  or all uncovered revisions. [Server checks](app/routes/simple_hub.py) validate
+  exact revision coverage before separate institutional confirmation.
+- [Activity documents](ui/activities/main.tsx) upload the first terminal PDF
+  on selection. Verification stays explicit and can open a private draft.
+  The [PDF reader](app/services/hub_documents.py) supports labeled values.
+  Verified actual results and eligible closed attendance remain editable.
+- [Matching decisions](ui/reports/MatchingReasons.tsx) fill blank decisions
+  and reasons when activity records agree. The [endorsement summary](ui/reports/EndorsementSummary.tsx)
+  reflects edits and proposed values, flags missing reasons, distinguishes
+  source PDFs from attachments and links to missing activity details.
+  Classification and encounter warnings are advisory. See [draft handling](ui/reports/CoordinatorReports.tsx)
+  and [save and endorsement checks](app/routes/hub_reports.py).
+
+The React build, TypeScript check and diff check passed during this work.
+The latest proposal and reporting selection passed 12 tests. The full suite
+was not rerun. The browser counts came from session-specific Playwright runs.
+Use the audit's fixture and counting rules when repeating them. Skills used
+included Headroom, Modern Web Guidance, PDF and webapp-testing.
+
 ## Current handoff, 16 December 2026
 
 ### Current state and next fixes
