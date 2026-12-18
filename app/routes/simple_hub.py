@@ -1482,6 +1482,9 @@ def activity_publish(link_id):
     log_activity('activity_published', event, {'hub_proposal': link.proposal_id})
     db.session.commit()
     flash('Activity published. Volunteers can now see it.', 'success')
+    if event.proposal_document:
+        return redirect(url_for('workspaces.activities', tab='all', year=event.date.year, record=event.id,
+                                detail='documents', evidence='proposal', view='react'))
     return redirect(url_for('workspace.activity', event_id=event.id))
 
 

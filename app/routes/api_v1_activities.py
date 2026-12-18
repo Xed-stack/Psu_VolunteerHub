@@ -573,6 +573,7 @@ def workspace_activities():
             approval = ApprovalRecord.query.filter_by(proposal_id=proposal.id).order_by(
                 ApprovalRecord.id.desc()).first()
             start['form'] = dict(
+                recovery_key=f"posting:{current_user.id}:{campus_id}:{proposal.id}:{proposal.version}:{draft.updated_at if draft else 'new'}",
                 approval_reference=(approval.approval_identifier if approval else None),
                 approval_authority=(approval.approving_authority if approval else None),
                 approval_date=(approval.decision_date.isoformat()

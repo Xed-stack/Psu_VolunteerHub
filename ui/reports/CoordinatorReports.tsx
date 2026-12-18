@@ -1,3 +1,4 @@
+import { correctionPresets } from './correctionPresets';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SelectEligible } from '../shared/SelectEligible';
 import { Figures } from './Reconciliation';
@@ -80,6 +81,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   const checks = report?.readiness_checks || [];
   const requirements = report?.requirements || [];
   const editable = report?.status === 'Draft';
+  const requested = correctionPresets.filter(item => report?.return_reason?.includes(item.note));
   const frozen = report && ['endorsed', 'submitted', 'superseded'].includes(status(report));
   const included = report?.items.filter(item => !report.exclusions.some(row => row.activity_id === item.activity_id)) || [];
   const hasSuggestedResults = report?.reported_volunteer_suggestion != null || !!report?.terminal_actual_suggestion
@@ -262,11 +264,13 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     const source = Number(new URLSearchParams(location.search).get('activity'));
     const destination = report.eligible_activities?.some(row => row.id === source)
       ? '#cr-activities' : '.cr-detail';
-    const section = root.current?.querySelector<HTMLElement>(destination);
+    const correction = editable && requested.length === 1 && requested[0].field
+      ? root.current?.querySelector<HTMLElement>(`[name="${requested[0].field}"]`) : null;
+    const section = correction || root.current?.querySelector<HTMLElement>(destination);
     if (section) {
-      section.tabIndex = -1;
+      if (!correction) section.tabIndex = -1;
       section.focus({preventScroll: true});
-      section.scrollIntoView({block: 'start'});
+      section.scrollIntoView({block: correction ? 'center' : 'start'});
     }
   }, [report?.id, filters.record]);
 
@@ -493,6 +497,12 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         <h3>{editable ? 'Original Director return reason' : 'Director return reason (historical record)'}</h3>
         <p>{report.return_reason}</p>
         {editable && <div className="cr-correction-links">
+          {requested.filter(item => item.field).map(item =>
+            <button type="button" className="cr-button" key={item.field} onClick={() => {
+              const field = root.current?.querySelector<HTMLInputElement>(`[name="${item.field}"]`);
+              field?.focus({ preventScroll: true });
+              field?.scrollIntoView({ block: 'center' });
+            }}>Edit {item.label.toLowerCase()}</button>)}
           <a className="cr-button" href="#cr-results">Edit results</a>
           <a className="cr-button" href="#cr-forms">Edit attachments</a>
         </div>}

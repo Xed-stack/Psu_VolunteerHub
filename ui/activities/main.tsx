@@ -1,3 +1,4 @@
+import { readTabDraft, writeTabDraft } from '../shared/tabDraft';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionForm } from '../shared/ActionForm';
@@ -83,6 +84,7 @@ type Selected = Item & { description: string; location: string | null; slots: nu
   } };
 type Option = { id: number; label: string; draft_activity_id?: number | null };
 type Compose = {
+  recovery_key: string;
   proposal_id: number; proposal_reference: string; proposal_version: number; proposal_title: string;
   document: { name: string; file_url: string | null; download_url: string } | null;
   unit: string; action: string; categories: string[]; max_slots: number; departments: string[];
@@ -862,7 +864,31 @@ function ApprovedProposal({ data }: { data: Compose }) {
   </aside>;
 }
 
-function ActivityComposer({ data, csrf, backUrl }: { data: Compose; csrf: string; backUrl: string }) {
+function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf: string; backUrl: string }) {
+  const [recovered] = useState(() => readTabDraft(saved.recovery_key));
+  const [backup, setBackup] = useState(recovered ? 'Restored posting details from this tab. Reselect unsaved files and check the proposal again.' : '');
+  const data = recovered ? { ...saved, values: { ...saved.values, ...recovered }, partnership: {
+    partnership_status: recovered['pr.partnership_status']?.[0],
+    agency_id: recovered['pr.agency_id']?.[0],
+    additional_agency_ids: recovered['pr.additional_agency_ids'],
+  }} : saved;
+  function backupPosting(form: HTMLFormElement) {
+    const fields: Record<string, string[]> = {};
+    for (const field of form.elements) {
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)
+        || !field.name || ['hidden', 'file'].includes(field.type)
+        || ['proposal_reviewed', 'capture_confirmed'].includes(field.name)) continue;
+      const values = fields[field.name] ??= [];
+      if (!(field instanceof HTMLInputElement && field.type === 'checkbox' && !field.checked)) values.push(field.value);
+    }
+    const stored = writeTabDraft(saved.recovery_key, fields);
+    const unsaved = Array.from(form.querySelectorAll<HTMLInputElement>('input[type=file]')).some(field => field.files?.length)
+      || Boolean(form.querySelector('[name=proposal_reviewed]:checked, [name=capture_confirmed]:checked'));
+    form.dataset.inlineDirty = String(!stored || unsaved);
+    setBackup(stored
+      ? 'Posting details saved in this tab for up to 8 hours. Use Save draft to keep files and resume elsewhere.'
+      : 'Tab recovery unavailable. Use Save draft before leaving.');
+  }
   const [partnership, setPartnership] = useState(data.partnership.partnership_status || '');
   const value = (name: string) => data.values[name]?.[0] || '';
   const [composeStart, setComposeStart] = useState(value('date'));
@@ -943,7 +969,13 @@ function ActivityComposer({ data, csrf, backUrl }: { data: Compose; csrf: string
     </ol>
     <div className="ac-compare">
     <ApprovedProposal data={data} />
-    <section ref={editor} className="ac-compose-card ac-form-card" onChange={review}>
+    <section ref={editor} data-posting-key={saved.recovery_key} className="ac-compose-card ac-form-card" onChange={() => {
+      review();
+      queueMicrotask(() => {
+        const form = editor.current?.querySelector('form');
+        if (form) backupPosting(form);
+      });
+    }}>
       <h2>Activity details</h2>
       <div className="ac-field-review">
         {fromProposal.length > 0 && <p className="ac-proposal-matches">
@@ -958,7 +990,9 @@ function ActivityComposer({ data, csrf, backUrl }: { data: Compose; csrf: string
             field.scrollIntoView({ block: 'center' });
           }}>{label}</button></li>)}</ul>}
       </div>
-      <ActionForm action={data.action} csrf={csrf} allowDraft label="Save for review" className="activities-reference-form ac-compose-form">
+      <p role="status" className="ac-hint">{backup}</p>
+      <ActionForm action={data.action} csrf={csrf} allowDraft label="Save for review" className="activities-reference-form ac-compose-form"
+        onSaved={() => writeTabDraft(saved.recovery_key)}>
         <input type="hidden" name="proposal_id" value={data.proposal_id} />
         <input type="hidden" name="proposal_version" value={data.proposal_version} />
         <input type="hidden" name="aop_goals_present" value="1" />

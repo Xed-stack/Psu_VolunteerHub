@@ -1,6 +1,7 @@
-import { correctionPresets } from './correctionPresets';
 import React, { useEffect, useRef, useState } from 'react';
 import './director-review.css';
+import { correctionPresets } from './correctionPresets';
+import { readTabDraft, writeTabDraft } from '../shared/tabDraft';
 
 type Finding = { label: string; href: string; link_label: string };
 type Decision = { id: number; version: number; action: string; label: string; actor: string;
@@ -19,7 +20,7 @@ type Review = { id: number; reference: string; version: number; title: string; c
   forms: Array<{kind: string; label: string; status: string | null; reason: string | null; uploaded: boolean}>;
   results: Record<string, number | null>; actual: Record<string, string>; expected: Record<string, string>;
   export_urls: Partial<Record<'pdf' | 'xlsx', string>> };
-type Payload = { selected: Review | null; queue: Array<{id: number; reference: string; version: number}>;
+type Payload = { reviewer_id: number; selected: Review | null; queue: Array<{id: number; reference: string; version: number}>;
   year: number; quarter: number; campus_id: number | null; analytics_url: string | null };
 type Filters = { year: string; quarter: string; campus: string; record: string };
 const display = (value: unknown) => value == null || value === '' ? 'Not recorded' : typeof value === 'number' ? value.toLocaleString('en-PH') : String(value);
@@ -49,8 +50,25 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
   const inFlight = useRef(false);
   const confirmedRecord = useRef('');
   const selected = data?.selected;
+  const noteKey = selected?.return_url ? `return:${data?.reviewer_id}:${selected.id}:${selected.version}` : '';
+  const [noteStatus, setNoteStatus] = useState('');
+  const [backupFailed, setBackupFailed] = useState(false);
+  useEffect(() => {
+    const saved = noteKey && readTabDraft(noteKey)?.note?.[0];
+    setReason(saved || '');
+    setBackupFailed(false);
+    setNoteStatus(saved ? 'Restored an unsent note from this tab.' : '');
+  }, [noteKey]);
+  function editReason(value: string) {
+    setReason(value);
+    if (value.trim().length >= 3) setFieldError('');
+    const saved = writeTabDraft(noteKey, value ? { note: [value] } : undefined);
+    setBackupFailed(!saved);
+    setNoteStatus(!saved ? 'Tab recovery unavailable. Keep this page open.'
+      : value ? 'Unsent note saved in this tab for up to 8 hours.' : '');
+  }
   const returned = selected?.status === 'returned';
-  const dirty = Boolean(reason.trim()) && !returned;
+  const dirty = backupFailed && Boolean(reason.trim()) && !returned;
   const query = new URLSearchParams({ year: filters.year, quarter: filters.quarter });
   if (filters.campus) query.set('campus_id', filters.campus);
   if (filters.record) query.set('record', filters.record);
@@ -116,6 +134,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
         signal: AbortSignal.timeout(20000), headers: { Accept: 'application/json', 'X-CSRFToken': csrf } });
       const body = await response.json().catch(() => ({}));
       if (!response.ok || body.selected?.status !== 'returned') throw new Error(response.ok ? 'Unable to confirm the saved decision.' : body.error || 'Unable to confirm the return.');
+      writeTabDraft(noteKey);
       setReturnedNow(true); setReason('');
       confirmedRecord.current = String(selected.id);
       const retained = new URL(location.href); retained.searchParams.set('record', String(selected.id));
@@ -142,7 +161,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
 
   const position = data?.queue.findIndex(row => row.id === selected?.id) ?? -1;
   const next = position >= 0 ? data?.queue[position + 1]
-    : returned && selected ? data?.queue.find(row => row.id > selected.id) : undefined;
+    : returned && selected ? data?.queue.find(row => row.id !== selected.id) : undefined;
   const state = selected?.status === 'endorsed' ? 'Campus-endorsed · Awaiting Director review'
     : returned ? 'Returned for correction' : selected?.status === 'superseded' ? 'Superseded · Historical version' : 'Onward submission recorded';
   const findings = selected?.findings || [];
@@ -227,7 +246,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
                   <label htmlFor="drr-preset">Add a standard remark (optional)</label>
                   <select id="drr-preset" value="" disabled={saving} onChange={event => {
                     const note = event.currentTarget.value;
-                    if (note && !reason.includes(note)) { setReason([reason.trim(), note].filter(Boolean).join('\n')); setFieldError(''); }
+                    if (note && !reason.includes(note)) editReason([reason.trim(), note].filter(Boolean).join('\n'));
                     input.current?.focus();
                   }}>
                     <option value="">Choose a topic</option>
@@ -236,8 +255,9 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
                   </select>
                   <textarea ref={input} id="drr-reason" name="note" autoComplete="off" required minLength={3} maxLength={2000} disabled={saving}
                     aria-invalid={Boolean(fieldError)} aria-describedby={`drr-reason-help${fieldError ? ' drr-reason-error' : ''}`}
-                    value={reason} onChange={event => { setReason(event.target.value); if (fieldError && event.target.value.trim().length >= 3) setFieldError(''); }}
+                    value={reason} onChange={event => editReason(event.target.value)}
                     placeholder="State which activity, attendance count, or applicable evidence requirement must be corrected (3–2,000 characters)…" />
+                  <small role="status">{noteStatus}</small>
                   {fieldError && <p id="drr-reason-error" className="drr-field-error">{fieldError}</p>}
                   <div className="drr-form-footer"><small id="drr-reason-help">Required: 3–2,000 characters</small><button className="drr-button is-return" disabled={saving || !csrf} type="submit">{saving ? 'Returning report…' : 'Return for correction'}</button></div>
                 </form></> : <p>This version is read-only. Return is available to the Director for current campus-endorsed versions.</p>}</section></div></section>}

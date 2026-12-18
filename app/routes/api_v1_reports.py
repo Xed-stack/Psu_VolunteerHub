@@ -73,7 +73,7 @@ def report_review():
         selected = review.describe(db.session.get(HubReport, queue[0]['id']), can_return=current_user.role == 'director')
     analytics_url = (url_for('workspaces.reports', tab='analytics', year=selected['year'],
                      quarter=selected['quarter'] or 0, campus_id=campus_id) if selected else None)
-    response = jsonify(selected=selected, queue=queue, year=year, quarter=quarter,
+    response = jsonify(selected=selected, queue=queue, year=year, quarter=quarter, reviewer_id=current_user.id,
                        campus_id=campus_id, analytics_url=analytics_url)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Vary'] = 'Cookie'

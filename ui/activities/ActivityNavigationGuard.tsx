@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { writeTabDraft } from '../shared/tabDraft';
 
 export function ActivityNavigationGuard({ record }: { record: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -50,7 +51,11 @@ export function ActivityNavigationGuard({ record }: { record: string }) {
     <h1 id={id}>Unsaved activity changes</h1><p>Keep editing, or discard your edits before leaving this activity.</p>
     <form method="dialog"><button type="button" autoFocus className="ac-button" onClick={() => dialog.current?.close()}>Keep editing</button>
       <button type="button" className="ac-button ac-button--quiet" onClick={() => {
-        document.querySelectorAll<HTMLFormElement>('.ac-refined form[data-inline-dirty]').forEach(form => { form.dataset.inlineDirty = 'false'; });
+        document.querySelectorAll<HTMLFormElement>('.ac-refined form[data-inline-dirty]').forEach(form => {
+          const posting = form.closest<HTMLElement>('[data-posting-key]')?.dataset.postingKey;
+          if (posting && form.dataset.inlineDirty === 'true') writeTabDraft(posting);
+          form.dataset.inlineDirty = 'false';
+        });
         dialog.current?.close(); const fn = pending.current; pending.current = null; fn?.();
       }}>Discard changes</button></form>
   </dialog>;
