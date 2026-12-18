@@ -6,6 +6,13 @@ from app.models.simple_hub import DepartmentProposal, HubActivityLink
 from app.services import hub_tracking as tracking
 
 
+def proposal_attachment_key(event):
+    """Bind the review action to this event's current private attachment."""
+    from hashlib import sha256
+    source = event.proposal_document or {}
+    return sha256(f"{event.id}:{source.get('path')}:{source.get('name')}".encode()).hexdigest()
+
+
 def posting_key(proposal):
     return f'activity:new:{proposal.id}:{proposal.version}'
 
@@ -44,6 +51,12 @@ def posting_defaults(proposal):
     except (OSError, ValueError, KeyError):
         return {}
     numbers = fields.pop('sdg_numbers', [])
+    category = fields.pop('category', '')
+    if category:
+        from app.catalogue import category_choices
+        matches = [name for name in category_choices() if name.casefold() == category.casefold()]
+        if len(matches) == 1:
+            fields['category'] = matches[0]
     defaults = {key: [value] for key, value in fields.items()}
     if proposal.title:
         defaults['title'] = [proposal.title]

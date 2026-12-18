@@ -72,7 +72,7 @@ type Selected = Item & { description: string; location: string | null; slots: nu
     attendance_gaps?: number; evidence_gaps?: string[];
     roster?: Array<{ id: number; name: string; kind: string; registration_status: string;
       attendance_status: string; attendance_default: boolean }>;
-    evidence_decisions?: Array<{ kind: string; status: string; reason: string | null; can_reuse_proposal?: boolean; can_verify: boolean;
+    evidence_decisions?: Array<{ kind: string; status: string; reason: string | null; can_reuse_proposal?: boolean; proposal_key?: string; can_verify: boolean;
       document: { milestone_id?: number; filename?: string; download_url?: string;
         verified_at?: string | null; replaces_milestone_id?: number; correction_requested_at?: string | null;
         correction_reason?: string | null } | null;
@@ -1767,7 +1767,11 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                       <button className="ev-small-button" type="submit" aria-label={`Verify reviewed file for ${title}`}>Verify reviewed file</button>
                     </form>}
                   {!count && !unassigned.length && !saving && canUpload && !ended && !uploaded && row.can_reuse_proposal && row.status === 'required' && data.upload_url &&
-                    <ActionForm action={data.upload_url} csrf={csrf} label="Use attached proposal" onSaved={onSaved}>
+                    <ActionForm action={data.upload_url} csrf={csrf} label={selected.status === 'approved' && row.proposal_key ? 'Use and verify reviewed proposal' : 'Use attached proposal'} onSaved={onSaved}>
+                      {selected.status === 'approved' && row.proposal_key && <>
+                        <input type="hidden" name="verify_proposal" value="1" />
+                        <input type="hidden" name="proposal_key" value={row.proposal_key} />
+                      </>}
                       <input type="hidden" name="category" value="proposal" />
                       <input type="hidden" name="evidence_kind" value="proposal" />
                       <input type="hidden" name="reuse_proposal" value="1" />

@@ -684,10 +684,13 @@ def upload_milestone(event_id):
     first_terminal_pdf = request.form.get('first_terminal_pdf') == '1'
     from app.services.activity_workflow import POST_ACTIVITY_FORMS
     post_activity = evidence_kind in POST_ACTIVITY_FORMS
-    if post_activity:
+    verify_proposal = request.form.get('verify_proposal') == '1'
+    if verify_proposal and (evidence_kind != 'proposal' or request.form.get('reuse_proposal') != '1'):
+        abort(400)
+    if post_activity or verify_proposal:
         from app.services.hub_tracking import reserve_sqlite_writer
         reserve_sqlite_writer()
-    event = db.session.get(Event, event_id, with_for_update=post_activity)
+    event = db.session.get(Event, event_id, with_for_update=post_activity or verify_proposal)
     if event is None:
         abort(404)
     if event.campus_id != current_user.campus_id:
@@ -726,6 +729,14 @@ def upload_milestone(event_id):
         from werkzeug.datastructures import FileStorage
         from app.services.hub_documents import private_file
         proposal = event.proposal_document or {}
+        if verify_proposal:
+            from app.services.hub_activity import proposal_attachment_key
+            existing = ActivityEvidenceDecision.query.filter_by(
+                activity_id=event.id, kind='proposal').with_for_update().first()
+            if (event.lifecycle_status != 'approved' or activity_ended(event)
+                    or request.form.get('proposal_key') != proposal_attachment_key(event)
+                    or existing and (existing.status != 'required' or existing.document)):
+                abort(409, description='Refresh Documents and review the current proposal before verifying.')
         if evidence_kind != 'proposal' or request.form.get('category') != 'proposal' or file:
             abort(400, description='Use the attached proposal only for proposal evidence.')
         path = private_file(proposal.get('path'))
@@ -773,6 +784,8 @@ def upload_milestone(event_id):
             db.session.flush()
             previous = decision.document or {}
             document = {'name': secure_filename(file.filename), 'milestone_id': milestone.id}
+            if verify_proposal:
+                document.update(verified_at=datetime.utcnow().isoformat(), verified_by_id=current_user.id)
             if previous.get('correction_requested_at') or previous.get('replaces_milestone_id'):
                 document['replaces_milestone_id'] = previous.get('milestone_id')
                 requester = previous.get('correction_requested_by_id')

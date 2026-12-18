@@ -349,6 +349,7 @@ def workspace_activities():
                     attendance_default=mark['basis'] == 'system_default'))
 
             from app.services.hub_reports import FORM_KINDS
+            from app.services.hub_activity import proposal_attachment_key
             from app.services.hub_documents import private_file
             saved_decisions = {row.kind: row for row in ActivityEvidenceDecision.query.filter_by(
                 activity_id=selected.id).order_by(ActivityEvidenceDecision.id)}
@@ -385,6 +386,7 @@ def workspace_activities():
                     else:
                         document = None
                 decisions.append(dict(kind=kind,
+                    proposal_key=proposal_attachment_key(selected) if kind == 'proposal' and role == 'coordinator' else None,
                     can_reuse_proposal=bool(kind == 'proposal' and selected.proposal_document
                         and private_file(selected.proposal_document.get('path'))),
                     status=row.status if row else (

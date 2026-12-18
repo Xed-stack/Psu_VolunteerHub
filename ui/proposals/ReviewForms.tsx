@@ -87,6 +87,12 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       {token}
       <fieldset className="cd-findings" disabled={disabled}>
         <legend id="review-actions-title">Findings</legend>
+        <button type="button" className="pc-button pc-button--quiet" onClick={event => {
+          const group = event.currentTarget.closest('fieldset')!;
+          for (const option of group.querySelectorAll<HTMLInputElement>('input[type=radio][value=yes]')) {
+            if (!group.querySelector('input[name="' + option.name + '"]:checked')) option.click();
+          }
+        }}>Mark unanswered findings Yes</button>
         {questions.map(([key, label]) => <div key={key} className="cd-finding" role="group" aria-label={label}>
           <span className="cd-finding-label">{label}</span>
           <label className="cd-radio"><input type="radio" name={`finding_${key}`} value="yes" required

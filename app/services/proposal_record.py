@@ -308,13 +308,31 @@ def capture_proposal(content, filename, *, posting=False):
                     operational[key] = stamp.isoformat(timespec='minutes')
                     provenance[key] = dict(state='Captured', source='Date and Duration', excerpt=duration[0][0] + ' to ' + duration[0][1])
     if posting:
-        for key, label in [('slots', 'Volunteer Slots'), ('target_participants', 'Total Participant Target|Target Participants')]:
-            match = re.search(r'(?im)^[ \t]*(?:'+label+r')[ \t]*:[ \t]*([1-9]\d{0,8})[ \t]*$', text)
-            if match:
-                operational[key] = match[1]
-        sdgs = re.search(r'(?im)^[ \t]*(?:SDGs?|Sustainable Development Goals)[ \t]*:[ \t]*((?:SDG *)?\d{1,2}(?: *, *(?:SDG *)?\d{1,2})*)[ \t]*$', text)
-        if sdgs:
-            operational['sdg_numbers'] = re.findall(r'\d+', sdgs[1])
+        def single_label(pattern):
+            values = {v.strip() for v in re.findall(
+                r'(?im)^[ \t]*(?:' + pattern + r')[ \t]*:[ \t]*([^\r\n]+)', text) if v.strip()}
+            return values.pop() if len(values) == 1 else ''
+
+        for key, label in [('slots', 'Volunteer Slots|Open Volunteer Slots|Volunteer Vacancies'),
+                           ('target_participants', 'Total Participant Target|Target Participants')]:
+            value = single_label(label)
+            if re.fullmatch(r'[1-9]\d{0,8}', value):
+                operational[key] = value
+        sdgs = single_label(r'SDGs?|Sustainable Development Goals?|SDG Numbers?')
+        if re.fullmatch(r'(?:SDG *)?\d{1,2}(?: *, *(?:SDG *)?\d{1,2})*', sdgs, re.I):
+            numbers = re.findall(r'\d+', sdgs)
+            if all(1 <= int(n) <= 17 for n in numbers):
+                operational['sdg_numbers'] = numbers
+        category = single_label('Activity Category|Volunteer Activity Category')
+        if category:
+            operational['category'] = category
+        participant = single_label('Participant Type|Type of Participants').title()
+        if participant in ('Volunteer', 'Mixed', 'External'):
+            operational['participant_type'] = participant
+        if 'description' not in operational:
+            summary = single_label('Public Summary|Public Activity Summary|Brief Activity Description')
+            if _usable(summary) and len(summary) <= 10000:
+                operational['description'] = summary
     services = {value.strip() for value in re.findall(
         r'(?im)^[ \t]*Expected Services[ \t]*:[ \t]*([^\r\n]*)', text) if value.strip()}
     if len(services) == 1:

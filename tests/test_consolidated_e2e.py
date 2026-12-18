@@ -41,7 +41,8 @@ def past_event(hub, days=20):
     return start, start + timedelta(days=1)
 
 
-def test_reuse_attached_proposal_as_activity_evidence(hub):
+@pytest.mark.parametrize('reviewed', [False, True])
+def test_reuse_attached_proposal_as_activity_evidence(hub, reviewed):
     with hub.app_context():
         event = Event(title='Evidence reuse', description='Test activity', date=local_now(),
             end_date=local_now() + timedelta(hours=1), slots=10, category='Community',
@@ -60,10 +61,23 @@ def test_reuse_attached_proposal_as_activity_evidence(hub):
         url = f'/workspace/activities/{event.id}/documents/upload'
         data = dict(reuse_proposal='1', category='proposal', evidence_kind='proposal')
         assert client.post(url, data=dict(data, category='terminal_report')).status_code == 400
+        if reviewed:
+            from app.services.hub_activity import proposal_attachment_key
+            data.update(verify_proposal='1', proposal_key=proposal_attachment_key(event))
+            assert client.post(url, data=data).status_code == 409
+            decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind='proposal').one()
+            decision.status = 'required'
+            decision.reason = None
+            db.session.commit()
+            assert client.post(url, data=dict(data, proposal_key='stale')).status_code == 409
         assert client.post(url, data=data).status_code == 302
         decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind='proposal').one()
         assert decision.status == 'required' and decision.reason is None
-        assert not decision.document.get('verified_at')
+        assert bool(decision.document.get('verified_at')) == reviewed
+        if reviewed:
+            assert decision.document['verified_by_id'] == hub.extra['users']['coordinator_l']
+            assert client.post(url, data=data).status_code == 409
+            assert Milestone.query.filter_by(event_id=event.id, category='proposal').count() == 1
         row = db.session.get(Milestone, decision.document['milestone_id'])
         assert (folder.parent / row.upload_path).read_bytes() == (folder / 'plan.pdf').read_bytes()
 

@@ -81,6 +81,24 @@ def test_proposal_plan_and_adjacent_boxes():
     assert details['end_date'] == '2027-05-04T11:30'
 
 
+def test_posting_labels_require_clear_values(app):
+    from app.models.event import ActivityCategory
+    from app.services.hub_activity import posting_defaults
+    db.session.add(ActivityCategory(name='Reading sessions'))
+    db.session.flush()
+    path = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals' / 'posting.docx'
+    proposal = SimpleNamespace(document={'path': path.name, 'name': path.name}, title='Reading')
+    path.write_bytes(word('Activity Category: reading sessions', 'Participant Type: volunteer',
+                          'Public Summary: Read together', 'Open Volunteer Slots: 10'))
+    values = posting_defaults(proposal)
+    assert values['category'] == ['Reading sessions'] and values['participant_type'] == ['Volunteer']
+    assert values['description'] == ['Read together'] and values['slots'] == ['10']
+    path.write_bytes(word('Activity Category: Unknown', 'Participant Type: Mixed',
+                          'Participant Type: Volunteer', 'Estimated Number of Volunteers: 3',
+                          'SDG: 4', 'SDG: 5'))
+    assert not {'category', 'participant_type', 'slots', 'sdg_ids'} & posting_defaults(proposal).keys()
+
+
 @pytest.mark.parametrize("batch", [False, True])
 def test_verified_form_results_are_editable_and_source_bound(app, batch):
     event = make_event(app)
