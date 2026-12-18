@@ -26,6 +26,7 @@ OUTCOMES = ['Increased Access to Services', 'Improved Skills & Knowledge', 'Dist
 SCALARS = {
     'implementing_unit': 'Implementing Unit / Degree Program', 'rationale': 'Rationale',
     'general_objectives': 'General Objectives', 'specific_objectives': 'Specific Objectives',
+    'expected_services': 'Expected Services',
     'methodology': 'Methodology', 'beneficiary_count': 'Estimated Number of Beneficiaries',
     'beneficiary_other': 'Other Beneficiaries', 'volunteer_count': 'Estimated Number of Volunteers',
     'volunteer_other': 'Other Volunteers', 'budget_na': 'Budget Not Applicable', 'budget_reason': 'Budget Explanation',
@@ -210,6 +211,8 @@ def _usable(text):
 def _paragraph_text(node):
     local=node.tag.rsplit('}',1)[-1]
     if local=='t':return node.text or ''
+    if local in ('br', 'cr'):return '\n'
+    if local=='tab':return '\t'
     if local=='sdtPr':return ''
     if local=='sdt':
         checked=next((child for child in node.iter() if child.tag.rsplit('}',1)[-1]=='checked'),None)
@@ -291,6 +294,19 @@ def capture_proposal(content, filename, *, posting=False):
         if match:
             operational[key]=match[1].replace(' ','T')
             provenance[key]={'state':'Captured','source':label,'excerpt':match[1]}
+    duration = re.findall(r'(?im)^[ \t]*Date and Duration:[ \t]*(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})'
+                          r'[ \t]+(?:to|–|-)[ \t]+(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})[ \t]*$', text)
+    if len(duration) == 1 and not {'date', 'end_date'}.intersection(operational):
+        from datetime import datetime
+        try:
+            start, end = map(datetime.fromisoformat, duration[0])
+        except ValueError:
+            pass
+        else:
+            if end > start:
+                for key, stamp in [('date', start), ('end_date', end)]:
+                    operational[key] = stamp.isoformat(timespec='minutes')
+                    provenance[key] = dict(state='Captured', source='Date and Duration', excerpt=duration[0][0] + ' to ' + duration[0][1])
     if posting:
         for key, label in [('slots', 'Volunteer Slots'), ('target_participants', 'Total Participant Target|Target Participants')]:
             match = re.search(r'(?im)^[ \t]*(?:'+label+r')[ \t]*:[ \t]*([1-9]\d{0,8})[ \t]*$', text)
@@ -299,6 +315,15 @@ def capture_proposal(content, filename, *, posting=False):
         sdgs = re.search(r'(?im)^[ \t]*(?:SDGs?|Sustainable Development Goals)[ \t]*:[ \t]*((?:SDG *)?\d{1,2}(?: *, *(?:SDG *)?\d{1,2})*)[ \t]*$', text)
         if sdgs:
             operational['sdg_numbers'] = re.findall(r'\d+', sdgs[1])
+    services = {value.strip() for value in re.findall(
+        r'(?im)^[ \t]*Expected Services[ \t]*:[ \t]*([^\r\n]*)', text) if value.strip()}
+    if len(services) == 1:
+        value = services.pop()
+        if (len(value) <= 2000 and _usable(value) == value and '  ' not in value
+                and any(char.isalnum() for char in value)):
+            record['expected_services'] = value
+            provenance['expected_services'] = dict(state='Captured', source='Label: Expected Services',
+                                                   excerpt=value[:240])
     choice_sections={'beneficiary_groups':'VII','volunteer_groups':'VIII','engagement_areas':'VIII','activity_types':'IX','outcomes':'XII'}
     for key,options in CHOICES.items():
         source=sections.get(choice_sections[key],text)
@@ -306,7 +331,7 @@ def capture_proposal(content, filename, *, posting=False):
         for option in options:
             # Checkbox extraction must carry an explicit selected mark next to its label.
             pattern=re.escape(option).replace(r'\ ',r'\s+')
-            if re.search(r'(?:☒|☑|\[[xX✓]\])\s*'+pattern+r'(?=\s|$|\()',source,re.I):
+            if re.search(r'(?:☒|☑|\[[xX✓]\])\s*'+pattern+r'(?=\s|$|\(|☐|☑|☒|\[)',source,re.I):
                 found.append(option)
         if found:
             record[key]=found
@@ -314,7 +339,7 @@ def capture_proposal(content, filename, *, posting=False):
     aliases={
         'team':[['name'],['designation'],['campus'],['role','leader / member']],
         'implementation':[['activity'],['persons involved'],['timeline'],['expected output']],
-        'budget':[['item/description','item / description','item'],['unit of measure'],['quantity'],['unit cost','unit cost (php)'],['expense classification'],['source of funds']],
+        'budget':[['item/description','item / description','item'],['unit of measure'],['quantity'],['unit cost','unit cost (php)'],['expense classification','expense classification (supplies, travel, meals, etc.)'],['source of funds']],
         'risks':[['identified risk','identified risk (logistical, safety, financial, etc.)'],['likelihood/impact','likelihood / impact'],['mitigation/contingency strategy','mitigation / contingency strategy']]}
     # PDF rows are accepted only where layout preserves distinct columns.
     for page in pages:
@@ -339,6 +364,11 @@ def capture_proposal(content, filename, *, posting=False):
         if not table:
             continue
         header=[re.sub(r'\s+',' ',c).strip().lower() for c in table[0]]
+        if header == ['prepared by', 'noted by', 'recommending approval', 'approved by'] and len(table) > 1:
+            for key, cell in zip(('prepared_by', 'noted_by', 'recommending_by', 'approved_by'), table[1]):
+                if key not in record and (value := _usable(cell)) and '[' not in value:
+                    record[key] = value
+                    provenance[key] = dict(state='Needs Review', source='Proposal signatories', excerpt=value[:240])
         for key,columns in aliases.items():
             indexes=[next((i for i,h in enumerate(header) if h in options),None) for options in columns]
             optional={'team':{3},'budget':{5}}.get(key,set())
@@ -356,6 +386,12 @@ def capture_proposal(content, filename, *, posting=False):
             if rows:
                 record[key]=rows
                 provenance[key]={'state':'Needs Review','source':TABLES[key][0], 'excerpt':'Check row boundaries and every captured column against the approved proposal.'}
+    if not services and 'X' in sections and record.get('implementation'):
+        activities = [row['activity'] for row in record['implementation']]
+        planned = '; '.join(dict.fromkeys(activities))
+        if all(activities) and len(planned) <= 2000:
+            record['expected_services'] = planned
+            provenance['expected_services'] = dict(state='Needs Review', source='Implementation plan', excerpt=planned[:240])
     for key in REQUIRED+list(CHOICES)+list(TABLES)+['title','date','end_date','location']:
         provenance.setdefault(key,{'state':'Not Found','source':'Proposal','excerpt':'Enter this value or confirm it from the approved document.'})
     try:

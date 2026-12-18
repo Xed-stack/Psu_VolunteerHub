@@ -162,3 +162,4 @@
 .role-page--coordinator:has(.pc-masterlists-refined) .role-content{flex:1 0 auto}
 .role-page--coordinator:has(.pc-masterlists-refined) .role-footer{margin-top:auto}
 @media(max-width:650px){.proposals-coordinator-board.pc-masterlists-refined .ml-correction{padding:16px}}
+.proposals-coordinator-board.pc-masterlists-refined .ml-primary{min-height:44px}

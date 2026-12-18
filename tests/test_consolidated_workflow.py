@@ -146,9 +146,19 @@ def test_annual_call_edit_is_in_place_and_comparison_is_display_only(app):
     assert call.campus_commitment == 12 and call.received_memorandum is True
     assert call.commitment_submitted_at is not None
     assert memo.university_target == 10
-    page = coordinator.get(f'/hub/calls/{memo.id}').get_data(as_text=True)
-    assert 'Recorded commitments' in page and 'Overachievement by 2' in page
-    assert 'Unrecorded' not in page or 'Unrecorded commitments' in page
+    selected = annual_call_record(coordinator, memo)
+    assert selected['planning_verified'] and selected['university_target'] == 10
+    assert [row['commitment'] for row in selected['periods']] == [12]
+    assert selected['periods'][0]['commitment'] - selected['university_target'] == 2
+
+
+def annual_call_record(client, memo):
+    page = client.get(f'/hub/calls/{memo.id}', follow_redirects=True)
+    assert page.status_code == 200 and page.request.path == '/workspaces/annual'
+    assert page.request.args['tab'] == 'call' and page.request.args['record'] == str(memo.id)
+    data = client.get('/api/v1/workspaces/proposals', query_string=page.request.args)
+    assert data.status_code == 200 and data.json['selected']['id'] == memo.id
+    return data.json['selected']
 
 
 def test_unconfigured_reference_and_missing_commitment_are_explicit(app):
@@ -157,12 +167,13 @@ def test_unconfigured_reference_and_missing_commitment_are_explicit(app):
         campus_id=app.extra['campus_b'], public_token='second-token'))
     db.session.commit()
     coordinator = login(app.test_client(), app, 'coordinator_a')
-    page = coordinator.get(f'/hub/calls/{memo.id}').get_data(as_text=True)
-    assert 'Planning reference not configured' in page
+    selected = annual_call_record(coordinator, memo)
+    assert not selected['planning_verified'] and not selected['planning_reference_identifier']
     assert memo.planning_verified is False
-    assert 'Unrecorded commitments' in page
+    assert len(selected['periods']) == 1
+    assert selected['periods'][0]['campus'] == db.session.get(Campus, app.extra['campus_a']).name
+    assert selected['periods'][0]['commitment'] is None
     assert db.session.get(ProposalCall, app.extra['call_id']).campus_commitment is None
-    assert 'Campus' in page
 
 
 def test_proposal_return_reject_and_findings(app):
@@ -193,6 +204,30 @@ def test_proposal_return_reject_and_findings(app):
     assert rejected.status == 'rejected' and rejected.rejection_reason
 
 
+def test_accept_and_include_requires_current_draft_and_complete_findings(app):
+    proposal = make_proposal(app)
+    client = login(app.test_client(), app, 'coordinator_a')
+    path = f'/api/v1/workspaces/proposals?tab=submissions&year=2026&record={proposal.id}'
+    action = client.get(path).json['selected']['accept_into']['url']
+    headers = {'Accept': 'application/json'}
+    findings = dict(finding_campus_owned='yes', finding_complete='yes', finding_aligned='yes')
+    assert client.post(action, headers=headers).status_code == 400
+    draft = make_masterlist(app, [])
+    assert client.post(action, data=findings, headers=headers).status_code == 409
+    assert proposal.status == 'submitted' and not proposal.review_findings
+    assert not draft.items
+    target = client.get(path).json['selected']['accept_into']
+    assert draft.reference in target['draft']
+    result = client.post(target['url'], data=findings, headers=headers)
+    assert result.json['masterlist_id'] == draft.id
+    assert proposal.status == 'accepted' and draft.status == 'draft'
+    assert [(item.proposal_id, item.proposal_version) for item in draft.items] == [(proposal.id, proposal.version)]
+    assert client.post(target['url'], data=findings, headers=headers).status_code == 409
+    make_masterlist(app, [make_proposal(app, status='accepted', receipt='other')])
+    pending = make_proposal(app, receipt='pending')
+    assert client.get(f'/api/v1/workspaces/proposals?tab=submissions&year=2026&record={pending.id}').json['selected']['accept_into'] is None
+
+
 def test_masterlist_selection_uses_current_revision_only(app):
     old = make_proposal(app, status='accepted', version=1, receipt='same-office')
     current = make_proposal(app, status='accepted', version=2, receipt='same-office')
@@ -200,13 +235,18 @@ def test_masterlist_selection_uses_current_revision_only(app):
     result = client.post('/hub/masterlists', data={
         'call_id': str(app.extra['call_id']),
         'proposal_id': [str(old.id), str(current.id)]})
+    assert result.status_code == 409
+    assert ProposalMasterlist.query.count() == 0
+    options = client.get('/api/v1/workspaces/proposals?tab=masterlist&year=2026').json['masterlist_options']
+    assert [option['id'] for option in options] == [current.id]
+    result = client.post('/hub/masterlists', data={
+        'call_id': str(app.extra['call_id']), 'proposal_id': str(current.id)})
     assert result.status_code == 302
     masterlist = ProposalMasterlist.query.first()
     assert len(masterlist.items) == 1
     assert masterlist.items[0].proposal_id == current.id
     assert masterlist.items[0].proposal_version == 2
-    page = client.get('/hub/masterlists').get_data(as_text=True)
-    assert 'current revision only' in page
+    assert not client.get('/api/v1/workspaces/proposals?tab=masterlist&year=2026').json['masterlist_options']
 
 
 def _endorsed_batch(app, count=2):

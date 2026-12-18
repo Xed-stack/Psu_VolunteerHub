@@ -259,7 +259,7 @@ def _incomplete_activities(campus_id):
         required = ActivityEvidenceDecision.query.filter_by(activity_id=event.id,
                                                             status='required').all()
         missing_forms = [hub_reports.FORM_LABELS.get(row.kind, row.kind)
-                         for row in required if not row.document]
+                         for row in required if row.kind in hub_reports.FORM_KINDS and not row.document]
         if missing_forms:
             reasons.append('Required evidence: ' + ', '.join(missing_forms))
         elif not required and not hub_reports.evidence_count(event.id):
@@ -446,7 +446,8 @@ def call_commitment(call_id):
                                         campus_id=_campus_scope()).first_or_404()
     call.campus_commitment = _positive_int(request.form.get('campus_commitment'),
                                            'campus commitment')
-    call.received_memorandum = bool(request.form.get('received_memorandum'))
+    if request.form.get('received_memorandum') == '1':
+        call.received_memorandum = True
     file = request.files.get('campus_memorandum')
     if file and file.filename:
         try:
@@ -494,6 +495,28 @@ def call_initialize(call_id):
     return _call_saved(memo)
 
 
+@hub_bp.post('/calls/<int:call_id>/memo-suggestions')
+@login_required
+@role_required('coordinator')
+def campus_memo_suggestions(call_id):
+    _owned(CallMemorandum, call_id)
+    upload = request.files.get('campus_memorandum')
+    if not upload or not upload.filename.lower().endswith('.pdf'):
+        abort(400, description='Choose a campus memorandum PDF.')
+    if upload.stream.seek(0, 2) > 10 * 1024 * 1024:
+        abort(413, description='Choose a PDF up to 10 MB.')
+    upload.stream.seek(0)
+    fields = docs.pdf_label_values(upload.stream, {
+        'submission period (days)': 'close_in_days',
+        'campus commitment': 'campus_commitment',
+        'campus commitment (activities)': 'campus_commitment',
+    }, 9)
+    values = {key: int(value) for key, value in fields.items()
+              if value.isascii() and value.isdecimal() and 0 < int(value)
+              and (key != 'close_in_days' or int(value) <= 365)}
+    return jsonify(values=values), 200, {'Cache-Control': 'no-store'}
+
+
 @hub_bp.route('/calls/<int:call_id>/open', methods=['GET', 'POST'])
 @login_required
 @role_required('coordinator')
@@ -505,6 +528,10 @@ def call_open(call_id):
     call = ProposalCall.query.filter_by(memorandum_id=memo.id, campus_id=campus_id).first()
     errors = {}
     if request.method == 'POST':
+        opening = not (call and call.is_open and call.deadline_at and call.deadline_at > datetime.utcnow())
+        confirmed = request.form.get('memo_confirmed') == '1'
+        if (opening or not call.received_memorandum) and not confirmed:
+            errors['memo_confirmed'] = 'Confirm receipt of the university memorandum and issuance of the campus memorandum.'
         days_raw = (request.form.get('close_in_days') or '').strip()
         if days_raw:
             try:
@@ -515,9 +542,9 @@ def call_open(call_id):
                 errors['close_in_days'] = 'Enter 1 to 365 days until close.'
                 days = None
             now = datetime.utcnow()
-            opens_at = call.opens_at if call and call.is_open else now
+            opens_at = now if opening else call.opens_at
             deadline = now + timedelta(days=days) if days else None
-        elif call and call.is_open and call.deadline_at:
+        elif not opening:
             opens_at, deadline = call.opens_at, call.deadline_at
         elif request.form.get('opens_at') or request.form.get('deadline_at'):
             opens_at = _parse_datetime(request.form.get('opens_at'), 'opening time')
@@ -535,6 +562,13 @@ def call_open(call_id):
         if not opens_at or not deadline or deadline <= opens_at:
             if 'close_in_days' not in errors:
                 errors['close_in_days'] = 'Choose a closing period after the opening time.'
+        attachment = request.files.get('campus_memorandum')
+        memorandum = None
+        if not errors and attachment and attachment.filename:
+            try:
+                memorandum, _ = save_document(attachment)
+            except ValueError as exc:
+                errors['campus_memorandum'] = str(exc)
         if not errors:
             if call is None:
                 import secrets
@@ -545,6 +579,13 @@ def call_open(call_id):
                 db.session.add(call)
                 tracking.record_action(call.reference, call.version, 'scheduled',
                                        'Opened campus submission period')
+            if confirmed:
+                call.received_memorandum = True
+                tracking.record_action(call.reference, call.version, 'scheduled',
+                                       'Received university memorandum and issued campus memorandum',
+                                       actor_id=current_user.id)
+            if memorandum:
+                call.campus_memorandum = memorandum
             call.opens_at = opens_at
             call.deadline_at = deadline
             call.is_open = True
@@ -640,7 +681,15 @@ def _reviewed_proposal(proposal_id):
 @role_required('coordinator')
 @_review_feedback
 def proposal_accept(proposal_id):
+    combined = 'include_in' in request.args
+    if combined:
+        tracking.reserve_sqlite_writer()
     proposal = _reviewed_proposal(proposal_id)
+    if combined:
+        db.session.refresh(proposal, with_for_update=True)
+        if not all(request.form.get('finding_' + key) for key in ('campus_owned', 'complete', 'aligned')):
+            abort(400, description='Complete all three review findings before accepting.')
+
     if proposal.status == 'returned' and proposal.requires_new_pdf:
         abort(409, description='Wait for the department to submit the replacement PDF, then review the new revision.')
     if proposal.status not in ('submitted', 'returned'):
@@ -651,6 +700,8 @@ def proposal_accept(proposal_id):
     proposal.decided_by_id = current_user.id
     tracking.record_action(proposal.reference, proposal.version, 'accepted',
                            'Accepted for consolidation', actor_id=current_user.id)
+    if combined:
+        return _include_accepted(proposal, request.args['include_in'])
     db.session.commit()
     return _proposal_review_result(proposal, 'Proposal accepted for masterlist inclusion.')
 
@@ -664,13 +715,20 @@ def proposal_include(proposal_id):
     tracking.reserve_sqlite_writer()
     proposal = _reviewed_proposal(proposal_id)
     db.session.refresh(proposal, with_for_update=True)
+    return _include_accepted(proposal)
+
+
+def _include_accepted(proposal, target=None):
     if proposal.status != 'accepted':
         abort(409, description='Only accepted proposals can be included in a masterlist.')
     existing = tracking.active_memberships([proposal.id], lock=True).get(proposal.id)
-    masterlist = ProposalMasterlist.query.filter_by(call_id=proposal.call_id,
-                                                    campus_id=proposal.campus_id,
-                                                    status='draft').order_by(
-        (ProposalMasterlist.id == existing).desc(), ProposalMasterlist.id.desc()).with_for_update().first()
+    drafts = ProposalMasterlist.query.filter_by(
+        call_id=proposal.call_id, campus_id=proposal.campus_id, status='draft').order_by(
+        (ProposalMasterlist.id == existing).desc(), ProposalMasterlist.id.desc()).with_for_update().limit(2).all()
+    masterlist = drafts[0] if drafts else None
+    if target is not None and (len(drafts) > 1 or existing or
+                               target != (str(masterlist.id) if masterlist else 'new')):
+        abort(409, description='The masterlist changed. Refresh the proposal and choose the draft again.')
     if existing and (not masterlist or masterlist.id != existing):
         abort(409, description='This proposal already belongs to an active masterlist.')
     if masterlist is None:
@@ -1006,20 +1064,12 @@ def approval_document(masterlist_id):
 @login_required
 @role_required('director')
 def approval_record(masterlist_id):
-    masterlist = _owned(ProposalMasterlist, masterlist_id)
-    if masterlist.status != 'endorsed':
-        abort(409, description='Record approval evidence for an endorsed masterlist.')
+    masterlist = _lock_endorsed_masterlist(masterlist_id)
     proposal_id = request.form.get('proposal_id', type=int)
     item = next((row for row in masterlist.items if row.proposal_id == proposal_id), None)
     if item is None:
         abort(400, description='Choose a proposal included in this masterlist.')
-    authority = (request.form.get('approving_authority') or '').strip()[:120]
-    identifier = ((request.form.get('approval_identifier')
-                   or request.form.get('approval_reference') or '').strip()[:120])
-    decision_date = _parse_date(request.form.get('decision_date')
-                                or request.form.get('approval_date'), 'approval date')
-    if not authority or not identifier or decision_date is None:
-        abort(400, description='Enter the approving authority, approval identifier and decision date.')
+    authority, identifier, decision_date = _approval_values()
     try:
         covered_revision = int(request.form.get('covered_revision') or item.proposal_version)
     except (TypeError, ValueError):
@@ -1038,7 +1088,7 @@ def approval_record(masterlist_id):
     except ValueError as exc:
         abort(400, description=str(exc))
     record = ApprovalRecord.query.filter_by(masterlist_id=masterlist.id,
-                                            proposal_id=proposal_id).first()
+                                            proposal_id=proposal_id).with_for_update().first()
     if record is None:
         record = ApprovalRecord(masterlist_id=masterlist.id, proposal_id=proposal_id,
                                 recorded_by_id=current_user.id)
@@ -1060,6 +1110,142 @@ def approval_record(masterlist_id):
                            reason=identifier, actor_id=current_user.id)
     db.session.commit()
     flash('Approval evidence recorded. This records external authorization only.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+
+
+def _lock_endorsed_masterlist(masterlist_id):
+    tracking.reserve_sqlite_writer()
+    masterlist = _owned(ProposalMasterlist, masterlist_id)
+    db.session.refresh(masterlist, with_for_update=True)
+    if masterlist.status != 'endorsed':
+        abort(409, description='Record approval evidence for an endorsed masterlist.')
+    return masterlist
+
+
+@hub_bp.post('/masterlists/<int:masterlist_id>/approval-suggestions')
+@login_required
+@role_required('director')
+def approval_suggestions(masterlist_id):
+    if _owned(ProposalMasterlist, masterlist_id).status != 'endorsed':
+        abort(409, description='Only endorsed masterlists accept approval evidence.')
+    upload = request.files.get('document')
+    if not upload or not upload.filename.lower().endswith('.pdf'):
+        abort(400, description='Choose a PDF for approval suggestions.')
+    if upload.stream.seek(0, 2) > 10 * 1024 * 1024:
+        abort(413, description='Choose a PDF up to 10 MB.')
+    upload.stream.seek(0)
+    values = docs.pdf_label_values(upload.stream, {
+        'approving authority': 'approving_authority',
+        'approval identifier': 'approval_identifier',
+        'approval id': 'approval_identifier',
+        'authorization id': 'approval_identifier',
+        'decision date': 'decision_date',
+    }, 120)
+    raw = values.pop('decision_date', '')
+    for fmt in ('%Y-%m-%d', '%B %d, %Y', '%d %B %Y', '%b %d, %Y', '%d %b %Y'):
+        try:
+            values['decision_date'] = datetime.strptime(raw, fmt).date().isoformat()
+            break
+        except ValueError:
+            continue
+    return jsonify(values=values), 200, {'Cache-Control': 'no-store'}
+
+
+def _approval_values():
+    authority = (request.form.get('approving_authority') or '').strip()[:120]
+    identifier = ((request.form.get('approval_identifier')
+                   or request.form.get('approval_reference') or '').strip()[:120])
+    decision_date = _parse_date(request.form.get('decision_date')
+                                or request.form.get('approval_date'), 'approval date')
+    if not authority or not identifier or decision_date is None:
+        abort(400, description='Enter the approving authority, approval identifier and decision date.')
+    return authority, identifier, decision_date
+
+
+@hub_bp.post('/masterlists/<int:masterlist_id>/approval-group')
+@login_required
+@role_required('director')
+@_review_feedback
+def approval_group(masterlist_id):
+    masterlist = _lock_endorsed_masterlist(masterlist_id)
+    authority, identifier, decision_date = _approval_values()
+    batch_selection = request.form.get('batch_document_id', '').strip()
+    file = request.files.get('shared_document')
+    batch = None
+    if batch_selection:
+        if file and file.filename:
+            abort(400, description='Choose a saved document or upload a new PDF.')
+        batch_id = request.form.get('batch_document_id', type=int)
+        batch = db.session.get(ApprovalDocument, batch_id) if batch_id else None
+        if not batch or not batch.document or not docs.private_file(batch.document.get('path')):
+            abort(400, description='Choose an available shared approval document.')
+    else:
+        reference = request.form.get('document_reference', '').strip()[:120]
+        if not file or Path(file.filename or '').suffix.lower() != '.pdf':
+            abort(400, description='Upload a shared approval PDF or choose a saved document.')
+        if not reference:
+            abort(400, description='Enter a reference for the shared approval document.')
+
+    all_uncovered = request.form.get('coverage_scope') == 'all_uncovered'
+    revisions = request.form.getlist('uncovered_revision' if all_uncovered else 'revision')
+    try:
+        chosen = dict(tuple(map(int, selection.split(':'))) for selection in revisions)
+    except ValueError:
+        abort(400, description='Select valid proposal revisions.')
+    if not chosen or len(chosen) != len(revisions):
+        abort(400, description='Select at least one proposal revision and select each revision once.')
+
+    members = {item.proposal_id: item for item in masterlist.items}
+    if all_uncovered:
+        recorded = {row.proposal_id for row in ApprovalRecord.query.filter_by(
+            masterlist_id=masterlist.id).with_for_update().all()}
+        uncovered = {proposal_id: item.proposal_version for proposal_id, item in members.items()
+                     if proposal_id not in recorded}
+        if chosen != uncovered:
+            abort(409, description='The uncovered revisions changed. Reload the masterlist and review the document coverage.')
+    if any(proposal_id not in members or members[proposal_id].proposal_version != version
+           for proposal_id, version in chosen.items()):
+        abort(409, description='The selected revisions changed. Reload and review the masterlist.')
+    proposals = [members[proposal_id].proposal for proposal_id in chosen]
+    if any(not proposal or proposal.status != 'endorsed'
+           or proposal.version != chosen[proposal.id] or proposal.call_id != masterlist.call_id
+           or proposal.campus_id != masterlist.campus_id for proposal in proposals):
+        abort(409, description='Select current endorsed revisions from this masterlist.')
+    _current_revisions(proposals)
+    if ApprovalRecord.query.filter(ApprovalRecord.masterlist_id == masterlist.id,
+            ApprovalRecord.proposal_id.in_(chosen)).with_for_update().first():
+        abort(409, description='A selected revision already has evidence. Reload and select uncovered revisions.')
+
+    uploaded_path = None
+    uploading = batch is None
+    if uploading:
+        try:
+            document, _ = save_document(file)
+        except ValueError as exc:
+            abort(400, description=str(exc))
+        uploaded_path = docs.private_file(document['path'])
+        batch = ApprovalDocument(reference=reference, document=document, uploaded_by_id=current_user.id)
+
+    try:
+        if uploading:
+            db.session.add(batch)
+            db.session.flush()
+        for proposal in proposals:
+            db.session.add(ApprovalRecord(masterlist_id=masterlist.id, proposal_id=proposal.id,
+                approving_authority=authority, approval_identifier=identifier, decision_date=decision_date,
+                covered_revision=chosen[proposal.id], batch_document_id=batch.id, recorded_by_id=current_user.id))
+            tracking.record_action(proposal.reference, proposal.version, 'endorsed',
+                'Recorded institutional approval evidence', reason=identifier, actor_id=current_user.id)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        if uploaded_path is not None:
+            try:
+                uploaded_path.unlink(missing_ok=True)
+            except OSError:
+                current_app.logger.exception('Could not remove unsaved shared approval document')
+        raise
+    flash(f'Shared evidence saved for {len(proposals)} revisions.', 'success')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
 
@@ -1130,18 +1316,24 @@ def activities():
 def activity_start():
     campus_id = _campus_scope()
     if request.method == 'POST':
-        proposal = db.session.get(DepartmentProposal, request.form.get('proposal_id', type=int))
-        if proposal is None or proposal.campus_id != campus_id or proposal.status != 'confirmed':
+        proposal = hub_activity.approved_proposal(request.form.get('proposal_id', type=int), campus_id, lock=True)
+        if not proposal:
             abort(400, description='Choose an approved proposal for your campus.')
+        if 'proposal_version' in request.form and request.form.get('proposal_version', type=int) != proposal.version:
+            return jsonify(error='The approved proposal changed. Reopen it before saving.'), 409
         from app.routes.workspace import draft_for
-        draft = draft_for('activity:new', create=True)
+        key = hub_activity.posting_key(proposal)
+        draft = draft_for(key)
+        if not draft:
+            legacy = draft_for('activity:new')
+            if (legacy and legacy.payload.get('_hub_proposal_id') == proposal.id
+                    and legacy.payload.get('_hub_proposal_version') == proposal.version):
+                draft = legacy
+                draft.key = key
+            else:
+                draft = draft_for(key, create=True)
         compact = request.accept_mimetypes.best == 'application/json'
         payload = dict(draft.payload or {})
-        if payload and payload.get('_hub_proposal_id') != proposal.id:
-            message = 'Resume or discard the existing posting draft in Saved Drafts before starting another.'
-            if compact:
-                return jsonify(error=message), 409
-            abort(409, description=message)
         call = proposal.call
         cycle_year = tracking.cycle_for(call) if call else None
         unit = (proposal.department or proposal.college or proposal.raw_unit_name
@@ -1159,17 +1351,18 @@ def activity_start():
                        _hub_unit=unit, _hub_annual_cycle=cycle_year,
                        _hub_planning_alignment=proposal.planning_alignment)
         draft.payload = payload
-        if compact:
-            if not request.files and set(request.form) <= {'proposal_id', 'csrf_token'}:
-                db.session.commit()
-                return jsonify(redirect_url=url_for('workspaces.activities', year=cycle_year or proposal.submitted_at.year,
-                                                     compose=proposal.id, view='react'))
-            from app.routes.proposal import create_proposal
+        from sqlalchemy.exc import IntegrityError
+        try:
             db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify(error='Another tab saved this draft. Reload before continuing.'), 409
+        if compact and (request.files or set(request.form) - {'proposal_id', 'proposal_version', 'csrf_token'}):
+            from app.routes.proposal import create_proposal
             return create_proposal(4, draft, compact=True)
         db.session.commit()
-        flash('Available proposal details were copied into the posting form.', 'success')
-        return redirect(url_for('workspace.create_activity', step=1))
+        destination = hub_activity.posting_url(payload)
+        return jsonify(redirect_url=destination) if compact else redirect(destination)
     return redirect(url_for('workspaces.activities'))
 
 

@@ -1,11 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useInlineNavigation } from '../shared/useInlineNavigation';
 import { createRoot } from 'react-dom/client';
-import { ReviewForms, type ReviewActions, type ReviewFindings } from './ReviewForms';
+import { ReviewForms, type ReviewActions, type DraftTarget, type ReviewFindings } from './ReviewForms';
 import { ReviewNavigationGuard } from './ReviewNavigationGuard';
 import { CoordinatorMasterlistsBoard } from './CoordinatorMasterlists';
 import { ActionForm } from '../shared/ActionForm';
 import { PdfPreview } from '../shared/PdfPreview';
+import { ApprovalEvidenceForm, GroupedApprovalEvidenceForm, sharedApprovalDetails, type ApprovalEvidenceItem } from './ApprovalEvidenceForm';
 import './proposals.css';
 
 type CampusCoverage = {
@@ -47,9 +48,10 @@ type ProposalRow = {
   updated_by?: string; updated_on?: string | null;
   url: string;
   workspace_url?: string;
+  received_memorandum?: boolean; campus_memo_name?: string;
   next_action?: string;
   include?: string | null;
-  call_actions?: Partial<Record<'initialize' | 'open' | 'public' | 'submissions' | 'close', string>>;
+  call_actions?: Partial<Record<'initialize' | 'open' | 'memo_suggestions' | 'public' | 'submissions' | 'close', string>>;
 };
 
 type ProposalAction = { action: string; actor_label: string; created_at: string | null;
@@ -76,17 +78,15 @@ export type ProposalWorkspace = {
     proponent?: string | null; email?: string | null; beneficiaries?: string | number | null; volunteers?: string | number | null;
     planning_alignment?: string | null;
     target_campuses?: string[];
-    target_campus_ids?: number[]; received_memorandum?: boolean;
-    call_actions?: Partial<Record<'edit' | 'open' | 'commitment' | 'close' | 'public' | 'submissions' | 'initialize', string>>;
+    target_campus_ids?: number[]; received_memorandum?: boolean; campus_memo_name?: string;
+    call_actions?: Partial<Record<'edit' | 'open' | 'memo_suggestions' | 'commitment' | 'close' | 'public' | 'submissions' | 'initialize', string>>;
     planning_reference_title?: string | null; planning_reference_identifier?: string | null;
     university_target?: number | null; planning_verified?: boolean; released_at?: string | null;
     periods?: CallPeriod[]; submission_summary?: CallSummary;
     return_note?: string | null; confirmation_reference?: string | null;
     requires_correction_response?: boolean; previous_return_note?: string | null; correction_response?: string | null;
-    items?: Array<{ proposal_id: number; reference: string; version: number; title: string; department: string;
-      status: string; approval_authority: string | null; approval_identifier: string | null;
-      decision_date: string | null; covered_revision: number | null;
-      batch_document_id: number | null; evidence_url: string | null; covered: boolean;
+    items?: Array<ApprovalEvidenceItem & { reference: string; title: string; department: string;
+      status: string; covered_revision: number | null; evidence_url: string | null;
       evidence?: { name: string; file_url: string; download_url: string } | null;
       unit_verified?: boolean; document?: { view_url: string; download_url: string } | null;
       activity_url?: string | null; activity_label?: string | null; prepare_activity?: string | null }>;
@@ -101,6 +101,7 @@ export type ProposalWorkspace = {
     masterlist_actions?: Record<string, string | null>;
     membership_options?: MasterlistOption[];
     review?: ReviewActions; findings?: ReviewFindings | null;
+    accept_into?: DraftTarget | null;
     include_action?: string | null;
     newer_revision_url?: string | null;
     decision_note?: string | null; rejection_reason?: string | null;
@@ -428,6 +429,7 @@ function CallActions({ selected, csrf, year, campuses }: { selected: NonNullable
     </details>}
     {actions.open && <details className="proposal-entry-form"><summary>{period?.is_open ? 'Change submission dates' : 'Open campus submission period'}</summary>
       <ActionForm action={actions.open} csrf={csrf} label={period?.is_open ? 'Save submission dates' : 'Open submission period'} className="proposal-action-form">
+        {(!period?.is_open || !selected.received_memorandum) && <label><input type="checkbox" name="memo_confirmed" value="1" required /> I received the university memorandum and issued the campus memorandum.</label>}
         <label>Opening date and time<input name="opens_at" type="datetime-local" required defaultValue={period?.opens_at?.slice(0, 16)} /></label>
         <label>Closing date and time<input name="deadline_at" type="datetime-local" required defaultValue={period?.deadline_at?.slice(0, 16)} /></label>
       </ActionForm>
@@ -586,6 +588,12 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
   const [feedback, setFeedback] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [copyMessage, setCopyMessage] = useState('');
+  const [manualDays, setManualDays] = useState<string>();
+  const [manualCommitment, setManualCommitment] = useState<string>();
+  const [memoValues, setMemoValues] = useState<{ close_in_days?: number; campus_commitment?: number }>({});
+  const [memoStatus, setMemoStatus] = useState('');
+  const [readingMemo, setReadingMemo] = useState(false);
+  const [deadlineClock, setDeadlineClock] = useState(() => Date.now());
   const linkId = useId();
   const linkRef = useRef<HTMLInputElement>(null);
   const call = data.selected?.kind === 'call' ? data.selected : data.rows[0];
@@ -594,9 +602,56 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
   const summary = call?.submission_summary || { total: 0, pending: 0, accepted: 0, confirmed: 0, returned: 0, rejected: 0 };
   const actions = call?.call_actions || {};
   const openAction = actions.open || '';
+  const closingDays = manualDays ?? String(memoValues.close_in_days ?? '');
+  const commitment = manualCommitment ?? String(period?.commitment ?? memoValues.campus_commitment ?? '');
+  const days = Number(closingDays);
+  const hasDeadlinePreview = /^\d+$/.test(closingDays) && days >= 1 && days <= 365;
+  useEffect(() => {
+    setManualDays(undefined);
+    setManualCommitment(undefined);
+    setMemoValues({});
+    setMemoStatus('');
+    setReadingMemo(false);
+  }, [call?.id, period?.deadline_at, period?.commitment]);
+  useEffect(() => {
+    if (!hasDeadlinePreview) return;
+    const timer = window.setInterval(() => setDeadlineClock(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, [hasDeadlinePreview]);
   const publicUrl = actions.public || '';
   const utcDate = (value: string) => new Date(/[zZ]$|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
   const isOpen = !!period?.is_open && (!period.deadline_at || utcDate(period.deadline_at).getTime() > Date.now());
+  async function readMemo(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    setMemoValues({});
+    setMemoStatus('');
+    setReadingMemo(false);
+    if (!file || !actions.memo_suggestions || !file.name.toLowerCase().endsWith('.pdf')) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setMemoStatus('For suggestions, choose a PDF up to 10 MB.');
+      return;
+    }
+    const current = () => input.isConnected && input.files?.[0] === file;
+    const body = new FormData();
+    body.set('campus_memorandum', file);
+    setReadingMemo(true);
+    try {
+      const response = await fetch(actions.memo_suggestions, { method: 'POST', body,
+        headers: { Accept: 'application/json', 'X-CSRFToken': csrf }, signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error();
+      const { values } = await response.json();
+      if (!current()) return;
+      setMemoValues({ ...values, close_in_days: isOpen ? undefined : values.close_in_days });
+      setDeadlineClock(Date.now());
+      setMemoStatus(Object.keys(values).length
+        ? 'Check the details before saving.'
+        : 'No clear submission period or commitment found. Enter the details manually.');
+    } catch {
+      if (current()) setMemoStatus('Could not read this PDF. Enter the details manually.');
+    } finally {
+      if (current()) setReadingMemo(false);
+    }
+  }
   const campusState = !call ? 'No annual call' : isOpen ? 'Open' : period?.opens_at ? 'Closed' : 'Not yet open';
   const masterlists = data.masterlist_options;
   const fullPublicUrl = publicUrl ? new URL(publicUrl, location.origin).href : '';
@@ -633,7 +688,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
   };
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!openAction || saving || refreshing) return;
+    if (!openAction || saving || refreshing || readingMemo) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     setSaving(true); setErrors({}); setFeedback('');
@@ -645,8 +700,9 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
       if (!response.ok) {
         setErrors(body.errors || { form: body.error || 'Call settings could not be saved. Check the values and try again.' });
         requestAnimationFrame(() => {
-          const field = form.querySelector<HTMLInputElement>(body.errors?.close_in_days ? '[name="close_in_days"]' : '[name="campus_commitment"]');
-          field?.focus();
+          const name = Object.keys(body.errors || {})[0];
+          const field = form.elements.namedItem(name) as HTMLInputElement | null;
+          if (field instanceof HTMLInputElement) field.focus();
         });
         return;
       }
@@ -662,7 +718,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
     next.searchParams.delete('record'); next.searchParams.delete('call_id');
     location.assign(next.toString());
   }
-  const commitmentField = <label><span>Campus commitment (activities) <span className="pc-req">*</span></span><input className="pc-input" name="campus_commitment" type="number" min={1} step={1} defaultValue={period?.commitment ?? ''} required={!!openAction} disabled={!openAction || saving || refreshing} aria-invalid={!!errors.campus_commitment} /></label>;
+  const commitmentField = <label><span>Campus commitment (activities) <span className="pc-req">*</span></span><input className="pc-input" name="campus_commitment" type="number" min={1} step={1} inputMode="numeric" autoComplete="off" value={commitment} onChange={event => setManualCommitment(event.currentTarget.value)} required={!!openAction} disabled={!openAction || saving || refreshing} aria-invalid={!!errors.campus_commitment} /></label>;
   return <div className="proposals-coordinator-board pc-calls-refined">
     <header className="pc-head">
       <div><p className="pc-eyebrow"><span>{data.scope.campus_name || 'Campus'} · {data.year} annual cycle</span></p>
@@ -672,7 +728,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
         <label>Annual cycle<select className="pc-select" value={data.year} onChange={event => changeYear(event.target.value)}>
           {[data.year-1, data.year, data.year+1].filter(year => year >= 2000 && year <= 9998).map(year => <option key={year} value={year}>{year} annual cycle</option>)}
         </select></label>
-        {summary.accepted > 0 && <a className="pc-button pc-button--quiet" href={tabUrl('masterlist')}>Prepare masterlist</a>}
+        {summary.accepted > 0 && <a className="pc-button pc-button--quiet" href={tabUrl('masterlist')}>View masterlists</a>}
         {(isOpen || summary.total > 0) && <a className="pc-button" href={actions.submissions || tabUrl('submissions')}>Review submissions</a>}
       </div>
     </header>
@@ -711,16 +767,36 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
         <form key={`${call?.id}-${period?.deadline_at}-${period?.commitment}`} className="pc-form-grid" method="post" action={openAction || undefined} onSubmit={save}>
           <fieldset disabled={!call} className="pc-call-fields">
           {openAction && <input type="hidden" name="csrf_token" value={csrf} />}
+          {call && openAction && <>
+            {isOpen && call.received_memorandum ? <p>Memorandum receipt recorded.</p> :
+              <label className="pc-memo-check"><input type="checkbox" name="memo_confirmed" value="1" required disabled={saving || refreshing} />
+                <span>I received the university memorandum and issued the campus memorandum. <span className="pc-req">*</span></span></label>}
+            <label>Campus memorandum (optional PDF or DOCX)
+              {call.campus_memo_name && <span>On file · {call.campus_memo_name}</span>}
+              <input className="pc-input" type="file" name="campus_memorandum" accept=".pdf,.docx" disabled={saving || refreshing}
+                onChange={event => void readMemo(event.currentTarget)} />
+            </label>
+            <p role="status" hidden={!readingMemo && !memoStatus} className="pc-field-hint">{readingMemo ? 'Reading campus memorandum…' : memoStatus}
+              {manualDays == null && memoValues.close_in_days != null && ' Submission period suggested from the PDF.'}
+              {manualCommitment == null && period?.commitment == null && memoValues.campus_commitment != null && ' Campus commitment suggested from the PDF.'}
+            </p>
+          </>}
           <div className="pc-readonly-field"><span>Opening date</span><p className="pc-input pc-saved-value">{period?.opens_at ? dateTime(period.opens_at) : call ? 'Opens when saved' : 'University call not released'}</p></div>
           {period?.deadline_at && <div className="pc-readonly-field"><span>Closing date and time</span><p className="pc-input pc-saved-value">{dateTime(period.deadline_at)}</p></div>}
-          <label><span>{isOpen ? 'Reset closing period (days)' : 'Close after (days)'} {!isOpen && <span className="pc-req">*</span>}</span><input className="pc-input" name="close_in_days" type="number" min={1} max={365} step={1} inputMode="numeric" required={!!openAction && !isOpen} disabled={!openAction || saving || refreshing} aria-invalid={!!errors.close_in_days} aria-describedby="pc-closing-hint" placeholder={isOpen ? '1–365 days (optional)' : 'e.g. 30'} /></label>
+          <label><span>{isOpen ? 'Reset closing period (days)' : 'Close after (days)'} {!isOpen && <span className="pc-req">*</span>}</span><input className="pc-input" name="close_in_days" type="number" autoComplete="off" min={1} max={365} step={1} inputMode="numeric" required={!!openAction && !isOpen} disabled={!openAction || saving || refreshing} aria-invalid={!!errors.close_in_days}
+            aria-describedby={hasDeadlinePreview ? 'pc-closing-hint pc-closing-preview' : 'pc-closing-hint'}
+            value={closingDays} onChange={event => { setManualDays(event.currentTarget.value); setDeadlineClock(Date.now()); }}
+            placeholder={isOpen ? '1–365 days (optional)' : 'e.g. 30'} /></label>
           {isOpen && commitmentField}
           <p id="pc-closing-hint" className="pc-field-hint">{isOpen ? 'Leave blank to keep the current deadline. Entering days sets a new deadline from when you save.' : 'The closing period starts when you save and open the campus call (1 to 365 days, measured in 24-hour days).'}</p>
+          {hasDeadlinePreview && <p id="pc-closing-preview" className="pc-field-hint">
+            <strong>Closes if saved now</strong>{' · '}{dateTime(new Date(deadlineClock + days * 86400000).toISOString())}
+          </p>}
           {!isOpen && commitmentField}
           <label className={isOpen ? 'pc-call-reference' : ''}>Extension agenda reference<input className="pc-input" readOnly value={call?.planning_reference_identifier || 'Not supplied by the Director.'} /></label>
           {!isOpen && <div className="pc-notice pc-call-explanation"><strong>What opening the call does</strong><p>Saving and opening activates the public submission link, records your campus commitment, and starts the submission countdown.</p></div>}
         <div className="pc-actions">
-          <button className={`pc-button ${isOpen ? 'pc-button--quiet' : ''}`} type="submit" disabled={!openAction || saving || refreshing}>
+          <button className={`pc-button ${isOpen ? 'pc-button--quiet' : ''}`} type="submit" disabled={!openAction || saving || refreshing || readingMemo}>
             {saving ? 'Saving…' : isOpen ? 'Update call settings' : period?.opens_at ? 'Save and reopen campus call' : 'Save and open campus call'}
           </button>
         </div>
@@ -817,7 +893,6 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
             {[...new Set([data.year, ...(data.cycle_years || [])])].sort((a, b) => b - a).map(year => <option key={year} value={year}>{year} annual cycle</option>)}
           </select></label><button className="pc-button pc-button--quiet" type="submit">Apply</button>
         </form>
-        {data.actions.create_masterlist && <a className="pc-button" href={data.actions.create_masterlist}>Prepare masterlist</a>}
       </div>
     </header>
     <nav className="pc-tabs" aria-label="Proposal sections">
@@ -1014,7 +1089,8 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
           <div className="cd-card-head"><div><h3 id="cd-decision-title" tabIndex={-1}>Record your review decision</h3>
             <p>{editable ? 'Record findings, then accept this revision or expand an alternative decision.' : 'Review the saved findings and permitted next steps.'}</p></div></div>
           {editable ? <ReviewForms key={selected.id} actions={selected.review || {}} findings={selected.findings}
-          nextReview={pending ? recordUrl(pending) : undefined}
+            acceptInto={selected.accept_into}
+            nextReview={pending ? recordUrl(pending) : undefined}
             csrf={csrf} refreshing={refreshing} reload={reload} cycleYear={data.year} onSaved={onSaved} />
             : <div className="cd-readonly"><strong>Review is read-only</strong>
               {selected.findings ? <dl className="cd-facts">
@@ -1126,6 +1202,10 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
   const [previewId, setPreviewId] = useState(String(documents[0]?.proposal_id ?? ''));
   const preview = documents.find(item => String(item.proposal_id) === previewId)?.evidence;
   const uncovered = (selected.items ?? []).filter(item => !item.covered);
+  const sharedSuggestions = sharedApprovalDetails(selected.items ?? []);
+  const identifiers = (selected.items ?? []).map(item => item.approval_identifier?.trim());
+  const suggestedReference = identifiers[0] && !uncovered.length && identifiers.every(id => id === identifiers[0])
+    ? identifiers[0] : undefined;
   return <div className="dm-review">
     <section className="pc-card">
       <div className="pc-card-head"><div><h2>Receipt evidence review</h2><p>{selected.reference} · v{selected.version}</p></div>
@@ -1152,6 +1232,8 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
         <button type="submit">Save shared document</button>
       </form>
     </details>}
+    {actions.group_approval && <GroupedApprovalEvidenceForm key={selected.id} items={selected.items ?? []}
+      preview={actions.approval_suggestions} action={actions.group_approval} csrf={csrf} documents={selected.shared_documents} suggestions={sharedSuggestions} />}
     {selected.items?.length ? <div className="pc-table-wrap" role="region" tabIndex={0} aria-labelledby="dm-matrix-title"><table>
       <thead><tr><th scope="col">Proposal &amp; revision</th><th scope="col">Approving authority</th><th scope="col">Authorization ID &amp; date</th><th scope="col">Supporting document</th><th scope="col">Action</th></tr></thead>
       <tbody>{selected.items.map(item => <tr key={item.proposal_id}>
@@ -1160,19 +1242,10 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
       <td>{item.approval_authority || <span className="pc-badge pc-badge--warning">Not recorded</span>}</td>
       <td>{item.approval_identifier || 'Not recorded'}<small className="dm-row-meta">{item.decision_date ? formatDate(item.decision_date) : 'Date not recorded'}</small></td>
       <td>{item.evidence_url ? <a href={item.evidence_url}>{item.evidence?.name || 'View approval evidence'}</a> : <span className="pc-badge pc-badge--warning">Missing coverage</span>}</td>
-      <td>{actions.record_approval && <details className="dm-map"><summary>{item.covered ? 'Replace evidence' : 'Map authorization'}</summary>
-        <form className="proposal-evidence-form" method="post" action={actions.record_approval} encType="multipart/form-data">
-        <input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="proposal_id" value={item.proposal_id} />
-        <label>Approving authority<input name="approving_authority" required maxLength={120} defaultValue={item.approval_authority || ''} /></label>
-        <label>Approval identifier<input name="approval_identifier" required maxLength={120} defaultValue={item.approval_identifier || ''} /></label>
-        <label>Decision date<input name="decision_date" type="date" required defaultValue={item.decision_date || ''} /></label>
-        <label>Covered revision<input name="covered_revision" type="number" required value={item.version} readOnly /></label>
-        {!!selected.shared_documents?.length && <label>Shared document<select name="batch_document_id" defaultValue={item.batch_document_id ?? ''}>
-          <option value="">No shared document</option>{selected.shared_documents.map(doc => <option key={doc.id} value={doc.id}>{doc.reference}</option>)}
-        </select></label>}
-        <label>Supporting document<input name="supporting_document" type="file" accept=".pdf,.docx" /></label>
-        <button className="proposals-button proposals-button--quiet" type="submit">Save approval evidence</button>
-      </form></details>}</td>
+      <td>{actions.record_approval && <details className="dm-map" open={item === uncovered[0]}><summary>{item.covered ? 'Replace evidence' : 'Map authorization'}</summary>
+        <ApprovalEvidenceForm key={selected.id} item={item} preview={actions.approval_suggestions} action={actions.record_approval} csrf={csrf}
+          documents={selected.shared_documents} suggestions={sharedSuggestions} />
+      </details>}</td>
     </tr>)}</tbody></table></div> : <p className="proposals-empty">This masterlist has no included proposals.</p>}
     <p className="dm-matrix-foot">One document may cover several proposal revisions. {selected.coverage?.covered ?? 0} of {selected.coverage?.total ?? 0} revisions covered.</p>
     </section>
@@ -1184,7 +1257,8 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     {actions.revise && <PostAction action={actions.revise} csrf={csrf} label="Create revised masterlist" />}
     {actions.return_masterlist && <details className="dm-map"><summary>Return for correction</summary><PostAction action={actions.return_masterlist} csrf={csrf} label="Return masterlist" field="note" /></details>}
     {actions.record_approval && !actions.confirm && <button type="button" className="pc-button" disabled>Confirm institutional approval</button>}
-    {actions.confirm && <PostAction action={actions.confirm} csrf={csrf} label="Confirm institutional approval" field="confirmation_reference" />}
+    {actions.confirm && <PostAction key={selected.id} action={actions.confirm} csrf={csrf}
+      label="Confirm institutional approval" field="confirmation_reference" suggestedValue={suggestedReference} />}
     </div>
     {actions.record_approval && !actions.confirm && <p>{selected.readiness?.checks.some(check => check.key === 'duplicate')
       ? 'A proposal revision belongs to another active masterlist. Return this list for correction.'
@@ -1197,13 +1271,16 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
   </div>;
 }
 
-function PostAction({ action, csrf, label, field, disabled }: { action?: string | null; csrf: string; label: string; field?: string; disabled?: boolean }) {
+function PostAction({ action, csrf, label, field, disabled, suggestedValue }: {
+  action?: string | null; csrf: string; label: string; field?: string; disabled?: boolean; suggestedValue?: string;
+}) {
   if (!action) return <button className="pc-button" type="button" disabled>{label}</button>;
   return <form className="proposal-action-form" method="post" action={action}>
     <input type="hidden" name="csrf_token" value={csrf} />
     {field && <label>{field === 'note' ? 'Reason for return' : field === 'correction_response' ? 'How were the corrections addressed? (required, 3–2,000 characters)' : 'Confirmation reference'}
       {field === 'note' || field === 'correction_response' ? <textarea name={field} required minLength={3} maxLength={2000} rows={3} /> :
-        <input name={field} required maxLength={120} />}</label>}
+        <input name={field} required maxLength={120} defaultValue={suggestedValue} />}
+      {suggestedValue && <small>Suggested from the saved authorization. Edit if your confirmation has a different reference.</small>}</label>}
     <button className="pc-button" type="submit" disabled={disabled}>{label}</button>
   </form>;
 }

@@ -168,6 +168,7 @@ def workspace_proposals():
             call_actions = {}
             if current_user.role == 'coordinator' and memo.status == 'released':
                 call_actions['open'] = url_for('hub.call_open', call_id=memo.id)
+                call_actions['memo_suggestions'] = url_for('hub.campus_memo_suggestions', call_id=memo.id)
                 if campus_call:
                     call_actions['commitment'] = url_for('hub.call_commitment', call_id=memo.id)
                     call_actions['submissions'] = url_for('workspaces.annual', tab='submissions',
@@ -189,6 +190,7 @@ def workspace_proposals():
                 rejected=sum(status == 'rejected' for status in statuses))
             rows.append(dict(id=memo.id, reference=memo.reference, version=memo.version,
                 title=memo.title, year=year, target_campuses=sorted(targets),
+                **_campus_memo_fields(campus_call),
                 submission_summary=submission_summary,
                 status_label='Published' if memo.status == 'released' else memo.status.replace('_', ' ').title(),
                 planning_reference_title=memo.planning_reference_title,
@@ -238,6 +240,7 @@ def workspace_proposals():
                 call_actions['edit'] = url_for('hub.call_edit', call_id=memo.id)
             elif current_user.role == 'coordinator' and memo.status == 'released':
                 call_actions['open'] = url_for('hub.call_open', call_id=memo.id)
+                call_actions['memo_suggestions'] = url_for('hub.campus_memo_suggestions', call_id=memo.id)
                 if campus_call:
                     call_actions['commitment'] = url_for('hub.call_commitment', call_id=memo.id)
                     call_actions['submissions'] = url_for('workspaces.annual', tab='submissions',
@@ -259,7 +262,7 @@ def workspace_proposals():
                 status_label='Published' if memo.status == 'released' else memo.status.replace('_', ' ').title(),
                 target_campuses=[campus_names.get(identity, 'Campus unavailable') for identity in target_ids],
                 target_campus_ids=target_ids, call_actions=call_actions,
-                received_memorandum=bool(campus_call and campus_call.received_memorandum),
+                **_campus_memo_fields(campus_call),
                 planning_reference_title=memo.planning_reference_title,
                 planning_reference_identifier=memo.planning_reference_identifier,
                 university_target=memo.university_target,
@@ -351,6 +354,17 @@ def workspace_proposals():
                     if action == 'accept' and proposal.status == 'returned' and proposal.requires_new_pdf:
                         continue
                     review[action] = url_for(f'hub.proposal_{action}', proposal_id=proposal.id)
+            accept_into = None
+            if 'accept' in review:
+                drafts = ProposalMasterlist.query.filter_by(
+                    call_id=proposal.call_id, campus_id=proposal.campus_id, status='draft').limit(2).all()
+                if len(drafts) <= 1:
+                    target = drafts[0] if drafts else None
+                    accept_into = dict(
+                        url=url_for('hub.proposal_accept', proposal_id=proposal.id,
+                                    include_in=target.id if target else 'new'),
+                        call=proposal.call.reference,
+                        draft=f'{target.reference} v{target.version}' if target else 'a new masterlist draft')
             findings = proposal.review_findings or {}
             prepare_activity = None
             activity_url = None
@@ -374,7 +388,7 @@ def workspace_proposals():
                 progress=_proposal_progress(proposal),
                 return_deadline=(tracking.correction_deadline(proposal).isoformat() if proposal.return_deadline else None),
                 requires_new_pdf=bool(proposal.requires_new_pdf),
-                review=review,
+                review=review, accept_into=accept_into,
                 include_action=(url_for('hub.proposal_include', proposal_id=proposal.id)
                     if current_user.role == 'coordinator' and proposal.status == 'accepted'
                     and newer is None else None),
@@ -501,6 +515,8 @@ def workspace_proposals():
                     decision_date=approval.decision_date.isoformat() if approval and approval.decision_date else None,
                     covered_revision=approval.covered_revision if approval else None,
                     batch_document_id=approval.batch_document_id if approval else None,
+                    has_approval_record=approval is not None,
+                    has_individual_approval_document=bool(approval and approval.document),
                     evidence_url=document_url, evidence=evidence, covered=item.proposal_id not in missing_ids))
             previous = db.session.get(ProposalMasterlist, masterlist.replaces_id) if masterlist.replaces_id else None
             revised = ProposalMasterlist.query.filter_by(replaces_id=masterlist.id).order_by(ProposalMasterlist.version.desc()).first()
@@ -561,6 +577,10 @@ def workspace_proposals():
                         if reviewing and coverage['complete'] and not duplicate else None),
                     shared_document=(url_for('hub.approval_document', masterlist_id=masterlist.id)
                         if reviewing else None),
+                    approval_suggestions=(url_for('hub.approval_suggestions', masterlist_id=masterlist.id)
+                        if reviewing else None),
+                    group_approval=(url_for('hub.approval_group', masterlist_id=masterlist.id)
+                        if reviewing else None),
                     record_approval=(url_for('hub.approval_record', masterlist_id=masterlist.id)
                         if reviewing else None)),
                 url=_record_url('workspaces.annual', 'record', masterlist.id,
@@ -581,13 +601,11 @@ def workspace_proposals():
         }
         current_year = local_now().year
         available_years = existing_years | {year, current_year, current_year + 1}
-        next_year = year + 1
-        if (tab == 'call' and current_user.role == 'director' and next_year <= 2100
-                and next_year not in existing_years
-                and any(row['status_label'] == 'Published' for row in rows)):
-            next_annual_call = dict(year=next_year, url=url_for(
-                'workspaces.annual', tab='call', year=next_year, view='react'))
-            available_years.add(next_year)
+        if tab == 'call' and current_user.role == 'director':
+            next_annual_call = tracking.next_annual_call(year, existing_years=existing_years,
+                published=any(row['status_label'] == 'Published' for row in rows))
+            if next_annual_call:
+                available_years.add(next_annual_call['year'])
         cycle_years = sorted(available_years, reverse=True)
         reporting_deadline = deadline_for(campus_id, year)['label']
 
@@ -631,3 +649,10 @@ def _unit_coverage(masterlist):
         key = (proposal.unit_id or proposal.department_name.casefold()) if proposal else f'missing-{item.id}'
         units.setdefault(key, []).append(bool(proposal and proposal.unit_verified))
     return f"{sum(all(values) for values in units.values())} / {len(units)} units verified"
+
+
+def _campus_memo_fields(call):
+    if current_user.role != 'coordinator' or not call:
+        return {}
+    return dict(received_memorandum=bool(call.received_memorandum),
+                campus_memo_name=(call.campus_memorandum or {}).get('name'))

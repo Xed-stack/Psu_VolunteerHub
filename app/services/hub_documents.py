@@ -158,3 +158,33 @@ def serve(document, download=False):
     response.headers['Content-Disposition'] = f'{disposition}; filename="{name}"'
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+def pdf_label_values(stream, labels, limit):
+    """Suggest only unambiguous single-line fields from readable evidence."""
+    from pypdf import PdfReader
+
+    candidates = {}
+    try:
+        pages = PdfReader(stream).pages
+        if len(pages) > 50:
+            return {}
+        for page in pages:
+            lines = (page.extract_text(extraction_mode='layout') or '').splitlines()
+            for index, line in enumerate(lines):
+                label, separator, raw = line.partition(':')
+                key = labels.get(label.strip().casefold())
+                if key and separator and raw.strip():
+                    following = lines[index + 1].strip() if index + 1 < len(lines) else ''
+                    # An unlabeled continuation may belong to the preceding value.
+                    value = '' if following and ':' not in following else raw.strip()
+                    candidates.setdefault(key, set()).add(value)
+    except Exception:  # Scanned, malformed or encrypted evidence still allows manual entry.
+        return {}
+    values = {}
+    for key, options in candidates.items():
+        if len(options) == 1:
+            value = next(iter(options))
+            if len(value) <= limit and '  ' not in value and any(char.isalnum() for char in value):
+                values[key] = value
+    return values

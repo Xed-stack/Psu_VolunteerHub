@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 export type ReviewActions = Partial<Record<'findings' | 'accept' | 'return' | 'reject', string>>;
+export type DraftTarget = { url: string; call: string; draft: string };
 export type ReviewFindings = {
   campus_owned: boolean | null;
   complete: boolean | null;
@@ -16,7 +17,8 @@ const questions = [
 
 function today() { return new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Manila'}).format(new Date()); }
 
-export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycleYear, onSaved, nextReview }: {
+export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycleYear, onSaved, nextReview, acceptInto }: {
+  acceptInto?: DraftTarget | null;
   nextReview?: string;
   actions: ReviewActions;
   findings?: ReviewFindings | null;
@@ -56,6 +58,10 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       if (!response.ok || !payload.message) throw new Error(payload.error || 'The review could not be saved.');
       setNotice({ message: payload.message, error: false });
       form.removeAttribute('data-inline-dirty');
+      if (payload.url && payload.masterlist_id) {
+        location.assign(payload.url);
+        return;
+      }
       if (nextReview && submitter?.dataset.advance && !form.closest('.cd-review')?.querySelector('form[data-inline-dirty="true"]')) {
         location.assign(nextReview);
         return;
@@ -94,9 +100,11 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
         </label>
       </fieldset>
       <p className="cd-note">Campus ownership and completeness support unit verification. Acceptance alone does not verify the unit.</p>
+      {acceptInto && <p className="cd-note">Draft destination for {acceptInto.call} is {acceptInto.draft}. Endorsement is a separate step.</p>}
       <div className="pc-actions cd-decision-actions">
+        {acceptInto && <button type="submit" formAction={acceptInto.url} className="pc-button" disabled={disabled}>Accept and include in draft</button>}
         {actions.findings && <button type="submit" className="pc-button pc-button--quiet" disabled={disabled}>Save findings</button>}
-        {actions.accept && <button type="submit" formAction={actions.accept} className="pc-button" disabled={disabled}>✓ Accept for consolidation</button>}
+        {actions.accept && <button type="submit" formAction={actions.accept} className={acceptInto ? 'pc-button pc-button--quiet' : 'pc-button'} disabled={disabled}>✓ Accept for consolidation</button>}
         {actions.accept && nextReview && <button type="submit" formAction={actions.accept} data-advance="true" className="pc-button pc-button--quiet" disabled={disabled}>Accept and review next</button>}
       </div>
       {pending && <p role="status">Saving Review…</p>}

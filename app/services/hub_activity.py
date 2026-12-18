@@ -6,6 +6,29 @@ from app.models.simple_hub import DepartmentProposal, HubActivityLink
 from app.services import hub_tracking as tracking
 
 
+def posting_key(proposal):
+    return f'activity:new:{proposal.id}:{proposal.version}'
+
+
+def posting_drafts():
+    from app.models.workspace import FormDraft
+    rows = FormDraft.query.filter_by(user_id=current_user.id, campus_id=current_user.campus_id).filter(
+        FormDraft.key.startswith('activity:new')).all()
+    drafts = {row.key: row for row in rows}
+    legacy = drafts.pop('activity:new', None)
+    if legacy:
+        data = legacy.payload or {}
+        if data.get('_hub_proposal_id') and data.get('_hub_proposal_version'):
+            drafts.setdefault(f"activity:new:{data['_hub_proposal_id']}:{data['_hub_proposal_version']}", legacy)
+    return drafts
+
+
+def posting_url(payload):
+    from flask import url_for
+    return url_for('workspaces.activities', compose=payload['_hub_proposal_id'],
+                   revision=payload.get('_hub_proposal_version'), year=payload.get('_hub_annual_cycle'))
+
+
 def posting_defaults(proposal):
     import json
     from app.models.event import SdgGoal
@@ -28,7 +51,7 @@ def posting_defaults(proposal):
         defaults['sdg_ids'] = [str(goal.id) for goal in SdgGoal.query.filter(
             SdgGoal.number.in_([int(n) for n in numbers if 1 <= int(n) <= 17])).all()]
     planned = {key: record[key] for key in ('beneficiary_count', 'volunteer_count',
-               'beneficiary_groups', 'outcomes', 'general_objectives') if record.get(key)}
+               'beneficiary_groups', 'outcomes', 'expected_services', 'general_objectives') if record.get(key)}
     if planned:
         defaults['proposal_record'] = [json.dumps(planned)]
     return defaults

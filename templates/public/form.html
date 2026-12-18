@@ -19,6 +19,7 @@
   <form method="post" enctype="multipart/form-data" class="hub-form" aria-labelledby="proposal-heading" data-public-submit data-no-draft>
     {% include 'partials/csrf_field.html' %}
     {% set pdf_required = previous and previous.requires_new_pdf %}
+    <p class="scope-note"><a href="{{ url_for('static', filename='guides/sample-volunteer-proposal.pdf') }}" download>Download sample proposal (PDF)</a>. Use its field labels with your campus proposal form.</p>
     <label class="field"><span>{{ 'Replacement PDF' if pdf_required else 'Completed proposal (PDF or DOCX)' }}, 10 MB maximum</span><input type="file" name="proposal" {{ field_state('proposal') }} accept="{{ '.pdf' if pdf_required else '.pdf,.docx' }}" {% if not previous or pdf_required %}required{% endif %}></label>{{ field_error('proposal') }}
     {% if previous and not previous.requires_new_pdf %}<p class="scope-note">Leave the file empty to reuse the previous proposal document.</p>{% endif %}
     <label class="field"><span>College, department or office</span><select name="unit_id" {{ field_state('unit_id') }}>

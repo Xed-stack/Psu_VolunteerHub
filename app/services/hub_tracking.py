@@ -309,6 +309,14 @@ def call_published(year):
         CallMemorandum.status.in_(['released', 'published'])).first() is not None
 
 
+def next_annual_call(year, *, published, existing_years):
+    next_year = year + 1
+    if published and next_year <= 2100 and next_year not in existing_years:
+        return dict(year=next_year, url=url_for(
+            'workspaces.annual', tab='call', year=next_year, view='react'))
+    return None
+
+
 def next_reference(model, prefix, year=None):
     """Choose a reference while holding a lock until the caller commits its insert."""
     from app.models.user import SystemSetting

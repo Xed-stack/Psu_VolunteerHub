@@ -73,7 +73,7 @@ export function CoordinatorMasterlistsBoard({ data, csrf, tabUrl, reload, refres
     <nav className="pc-tabs" aria-label="Proposal sections"><a href={tabUrl('call')}>Calls</a><a href={tabUrl('submissions')}>Submissions</a>
       <a href={tabUrl('masterlist')} aria-current="page">Masterlists <span className="pc-count">{data.rows.length}</span></a></nav>
     <section className="cd-card ml-list" aria-labelledby="ml-list-title"><div className="ml-list-head"><h2 id="ml-list-title">{data.scope.campus_name || 'Campus'} masterlists</h2>
-      <p>Select accepted revisions, save draft membership, check readiness, and endorse to the Director.</p>
+      <p>Review the included proposals. Save any changes before endorsing to the Director.</p>
       <nav className="pc-segmented" aria-label="Masterlist statuses">{[['all', 'All'], ['draft', 'Draft'], ['returned', 'Returned'], ['endorsed', 'Campus endorsed'], ['confirmed', 'Confirmed']].map(([key, label]) => {
         const next = new URL(tabUrl('masterlist')); next.searchParams.set('ml_status', key);
         return <a key={key} href={next.toString()} aria-current={key === filter ? 'page' : undefined}>{label} ({key === 'all' ? data.rows.length : data.rows.filter(row => row.status?.toLowerCase() === key).length})</a>;
@@ -123,9 +123,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean; kind?: 'membership' | 'endorse' | 'response' } | null>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
-  const confirmationError = useRef<HTMLParagraphElement>(null);
-  const confirm = useRef<HTMLDialogElement>(null);
-  const title = useId();
+  const freezeNotice = useId();
   const responseInput = useRef<HTMLTextAreaElement>(null);
   const membershipForm = useRef<HTMLFormElement>(null);
   const [responseInteracted, setResponseInteracted] = useState(false);
@@ -135,7 +133,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
   const dirty = editable && (membershipDirty || response !== responseBase);
   const responseValid = !m.requires_correction_response || (response.trim().length >= 3 && response.trim().length <= 2000);
   useEffect(() => { const ids = (m.items || []).map(item => item.proposal_id); setSavedIds(ids); setDraftIds(ids); }, [m.items]);
-  useEffect(() => { if (feedback) (feedback.kind === 'response' ? responseInput.current : confirm.current?.open ? confirmationError.current : feedbackRef.current)?.focus(); }, [feedback]);
+  useEffect(() => { if (feedback) (feedback.kind === 'response' ? responseInput.current : feedbackRef.current)?.focus(); }, [feedback]);
   const disabled = pending || refreshing;
   const membership = (m.membership_options || []).filter(option => !m.call_id || option.call_id === m.call_id)
     .sort((a, b) => Number(savedIds.includes(b.id)) - Number(savedIds.includes(a.id)));
@@ -148,17 +146,18 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
     } catch (error) { setFeedback({ message: error instanceof Error ? error.message : 'Could not save membership. Try again.', error: true, kind: 'membership' }); }
     finally { lock.current = false; setPending(false); }
   }
-  function requestEndorse() {
-    if (membershipDirty || !m.readiness?.can_endorse || disabled) return;
-    if (!responseValid) { setResponseInteracted(true); setFeedback({ message: 'Enter a correction response of 3–2,000 characters before re-endorsement.', error: true, kind: 'response' }); responseInput.current?.focus(); return; }
-    setFeedback(null); confirm.current?.showModal();
-  }
   async function endorse() {
-    if (lock.current || disabled || membershipDirty || !responseValid || !m.readiness?.can_endorse) return;
+    if (lock.current || disabled || membershipDirty || !m.readiness?.can_endorse || !m.masterlist_actions?.endorse) return;
+    if (!responseValid) {
+      setResponseInteracted(true);
+      setFeedback({ message: 'Enter a correction response of 3–2,000 characters before re-endorsement.', error: true, kind: 'response' });
+      responseInput.current?.focus();
+      return;
+    }
     lock.current = true; setPending(true); setFeedback(null);
     try { const body = new FormData(); body.set('csrf_token', csrf); if (m.requires_correction_response) body.set('correction_response', response.trim());
       body.set('expected_membership', items.map(item => `${item.proposal_id}:${item.version}`).sort().join(','));
-      const result = await post(m.masterlist_actions!.endorse!, body); setResponseBase(response); confirm.current?.close(); setFeedback({ message: result.message, error: false }); reload();
+      const result = await post(m.masterlist_actions.endorse, body); setResponseBase(response); setFeedback({ message: result.message, error: false }); reload();
     } catch (error) { setFeedback({ message: error instanceof Error ? error.message : 'Could not endorse. Try again.', error: true, kind: 'endorse' }); }
     finally { lock.current = false; setPending(false); }
   }
@@ -204,7 +203,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
           {membership.length ? membership.map(option => <ProposalChoice key={option.id} option={option} checked={draftIds.includes(option.id)} onChange={checked => {
             setDraftIds(ids => checked ? [...ids, option.id] : ids.filter(id => id !== option.id)); setFeedback(null);
           }} />) : null}
-        </fieldset>{membership.length > 0 && <><p className="ml-membership-note">Keep at least one eligible proposal in this masterlist.</p><button className="pc-button pc-button--quiet" type="submit" disabled={disabled || !membership.length}>{pending ? 'Saving…' : 'Save draft membership'}</button></>}
+        </fieldset>{membership.length > 0 && <><p className="ml-membership-note">Keep at least one eligible proposal in this masterlist.</p><button className="pc-button pc-button--quiet" type="submit" disabled={disabled || !membershipDirty}>{pending ? 'Saving…' : 'Save draft membership'}</button></>}
       </form> : <div>{items.map(item => <article className="ml-proposal ml-proposal-frozen" key={`${item.proposal_id}-${item.version}`} id={`included-proposal-${item.proposal_id}`} tabIndex={-1}><strong className="ml-frozen-title"><span aria-hidden="true">✓</span>{item.title}</strong>
         <span className="pc-mono">{item.reference} · v{item.version}</span><span>{item.department || 'Implementing unit not recorded'}</span>
         <span className={`pc-badge ml-unit-badge pc-badge--${item.unit_verified ? 'success' : 'warning'}`}>{item.unit_verified ? 'Verified' : 'Unverified'}</span>
@@ -222,7 +221,13 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
       {editable && <><ul className="ml-checks">{m.readiness?.checks.map(check => <li key={check.key} className={check.ok ? undefined : 'ml-check--missing'}>{check.ok ? '✓' : '○'} {check.label}</li>)}</ul>
         {m.requires_correction_response && <p className={`ml-response-check ${responseValid ? 'is-ok' : ''}`}>{responseValid ? '✓ Required correction response supplied (3–2,000 characters).' : '○ Required correction response needed (3–2,000 characters).'}</p>}
         {membershipDirty && <p className="ml-warning" role="status">Save membership changes before endorsement.</p>}
-        <button type="button" className="pc-button ml-primary" disabled={disabled || membershipDirty || !m.readiness?.can_endorse} onClick={requestEndorse}>{m.requires_correction_response ? 'Re-endorse to Director' : 'Endorse to Director'}</button>
+        {m.masterlist_actions?.endorse && <>
+          <p id={freezeNotice} className="cd-note">{m.reference} · v{m.version} · {savedIds.length} {savedIds.length === 1 ? 'saved revision' : 'saved revisions'}. Endorsement freezes this version. Later corrections use a new revision.</p>
+          <button type="button" className="pc-button ml-primary" aria-describedby={freezeNotice}
+            disabled={disabled || membershipDirty || !m.readiness?.can_endorse} onClick={() => void endorse()}>
+            {pending ? 'Saving…' : m.requires_correction_response ? 'Freeze & re-endorse to Director' : 'Freeze & endorse to Director'}
+          </button>
+        </>}
       </>}
       {!editable && <><ul className="ml-checks">{[
         [items.length > 0, 'Saved revisions retained in this frozen version.'],
@@ -236,14 +241,6 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
     </section><section className="cd-card"><h3>Version history</h3><ol className="ml-history">{m.history?.length ? [...m.history].reverse().map((entry, index) => <li key={index}>
       <time className="pc-mono" dateTime={entry.created_at || undefined} title={date(entry.created_at)}>v{entry.version} · {shortDate(entry.created_at)}</time><strong>{entry.action}</strong><span>{entry.actor_label}</span>{entry.reason && <p>{entry.reason}</p>}
     </li>) : <li>No workflow events recorded.</li>}</ol></section></div></div>
-    <dialog className="ml-dialog" ref={confirm} aria-labelledby={title} onCancel={event => { if (pending) event.preventDefault(); }}>
-      <h1 id={title}>{m.requires_correction_response ? 'Re-endorse to Director' : 'Endorse to Director'}</h1><p>{m.reference} · v{m.version} · {savedIds.length} saved revisions</p>
-      <p>Endorsement freezes this version. Later corrections use a new revision.</p>
-      {m.requires_correction_response && <p>Correction response: {response}</p>}
-      {feedback?.error && <p role="alert" tabIndex={-1} ref={confirmationError}>{feedback.message}</p>}
-      <div className="pc-actions"><button className="pc-button pc-button--quiet" autoFocus type="button" disabled={pending} onClick={() => confirm.current?.close()}>Keep editing</button>
-        <button className="pc-button" disabled={disabled} type="button" onClick={() => void endorse()}>{pending ? 'Saving…' : m.requires_correction_response ? 'Re-endorse to Director' : 'Endorse to Director'}</button></div>
-    </dialog>
   </section>;
 }
 

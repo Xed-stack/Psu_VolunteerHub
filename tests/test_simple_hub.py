@@ -11,7 +11,7 @@ from app.models import db
 from app.models.event import Campus
 from app.models.user import User
 from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
-                                   ProposalMasterlist, ProposalMasterlistItem, ApprovalRecord,
+                                   ProposalMasterlist, ProposalMasterlistItem, ApprovalDocument, ApprovalRecord,
                                    ImplementingUnit,
                                    WorkflowAction)
 from app.services import hub_documents as docs
@@ -217,6 +217,36 @@ def test_revised_membership_keeps_carried_and_replaces_with_latest_accepted(app)
         data={'correction_response': 'Replaced with accepted revision two.'}).status_code == 302
 
 
+def test_campus_memo_suggestions_do_not_open_call(app):
+    from reportlab.pdfgen.canvas import Canvas
+
+    director = login(app.test_client(), app, 'director')
+    director.post('/hub/calls/new', data={'title': 'Annual call', 'year': '2026', 'university_target': '40'})
+    memo = CallMemorandum.query.first()
+    url = f'/hub/calls/{memo.id}/memo-suggestions'
+    assert director.post(url, data={'campus_memorandum': pdf()}).status_code == 403
+    client = login(app.test_client(), app, 'coordinator_a')
+
+    def preview(*lines):
+        stream = io.BytesIO()
+        document = Canvas(stream)
+        for index, line in enumerate(lines):
+            document.drawString(50, 790 - index * 22, line)
+        document.save()
+        stream.seek(0)
+        response = client.post(url, data={'campus_memorandum': (stream, 'campus.pdf')})
+        assert response.cache_control.no_store
+        return response.json['values']
+
+    assert preview('Submission period (days): 30', 'Campus commitment: 12') == {
+        'close_in_days': 30, 'campus_commitment': 12}
+    assert preview('Submission period (days): 366', 'Campus commitment: 0') == {}
+    assert preview('Submission period (days): 1', 'Campus commitment: 10',
+                   'Campus commitment: 12') == {'close_in_days': 1}
+    assert preview('University target: 40', 'Submission period: 30') == {}
+    assert not ProposalCall.query.filter_by(memorandum_id=memo.id, is_open=True).first()
+
+
 def test_intake_deadline_and_file_validation(app):
     client = login(app.test_client(), app, 'director')
     response = client.post('/hub/calls/new', data={
@@ -227,7 +257,7 @@ def test_intake_deadline_and_file_validation(app):
     assert memo.status == 'released'
     coordinator = login(app.test_client(), app, 'coordinator_a')
     response = coordinator.post(f'/hub/calls/{memo.id}/open', data={
-        'close_in_days': '1', 'campus_commitment': '3'})
+        'memo_confirmed': '1', 'close_in_days': '1', 'campus_commitment': '3'})
     assert response.status_code == 302
     call = ProposalCall.query.filter_by(memorandum_id=memo.id,
                                         campus_id=app.extra['campus_a']).first()
@@ -485,6 +515,196 @@ def test_approval_coverage_gates_confirmation(app):
     assert ProposalMasterlist.query.first().confirmation_reference == 'C-1'
     assert all(db.session.get(DepartmentProposal, item.proposal_id).status == 'confirmed'
                for item in masterlist.items)
+
+
+@pytest.mark.parametrize('inline', [False, True])
+def test_shared_group_saves_only_selected_revisions_and_keeps_one_confirmation(app, inline, monkeypatch):
+    call_id, _ = make_call(app)
+    first = make_proposal(app, call_id, status='accepted')
+    second = make_proposal(app, call_id, status='accepted', receipt='receipt-b', version=2)
+    third = make_proposal(app, call_id, status='accepted', receipt='receipt-c')
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    assert coordinator.post('/hub/masterlists', data={
+        'call_id': call_id, 'proposal_id': [first, second, third],
+    }).status_code == 302
+    masterlist = ProposalMasterlist.query.one()
+    path = f'/hub/masterlists/{masterlist.id}'
+    assert coordinator.post(path + '/endorse').status_code == 302
+    assert coordinator.post(path + '/approval-group').status_code == 403
+
+    director = login(app.test_client(), app, 'director')
+    fields = dict(approving_authority='Office of the President',
+                  approval_identifier='APP-1', decision_date='2026-11-20')
+    headers = {'Accept': 'application/json'}
+    if not inline:
+        assert director.post(path + '/approval-document', data={
+            'document_reference': 'SHARED-1', 'shared_document': pdf('shared.pdf'),
+        }).status_code == 302
+        fields['batch_document_id'] = ApprovalDocument.query.one().id
+
+    def evidence(filename='shared.pdf'):
+        return dict(document_reference='SHARED-1', shared_document=pdf(filename)) if inline else {}
+
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
+    original_files = set(folder.glob('*'))
+    for invalid, status in [([], 400), ([f'{first}:1', f'{first}:1'], 400),
+                            ([f'{first}:1', f'{second}:1'], 409),
+                            ([f'{first}:1', '9999:1'], 409)]:
+        assert director.post(path + '/approval-group', data=dict(fields, revision=invalid, **evidence()),
+                             headers=headers).status_code == status
+        assert ApprovalRecord.query.count() == 0
+        assert ApprovalDocument.query.count() == (0 if inline else 1)
+        assert set(folder.glob('*')) == original_files
+    revisions = [f'{first}:1', f'{second}:2']
+    if inline:
+        assert director.post(path + '/approval-group', data=dict(
+            fields, revision=revisions, **evidence('shared.docx')), headers=headers).status_code == 400
+
+        def fail_to_record(*args, **kwargs):
+            raise RuntimeError('Test tracking failure')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(tracking, 'record_action', fail_to_record)
+            with pytest.raises(RuntimeError, match='Test tracking failure'):
+                director.post(path + '/approval-group', data=dict(fields, revision=revisions, **evidence()))
+        assert ApprovalDocument.query.count() == ApprovalRecord.query.count() == 0
+        assert set(folder.glob('*')) == original_files
+
+    assert director.post(path + '/approval-group', data=dict(
+        fields, revision=revisions, **evidence())).status_code == 302
+    document = ApprovalDocument.query.one()
+    assert docs.private_file(document.document['path']).is_file()
+    fields['batch_document_id'] = document.id
+    records = ApprovalRecord.query.order_by(ApprovalRecord.proposal_id).all()
+    assert [(r.proposal_id, r.covered_revision, r.batch_document_id) for r in records] == [
+        (first, 1, document.id), (second, 2, document.id)]
+    assert masterlist.status == 'endorsed'
+    assert director.post(path + '/confirm', data={'confirmation_reference': 'C-1'}).status_code == 409
+    assert director.post(path + '/approval-group', data=dict(fields, approval_identifier='OTHER',
+        revision=[f'{first}:1', f'{third}:1']), headers=headers).status_code == 409
+    assert ApprovalRecord.query.count() == 2
+    assert records[0].approval_identifier == 'APP-1'
+
+    assert director.post(path + '/approval', data={
+        'proposal_id': third, 'approving_authority': 'Separate authority',
+        'approval_identifier': 'APP-2', 'decision_date': '2026-11-21',
+        'covered_revision': '1', 'supporting_document': pdf('individual.pdf'),
+    }).status_code == 302
+    assert director.post(path + '/confirm', data={'confirmation_reference': 'C-1'}).status_code == 302
+    assert masterlist.status == 'confirmed'
+    assert WorkflowAction.query.filter_by(reference=masterlist.reference, stage='confirmed').count() == 1
+    assert director.post(path + '/approval-group', data=dict(
+        fields, revision=[f'{first}:1']), headers=headers).status_code == 409
+
+
+def test_approval_pdf_preview_is_director_only_and_never_saves_evidence(app):
+    from reportlab.pdfgen.canvas import Canvas
+
+    call, _ = make_call(app)
+    proposal = make_proposal(app, call, status='accepted')
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    coordinator.post('/hub/masterlists', data={'call_id': call, 'proposal_id': [proposal]})
+    masterlist = ProposalMasterlist.query.one()
+    path = f'/hub/masterlists/{masterlist.id}'
+    url = path + '/approval-suggestions'
+    assert coordinator.post(url).status_code == 403
+    director = login(app.test_client(), app, 'director')
+    assert director.post(url).status_code == 409
+    login(coordinator, app, 'coordinator_a').post(path + '/endorse')
+    login(director, app, 'director')
+
+    def preview(*lines):
+        stream = io.BytesIO()
+        pdf_file = Canvas(stream)
+        for index, line in enumerate(lines):
+            pdf_file.drawString(50, 790 - index * 22, line)
+        pdf_file.save()
+        stream.seek(0)
+        return director.post(url, data={'document': (stream, 'approval.pdf')}).json['values']
+
+    assert preview('Approving Authority: President', 'Authorization ID: A-123',
+                   'Decision Date: 20 November 2026') == {
+        'approving_authority': 'President', 'approval_identifier': 'A-123', 'decision_date': '2026-11-20'}
+    assert preview('Approval ID: A', 'Approval Identifier: B', 'Decision Date: 01/02/2026') == {}
+    assert director.post(url, data={'document': pdf()}).json['values'] == {}
+    assert not ApprovalDocument.query.count() and not ApprovalRecord.query.count()
+    assert masterlist.status == 'endorsed'
+
+
+def test_group_save_for_all_checks_exact_uncovered_revisions(app):
+    call_id, _ = make_call(app)
+    first = make_proposal(app, call_id, status='accepted')
+    second = make_proposal(app, call_id, status='accepted', receipt='receipt-b', version=2)
+    third = make_proposal(app, call_id, status='accepted', receipt='receipt-c')
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    assert coordinator.post('/hub/masterlists', data={
+        'call_id': call_id, 'proposal_id': [first, second, third],
+    }).status_code == 302
+    masterlist = ProposalMasterlist.query.one()
+    path = f'/hub/masterlists/{masterlist.id}'
+    assert coordinator.post(path + '/endorse').status_code == 302
+
+    director = login(app.test_client(), app, 'director')
+    fields = dict(approving_authority='Office of the President',
+                  approval_identifier='AUTH-SHARED', decision_date='2026-11-20')
+    assert director.post(path + '/approval', data=dict(fields, proposal_id=first, covered_revision=1,
+        approval_identifier='AUTH-INDIVIDUAL', supporting_document=pdf('individual.pdf'))).status_code == 302
+
+    def save_all(snapshot):
+        return director.post(path + '/approval-group', data=dict(fields, coverage_scope='all_uncovered',
+            uncovered_revision=snapshot, document_reference='AUTH-SHARED', shared_document=pdf('shared.pdf')),
+            headers={'Accept': 'application/json'})
+
+    assert save_all([f'{first}:1', f'{second}:2', f'{third}:1']).status_code == 409
+    assert save_all([f'{second}:2']).status_code == 409
+    assert ApprovalDocument.query.count() == 0
+    assert ApprovalRecord.query.count() == 1
+    assert save_all([f'{second}:2', f'{third}:1']).status_code == 302
+    document = ApprovalDocument.query.one()
+    mappings = ApprovalRecord.query.filter_by(batch_document_id=document.id).all()
+    assert {row.proposal_id: row.covered_revision for row in mappings} == {second: 2, third: 1}
+    assert masterlist.status == 'endorsed'
+    assert director.post(path + '/confirm', data={'confirmation_reference': 'C-1'}).status_code == 302
+    assert WorkflowAction.query.filter_by(reference=masterlist.reference, stage='confirmed').count() == 1
+
+
+def test_public_sample_proposal_download_carries_supported_fields(app):
+    from app.services.proposal_record import capture_proposal
+
+    make_call(app)
+    client = app.test_client()
+    path = '/static/guides/sample-volunteer-proposal.pdf'
+    intake = client.get('/public/proposals/public-token-1')
+    assert intake.status_code == 200 and path in intake.get_data(as_text=True)
+    download = client.get(path)
+    assert download.status_code == 200 and download.mimetype == 'application/pdf'
+    record, fields, _, readable = capture_proposal(download.data, 'sample.pdf', posting=True)
+    assert readable
+    assert set(fields) == {'title', 'description', 'location', 'date', 'end_date', 'slots', 'sdg_numbers'}
+    assert fields['sdg_numbers'] == ['4']
+    assert record['beneficiary_count'] == '30' and record['volunteer_count'] == '10'
+    assert record['beneficiary_groups'] == ['Youth and Students (5\u201319 years old)']
+    assert record['outcomes'] == ['Improved Skills & Knowledge']
+    assert record['expected_services'] == 'Small-group reading workshops and guided reading practice'
+
+
+def test_expected_services_capture_requires_one_explicit_value():
+    from reportlab.pdfgen.canvas import Canvas
+    from app.services.proposal_record import capture_proposal
+
+    def capture(*lines):
+        stream = io.BytesIO()
+        document = Canvas(stream)
+        for index, line in enumerate(lines):
+            document.drawString(45, 770 - 24 * index, line)
+        document.save()
+        return capture_proposal(stream.getvalue(), 'plan.pdf', posting=True)[0].get('expected_services')
+
+    assert capture('Expected Services: Reading sessions', 'Actual Services: Tutoring') == 'Reading sessions'
+    assert capture('Expected Services: Reading', 'Expected Services: Tutoring') is None
+    assert capture('Expected Services:', 'Actual Services: Reading') is None
+    assert capture('Expected Services: ______') is None
+    assert capture('Public Activity Description: Reading sessions') is None
 
 
 def test_public_json_context_uses_call_token(app):

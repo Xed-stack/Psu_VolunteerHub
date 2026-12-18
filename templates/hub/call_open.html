@@ -11,8 +11,12 @@
     <div><dt>University target</dt><dd>{{ planning.target or 'University target not configured' }}</dd></div>
     <div><dt>Recorded commitments</dt><dd>{{ planning.total }}{% if planning.unrecorded %} · Unrecorded: {{ planning.unrecorded|join(', ') }}{% endif %}</dd></div>
   </dl></section>
-  <form method="post" class="panel hub-form">
+  <form method="post" enctype="multipart/form-data" class="panel hub-form">
     {% include 'partials/csrf_field.html' %}
+    {% if not call or not call.is_open or not call.received_memorandum or errors.memo_confirmed %}
+    <label class="hub-check"><input type="checkbox" name="memo_confirmed" value="1" required> I received the university memorandum and issued the campus memorandum.</label>
+    {% endif %}
+    <label class="field"><span>Campus memorandum (optional PDF or DOCX)</span><input type="file" name="campus_memorandum" accept=".pdf,.docx"></label>
     <label class="field"><span>Opening date</span><input value="{{ 'Already open' if call and call.is_open else 'Today, when saved' }}" readonly></label>
     <label class="field"><span>Close after (days)</span><input type="number" name="close_in_days" min="1" max="365" step="1" inputmode="numeric" autocomplete="off" value="{{ values.get('close_in_days','') }}" {% if not call or not call.is_open %}required{% endif %}></label>
     <p>Each day is 24 hours from when you save.{% if call and call.is_open %} Leave days blank to keep the current deadline.{% endif %}</p>
