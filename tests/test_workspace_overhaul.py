@@ -47,8 +47,18 @@ def sign_in(client, actors, role='coordinator'):
     '/workspace/activities/1/external', '/attendance?event_id=1'])
 def test_connected_coordinator_screens_render(client, actors, path):
     sign_in(client, actors)
-    response = client.get(path)
+    views = {
+        '/workspace/activities/1': None,
+        '/workspace/activities/1/registrations': 'participants',
+        '/workspace/activities/1/documents': 'documents',
+        '/attendance?event_id=1': 'attendance',
+    }
+    response = client.get(path, follow_redirects=path in views)
     assert response.status_code == 200, response.data[:1000]
+    if response.history:
+        assert response.request.path == '/workspaces/activities'
+        assert response.request.args['record'] == '1'
+        assert response.request.args.get('detail') == views[path]
 
 
 @pytest.mark.parametrize('path', ['/workspace/overview', '/workspace/imports', '/workspace/imports/annual',

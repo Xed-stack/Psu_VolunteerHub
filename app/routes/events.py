@@ -328,14 +328,15 @@ def _join(event_id):
     if existing and existing.status != 'cancelled':
         flash('You are already registered for this event.', 'warning')
         return redirect(details_url)
-    if request.method == 'POST' and current_user.email:
-        from app.services.roster_identity import active_people, key
-        if any(email == key(current_user.email) for _, _, email, _ in active_people(event.id, lock=True)):
+    if request.method == 'POST':
+        from app.services.roster_identity import registration_capacity
+        duplicate, occupied = registration_capacity(event.id, current_user.email)
+        if duplicate:
             flash('This email is already on the roster. Contact the activity coordinator to review your registration.', 'warning')
             return redirect(details_url)
-    active = db.session.query(func.count(Registration.id)).filter(
-        Registration.event_id == event.id, Registration.status.in_(('confirmed', 'completed')))
-    remaining = event.slots - active.with_for_update().scalar() if request.method == 'POST' else event.slots_remaining()
+        remaining = event.slots - occupied
+    else:
+        remaining = event.slots_remaining()
     if event.slots > 0 and remaining <= 0:
         flash('No available slots for this event.', 'error')
         return redirect(details_url)
@@ -385,9 +386,10 @@ def _join(event_id):
                 f'"{event.title}".',
         notification_type='registration',
         related_event_id=event.id, commit=False)
+    registration_id = registration.id
     db.session.commit()
     flash(success_message, 'success')
-    return redirect(url_for('workspace.registration', registration_id=registration.id, **listing_query))
+    return redirect(url_for('workspace.registration', registration_id=registration_id, **listing_query))
 
 
 @events_bp.route('/registrations/<int:registration_id>/cancel', methods=['GET', 'POST'])

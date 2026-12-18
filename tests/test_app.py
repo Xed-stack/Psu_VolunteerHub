@@ -170,8 +170,9 @@ class TestAppInit:
 class TestAuth:
     def test_interest_cards_use_native_labels_without_scripts(self, client, app):
         with app.app_context():
-            db.session.add(Interest(name='Education & Literacy'))
-            db.session.add(Skill(name='Teaching/Tutoring'))
+            interest = Interest(name='Education & Literacy')
+            interest.skills.append(Skill(name='Teaching/Tutoring'))
+            db.session.add(interest)
             db.session.commit()
 
         resp = client.get('/auth/interests')
@@ -194,10 +195,13 @@ class TestAuth:
             for model, name in catalog_entries:
                 if not model.query.filter_by(name=name).first():
                     db.session.add(model(name=name))
-            db.session.commit()
             education = Interest.query.filter_by(name='Education & Literacy').one()
             teaching = Skill.query.filter_by(name='Teaching/Tutoring').one()
             conservation = Skill.query.filter_by(name='Environmental Conservation').one()
+            environment = Interest.query.filter_by(name='Environment').one()
+            education.skills.append(teaching)
+            environment.skills.append(conservation)
+            db.session.commit()
             education_id = str(education.id)
             teaching_id = str(teaching.id)
             conservation_id = str(conservation.id)
@@ -216,20 +220,20 @@ class TestAuth:
         resp = client.get('/auth/register')
         assert resp.status_code == 200
 
-    def test_signup_shows_email_example_and_prefer_not_to_say(self, client):
+    def test_signup_shows_email_guidance_and_prefer_not_to_say(self, client):
         body = client.get('/auth/register').get_data(as_text=True)
-        assert 'placeholder="00ur0000@psu.edu.ph"' in body
+        assert 'type="email"' in body and 'Any valid email address is welcome.' in body
         assert 'value="prefer_not_to_say"' in body
 
     def test_register_creates_user(self, client, app):
         resp = client.post('/auth/register', data={
             'first_name': 'Alice', 'last_name': 'Test',
             'email': 'alice@test.com',
-            'password': 'secret123',
+            'password': 'Volunteer123!', 'password_confirmation': 'Volunteer123!',
             'account_type': 'volunteer', 'id_number': '21-0001',
             'campus': '1', 'volunteer_type': 'student',
             'sex': 'female',
-            'college_affiliation': 'College of Computing Sciences',
+            'college_affiliation': 'College of Computing Sciences (CCS)',
         }, follow_redirects=True)
         assert resp.status_code == 200
         with app.app_context():
@@ -241,10 +245,10 @@ class TestAuth:
     def test_register_accepts_prefer_not_to_say(self, client, app):
         response = client.post('/auth/register', data={
             'first_name': 'Private', 'last_name': 'Volunteer',
-            'email': 'private@test.com', 'password': 'secret123',
+            'email': 'private@test.com', 'password': 'Volunteer123!', 'password_confirmation': 'Volunteer123!',
             'id_number': '21-0003', 'campus': '1',
             'volunteer_type': 'student', 'sex': 'prefer_not_to_say',
-            'college_affiliation': 'College of Computing Sciences',
+            'college_affiliation': 'College of Computing Sciences (CCS)',
         })
         assert response.status_code == 302
         with app.app_context():
@@ -254,10 +258,10 @@ class TestAuth:
     def test_register_rejects_unknown_sex_value(self, client, app):
         response = client.post('/auth/register', data={
             'first_name': 'Invalid', 'last_name': 'Response',
-            'email': 'invalid-sex@test.com', 'password': 'secret123',
+            'email': 'invalid-sex@test.com', 'password': 'Volunteer123!', 'password_confirmation': 'Volunteer123!',
             'id_number': '21-0004', 'campus': '1',
             'volunteer_type': 'student', 'sex': 'unknown',
-            'college_affiliation': 'College of Computing Sciences',
+            'college_affiliation': 'College of Computing Sciences (CCS)',
         })
         assert response.status_code == 200
         with app.app_context():
@@ -277,11 +281,11 @@ class TestAuth:
         resp = client.post('/auth/register', data={
             'first_name': 'Privilege', 'last_name': 'Attempt',
             'email': 'privilege@test.com',
-            'password': 'secret123',
+            'password': 'Volunteer123!', 'password_confirmation': 'Volunteer123!',
             'account_type': 'coordinator', 'id_number': '21-0099',
             'campus': '1', 'volunteer_type': 'student',
             'sex': 'male',
-            'college_affiliation': 'College of Computing Sciences',
+            'college_affiliation': 'College of Computing Sciences (CCS)',
         })
         assert resp.status_code == 302
         with app.app_context():
@@ -299,18 +303,21 @@ class TestAuth:
         app.config['WTF_CSRF_ENABLED'] = True
         resp = client.get('/auth/login')
         body = resp.data.decode()
-        assert re.search(r'const token = "[^"]+"', body)
+        form = form_with_control(parse_html(body), 'identifier')
+        assert form.one('input', name='csrf_token').attrs['value']
 
     def test_register_duplicate_email(self, client, app):
         _create_user(app, email='dup@test.com')
         resp = client.post('/auth/register', data={
             'first_name': 'Dup', 'last_name': 'User',
             'email': 'dup@test.com',
-            'password': 'secret123',
+            'password': 'Volunteer123!', 'password_confirmation': 'Volunteer123!',
             'account_type': 'volunteer', 'id_number': '21-0002',
-            'campus': 'Lingayen',
+            'campus': '1', 'volunteer_type': 'student', 'sex': 'female',
+            'college_affiliation': 'College of Computing Sciences (CCS)',
         }, follow_redirects=True)
         assert resp.status_code == 200
+        assert 'An account with this email already exists.' in resp.text
 
     def test_login_get(self, client):
         resp = client.get('/auth/login')
@@ -422,7 +429,7 @@ class TestLoginReturnDestinations:
         )
         for target in targets:
             body = client.get('/auth/login', query_string={'next': target}).get_data(as_text=True)
-            action = unescape(re.search(r'<form action="([^"]+)" method="post">', body).group(1))
+            action = form_with_control(parse_html(body), 'identifier').attrs['action']
             response = client.post(action, data={
                 'identifier': 'return@test.com', 'password': 'password123'})
             assert response.status_code == 302
@@ -493,7 +500,7 @@ class TestLoginReturnDestinations:
             db.session.add(PrivacyRevision(title='Privacy', body='Test notice.', version='1'))
             db.session.commit()
         body = client.get('/auth/login', query_string={'next': target}).get_data(as_text=True)
-        action = unescape(re.search(r'<form action="([^"]+)" method="post">', body).group(1))
+        action = form_with_control(parse_html(body), 'identifier').attrs['action']
         response = client.post(action, data={
             'identifier': 'policy-chain@test.com', 'password': 'password123'})
         assert response.headers['Location'] == '/auth/terms'
@@ -523,10 +530,11 @@ class TestLoginReturnDestinations:
         app.config['WTF_CSRF_ENABLED'] = True
         target = '/opportunities/register/1'
         body = client.get('/auth/login', query_string={'next': target}).get_data(as_text=True)
-        action = unescape(re.search(r'<form action="([^"]+)" method="post">', body).group(1))
+        action = form_with_control(parse_html(body), 'identifier').attrs['action']
         data = {'identifier': 'csrf-return@test.com', 'password': 'password123'}
         assert client.post(action, data=data).status_code == 400
-        data['csrf_token'] = re.search(r'const token = "([^"]+)"', body).group(1)
+        form = form_with_control(parse_html(body), 'identifier')
+        data['csrf_token'] = form.one('input', name='csrf_token').attrs['value']
         response = client.post(action, data=data)
         assert response.status_code == 302
         assert response.headers['Location'] == target
@@ -862,6 +870,22 @@ class TestVolunteerFeatures:
         resp = client.get('/opportunities')
         assert resp.status_code == 200
 
+    def test_registration_capacity_respects_status_and_external_email(self, app):
+        from app.services.roster_identity import registration_capacity
+
+        user_id = _create_user(app, email='confirmed@example.test')
+        db.session.add(Registration(event_id=1, user_id=user_id, status='confirmed'))
+        for status in ('pending', 'completed', 'cancelled'):
+            guest = ExternalParticipant(id_number=f'EXT-{status}', email=f'{status}@example.test')
+            db.session.add(guest)
+            db.session.flush()
+            db.session.add(Registration(event_id=1, external_participant_id=guest.id, status=status))
+        db.session.commit()
+        assert registration_capacity(1, 'confirmed@example.test') == (True, 2)
+        assert registration_capacity(1, ' PENDING@example.test ') == (True, 2)
+        assert registration_capacity(1, 'cancelled@example.test') == (False, 2)
+        assert registration_capacity(2, 'confirmed@example.test') == (False, 0)
+
     def test_register_for_event(self, client, app):
         uid = _create_user(app, email='reg@test.com')
         _login_as(client, uid)
@@ -886,19 +910,15 @@ class TestVolunteerFeatures:
             event.nda_version = 'nda-1'
             db.session.commit()
         body = client.get('/').get_data(as_text=True)
-        join_links = re.findall(
-            r'<a\b[^>]*href="(/opportunities/register/\d+)"[^>]*>Join Now</a>', body)
-        # The homepage shortcut and dedicated details page both use agreement review.
-        assert join_links.count('/opportunities/register/1') == 1
         assert 'href="/opportunities/1"' in body
-        assert 'data-open-event' not in body
-        assert 'href="/opportunities/register/1"' in client.get('/opportunities/1').get_data(as_text=True)
         assert not re.search(r'<form\b[^>]*action="/opportunities/register/', body)
-        for link in join_links:
-            response = client.get(link)
-            assert response.status_code == 200
-            assert 'name="accept_agreement"' in response.get_data(as_text=True)
-        consent = client.get('/opportunities/register/1').get_data(as_text=True)
+        detail = parse_html(client.get('/opportunities/1').text)
+        join = next(a for a in detail.all('a') if a.text == 'Review and join')
+        assert urlsplit(join.attrs['href']).path == '/opportunities/register/1'
+        review = client.get(join.attrs['href'])
+        assert review.status_code == 200
+        consent = review.text
+        assert 'name="accept_agreement"' in consent
         assert 'Activity participation terms.' in consent
         assert 'name="accept_nda"' in consent
         with app.app_context():
@@ -922,12 +942,7 @@ class TestVolunteerFeatures:
 
         start = datetime(2030, 6, 10, 9)
 
-        class FrozenDatetime(datetime):
-            @classmethod
-            def now(cls):
-                return start - timedelta(seconds=seconds_before_start)
-
-        monkeypatch.setattr(events_routes, 'datetime', FrozenDatetime)
+        monkeypatch.setattr(events_routes, 'local_now', lambda: start - timedelta(seconds=seconds_before_start))
         uid = _create_user(app, email='join-boundary@test.com')
         _login_as(client, uid)
         with app.app_context():
@@ -941,7 +956,7 @@ class TestVolunteerFeatures:
             assert response.status_code == 302
             assert response.headers['Location'].endswith('/opportunities/1')
             with client.session_transaction() as session:
-                assert ('error', 'This activity has already started and cannot accept registrations.') in session['_flashes']
+                assert ('error', 'Registration is closed because this activity has started or is no longer available.') in session['_flashes']
         with app.app_context():
             expected_count = int(seconds_before_start > 0 and method == 'post')
             assert Registration.query.filter_by(user_id=uid, event_id=1).count() == expected_count
@@ -962,13 +977,13 @@ class TestVolunteerFeatures:
             audit_count = AuditLog.query.count()
             notification_count = Notification.query.count()
         assert client.get('/opportunities/register/1').status_code == 200
-        with app.app_context():
-            db.session.get(Event, 1).date = datetime.now() - timedelta(seconds=1)
-            db.session.commit()
+        from app.services.activity_workflow import local_now
+        db.session.get(Event, 1).date = local_now() - timedelta(seconds=1)
+        db.session.commit()
         response = client.post('/opportunities/register/1',
                                data={'accept_agreement': 'yes'}, follow_redirects=True)
         assert response.status_code == 200
-        assert 'already started and cannot accept registrations' in response.get_data(as_text=True)
+        assert 'This activity has started. It is no longer accepting registrations.' in response.text
         with app.app_context():
             registrations = Registration.query.filter_by(user_id=uid, event_id=1).all()
             assert len(registrations) == int(cancelled)
@@ -1004,7 +1019,7 @@ class TestVolunteerFeatures:
         with app.app_context():
             assert Registration.query.filter_by(user_id=uid, event_id=1).one().status == 'confirmed'
 
-    def test_volunteer_can_request_future_registration_cancellation(self, client, app):
+    def test_volunteer_can_withdraw_future_registration(self, client, app):
         uid = _create_user(app, email='cancel@test.com', campus_id=1)
         _login_as(client, uid)
         with app.app_context():
@@ -1018,8 +1033,10 @@ class TestVolunteerFeatures:
         response = client.post(f'/registrations/{registration_id}/cancel', data={'reason': 'Academic Conflict'})
         assert response.status_code == 302
         with app.app_context():
-            assert db.session.get(Registration, registration_id).status == 'confirmed'
-            assert db.session.get(Registration, registration_id).cancellation_request.status == 'pending'
+            registration = db.session.get(Registration, registration_id)
+            assert registration.status == 'cancelled'
+            assert registration.cancellation_request is None
+            assert AuditLog.query.filter_by(action='volunteer_withdrawn').count() == 1
 
     def test_volunteer_cannot_cancel_another_users_registration(self, client, app):
         owner_id = _create_user(app, email='owner@test.com', campus_id=1)
@@ -1030,17 +1047,24 @@ class TestVolunteerFeatures:
             db.session.commit()
             registration_id = registration.id
         _login_as(client, other_id)
-        assert client.post(f'/registrations/{registration_id}/cancel').status_code == 403
+        assert client.post(f'/registrations/{registration_id}/cancel').status_code == 404
+        assert db.session.get(Registration, registration_id).status == 'confirmed'
 
     def test_dashboard_lists_registration_and_cancel_control(self, client, app):
         uid = _create_user(app, email='dashboardreg@test.com', campus_id=1)
         with app.app_context():
-            db.session.add(Registration(user_id=uid, event_id=1, status='confirmed'))
+            registration = Registration(user_id=uid, event_id=1, status='confirmed')
+            db.session.add(registration)
             db.session.commit()
+            registration_id = registration.id
         _login_as(client, uid)
         body = client.get('/volunteer_dash').get_data(as_text=True)
-        assert 'My registrations' in body
-        assert '/registrations/' in body
+        dashboard = parse_html(body)
+        history = next(a for a in dashboard.all('a') if a.text == 'My activities')
+        assert urlsplit(history.attrs['href']).path == '/workspace/registrations'
+        detail = next(a for a in dashboard.all('a') if a.text == 'View registration')
+        withdrawal = next(a for a in parse_html(client.get(detail.attrs['href']).text).all('a') if a.text == 'Withdraw')
+        assert urlsplit(withdrawal.attrs['href']).path == f'/registrations/{registration_id}/cancel'
 
     def test_profile_get(self, client, app):
         uid = _create_user(app, email='prof@test.com')
@@ -3071,7 +3095,7 @@ class TestOutsiderVolunteers:
             token = _external_token(registration)
         response = client.get(f'/external/registrations/{token}')
         assert response.status_code == 200
-        assert 'External volunteer registration' in response.get_data(as_text=True)
+        assert parse_html(response.text).one('h1').text == 'External Volunteer Registration'
 
     def test_guest_link_expiry_is_not_disclosed(self, client, app, monkeypatch):
         from app.routes import events as events_routes

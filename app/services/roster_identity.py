@@ -10,6 +10,20 @@ def key(value):
     return ' '.join(normalize('NFKC', value or '').split()).casefold()
 
 
+def registration_capacity(event_id, email):
+    """Check duplicate emails and occupied slots from the same locked roster."""
+    rows = (db.session.query(Registration.status, User.email, ExternalParticipant.email)
+            .select_from(Registration)
+            .outerjoin(User, User.id == Registration.user_id)
+            .outerjoin(ExternalParticipant, ExternalParticipant.id == Registration.external_participant_id)
+            .filter(Registration.event_id == event_id, Registration.status != 'cancelled')
+            .with_for_update().all())
+    address = key(email)
+    duplicate = bool(address) and any(key(user or guest) == address for _, user, guest in rows)
+    occupied = sum(status in ('confirmed', 'completed') for status, _, _ in rows)
+    return duplicate, occupied
+
+
 def active_people(event_id, *, lock=False):
     query = (db.session.query(Registration.id, User.name, User.email, ExternalParticipant.name,
                               ExternalParticipant.email, Attendance.status)
