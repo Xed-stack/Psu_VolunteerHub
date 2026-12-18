@@ -1729,27 +1729,10 @@ def document_decision(event_id):
                             record=event.id, detail='documents', view='react'))
 
 
-@workspace_bp.route('/activities/<int:event_id>/documents/verify', methods=['POST'])
-@login_required
-@roles_required('coordinator', 'director', 'admin')
-def verify_activity_document(event_id):
-    """Record a review of the exact uploaded activity document."""
+def _reviewable_document(event, kind, milestone_id):
     from app.models.event import Milestone
     from app.models.simple_hub import ActivityEvidenceDecision
-    from app.services import hub_reports as reports
-    from app.services.hub_tracking import reserve_sqlite_writer
-    reserve_sqlite_writer()
-    create_draft = request.form.get('create_quarterly_draft') == '1'
-    if create_draft:
-        if current_user.role != 'coordinator' or not current_user.campus_id:
-            abort(403)
-        Campus.query.filter_by(id=current_user.campus_id).with_for_update().one()
-    event = owned_event(event_id, lock=True)
     from app.services.activity_workflow import can_verify_evidence
-    kind = request.form.get('kind', '').strip()
-    milestone_id = request.form.get('milestone_id', type=int)
-    if kind not in reports.FORM_KINDS or not milestone_id or (create_draft and kind != 'terminal_report'):
-        abort(400)
     decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id, kind=kind).populate_existing().with_for_update().first_or_404()
     document = decision.document
     if document and document.get('correction_requested_at'):
@@ -1769,6 +1752,46 @@ def verify_activity_document(event_id):
         abort(409, description='The selected document is no longer the current form upload.')
     if not (Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / milestone.upload_path).is_file():
         abort(409, description='The uploaded document cannot be opened for review.')
+    return decision, milestone
+
+
+@workspace_bp.route('/activities/<int:event_id>/documents/verify', methods=['POST'])
+@login_required
+@roles_required('coordinator', 'director', 'admin')
+def verify_activity_document(event_id):
+    """Record a review of the exact uploaded activity document."""
+    from app.services import hub_reports as reports
+    from app.services.hub_tracking import reserve_sqlite_writer
+    reserve_sqlite_writer()
+    create_draft = request.form.get('create_quarterly_draft') == '1'
+    if create_draft:
+        if current_user.role != 'coordinator' or not current_user.campus_id:
+            abort(403)
+        Campus.query.filter_by(id=current_user.campus_id).with_for_update().one()
+    event = owned_event(event_id, lock=True)
+    from app.services.activity_workflow import POST_ACTIVITY_FORMS
+    kind = request.form.get('kind', '').strip()
+    milestone_id = request.form.get('milestone_id', type=int)
+    if kind not in reports.FORM_KINDS or not milestone_id or (create_draft and kind != 'terminal_report'):
+        abort(400)
+    additional = request.form.getlist('also_verify')
+    requested = {kind: milestone_id}
+    if additional:
+        if current_user.role != 'coordinator':
+            abort(403)
+        if event.lifecycle_status != 'approved' or kind not in POST_ACTIVITY_FORMS:
+            abort(409)
+        for value in additional:
+            other, _, raw_id = value.partition(':')
+            if (other not in POST_ACTIVITY_FORMS or other in requested
+                    or not raw_id.isascii() or not raw_id.isdecimal() or len(raw_id) > 18):
+                abort(400)
+            requested[other] = int(raw_id)
+    reviews = [_reviewable_document(event, key, ident) for key, ident in requested.items()]
+    if additional and any(row.document.get('verified_at') for row, _ in reviews):
+        abort(409, description='A file was already verified. Refresh Documents before reviewing again.')
+    decision, milestone = reviews[0]
+    document = decision.document
     if create_draft:
         from app.services.hub_documents import private_file
         year, quarter = event.date.year, (event.date.month - 1) // 3 + 1
@@ -1778,10 +1801,11 @@ def verify_activity_document(event_id):
             abort(409, description='This terminal report is no longer available for the draft shortcut.')
         if reports.active_quarterly_reports(event.campus_id, year, quarter).with_for_update().first():
             abort(409, description='A quarterly report already exists. Reopen Documents to verify the file separately.')
-    decision.document = {**document, 'milestone_id': milestone.id,
-                         'verified_at': datetime.utcnow().isoformat(),
-                         'verified_by_id': current_user.id}
-    decision.decided_by_id = current_user.id
+    verified_at = datetime.utcnow().isoformat()
+    for row, upload in reviews:
+        row.document = {**row.document, 'milestone_id': upload.id,
+                        'verified_at': verified_at, 'verified_by_id': current_user.id}
+        row.decided_by_id = current_user.id
     if create_draft:
         from app.routes.hub_reports import add_quarterly_draft, _draft_created
         events = reports.eligible_activities(event.campus_id, year, quarter)

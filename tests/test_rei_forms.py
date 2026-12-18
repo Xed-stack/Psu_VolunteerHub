@@ -5,6 +5,8 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from zipfile import ZipFile
 
+import pytest
+
 from app.models import db
 from app.models.event import Milestone
 from app.models.simple_hub import ActivityEvidenceDecision
@@ -79,7 +81,8 @@ def test_proposal_plan_and_adjacent_boxes():
     assert details['end_date'] == '2027-05-04T11:30'
 
 
-def test_verified_form_results_are_editable_and_source_bound(app):
+@pytest.mark.parametrize("batch", [False, True])
+def test_verified_form_results_are_editable_and_source_bound(app, batch):
     event = make_event(app)
     report = make_report(app, events=[event])
     report.actual = {'recommendations': 'Keep my edit'}
@@ -115,10 +118,24 @@ def test_verified_form_results_are_editable_and_source_bound(app):
     client = login(app.test_client(), app, 'coordinator_a')
     url = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={report.id}'
     assert not client.get(url).json['selected']['supporting_suggestions']
-    for kind, decision in decisions.items():
-        response = client.post(f'/workspace/activities/{event.id}/documents/verify',
-                               data=dict(kind=kind, milestone_id=decision.document['milestone_id']))
-        assert response.status_code == 302
+    verify = f'/workspace/activities/{event.id}/documents/verify'
+    if batch:
+        ids = {key: row.document['milestone_id'] for key, row in decisions.items()}
+        payload = dict(kind='terminal_report', milestone_id=ids['terminal_report'],
+                       also_verify=[f'{key}:{ids[key]}' for key in ('post_evaluation', 'client_survey')])
+        assert login(app.test_client(), app, 'director').post(verify, data=payload).status_code == 403
+        login(client, app, 'coordinator_a')
+        assert client.post(verify, data={**payload, 'also_verify': payload['also_verify'] * 2}).status_code == 400
+        stale = [payload['also_verify'][0], 'client_survey:99999']
+        assert client.post(verify, data={**payload, 'also_verify': stale}).status_code == 409
+        assert not any(row.document.get('verified_at') for row in decisions.values())
+        assert client.post(verify, data=payload).status_code == 302
+        assert len({row.document['verified_at'] for row in decisions.values()}) == 1
+        assert client.post(verify, data=payload).status_code == 409
+    else:
+        for kind, decision in decisions.items():
+            response = client.post(verify, data=dict(kind=kind, milestone_id=decision.document['milestone_id']))
+            assert response.status_code == 302
     selected = client.get(url).json['selected']
     assert selected['terminal_actual_suggestion']['values'] == {
         'services': 'Two clinics held', 'outcomes': 'Improved reading', 'challenges': 'Rain'}
