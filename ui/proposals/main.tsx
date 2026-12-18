@@ -1,3 +1,4 @@
+import { focusStep } from '../shared/focusStep';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useInlineNavigation } from '../shared/useInlineNavigation';
 import { createRoot } from 'react-dom/client';
@@ -455,7 +456,7 @@ function PlanningDocument({ csrf }: { csrf: string }) {
 function CallForm({ action, csrf, year, selected, submitLabel }: { action: string; csrf: string; year: number;
   campuses: ProposalWorkspace['campuses']; selected?: NonNullable<ProposalWorkspace['selected']>;
   submitLabel?: string }) {
-  return <ActionForm action={action} csrf={csrf} label={submitLabel || 'Save & publish annual call'} className="proposal-action-form">
+  return <ActionForm action={action} csrf={csrf} label={submitLabel || 'Save & publish annual call'} className="proposal-action-form pc-annual-form">
     <label>Call title<input name="title" required maxLength={200} defaultValue={selected?.title || `${year} Annual Call`} /></label>
     <label>Annual cycle<input name="year" type="number" min={2000} max={2100} required defaultValue={year} /></label>
     <PlanningDocument csrf={csrf} />
@@ -583,7 +584,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           <label>University activity target <span className="pc-req">*</span><input className="pc-input" name="university_target" type="number" min={1} required defaultValue={call?.university_target ?? ''} /></label>
           <label>Call state<input className="pc-input" readOnly value={callStatus} /></label>
         </div>
-        <div className="pc-actions"><button className="pc-button" type="submit">{call?.status_label === 'Draft'
+        <div className="pc-actions workflow-actions"><button className="pc-button" type="submit">{call?.status_label === 'Draft'
           ? 'Save & publish annual call' : 'Save annual call changes'}</button>
           {call.url && data.selected?.id !== call.id && <a className="pc-button pc-button--secondary" href={call.url}>Open annual call</a>}
         </div>
@@ -1246,6 +1247,9 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
 
 function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalWorkspace['selected']>;
   csrf: string }) {
+  useEffect(() => {
+    if (!location.hash) focusStep(document.getElementById('director-masterlist-detail'), 'start');
+  }, [selected.id]);
   const actions = selected.masterlist_actions || {};
   const documents = (selected.items ?? []).filter(item => item.evidence);
   const [previewId, setPreviewId] = useState(String(documents[0]?.proposal_id ?? ''));
@@ -1259,6 +1263,11 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     <section className="pc-card">
       <div className="pc-card-head"><div><h2>Receipt evidence review</h2><p>{selected.reference} · v{selected.version}</p></div>
         <span className="pc-badge pc-badge--info">{selected.status === 'Confirmed' ? 'Institutional approval confirmed' : 'Authorization review'}</span></div>
+      {uncovered.length && actions.record_approval ? <button type="button" className="pc-button" onClick={() =>
+        focusStep(document.getElementById(`dm-map-${uncovered[0].proposal_id}`)?.querySelector('input:not([type=hidden])'), 'start')}>
+        Next: Map evidence for {uncovered[0].reference}
+      </button> : actions.confirm && <button type="button" className="pc-button" onClick={() =>
+        focusStep(document.querySelector('.dm-review [name=confirmation_reference]'))}>Next: Review confirmation</button>}
       {preview ? <>
         <label className="dm-document-select">Supporting document<select value={previewId} onChange={event => setPreviewId(event.currentTarget.value)}>
           {documents.map(item => <option key={item.proposal_id} value={item.proposal_id}>{item.reference} · {item.evidence!.name}</option>)}
@@ -1281,21 +1290,22 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
         <button type="submit">Save shared document</button>
       </form>
     </details>}
-    {actions.group_approval && <GroupedApprovalEvidenceForm key={selected.id} items={selected.items ?? []}
+    {actions.group_approval && <GroupedApprovalEvidenceForm key={selected.id} items={selected.items ?? []} reference={selected.reference}
       preview={actions.approval_suggestions} action={actions.group_approval} csrf={csrf} documents={selected.shared_documents} suggestions={sharedSuggestions} />}
     {selected.items?.length ? <div className="pc-table-wrap" role="region" tabIndex={0} aria-labelledby="dm-matrix-title"><table>
-      <thead><tr><th scope="col">Proposal &amp; revision</th><th scope="col">Approving authority</th><th scope="col">Authorization ID &amp; date</th><th scope="col">Supporting document</th><th scope="col">Action</th></tr></thead>
-      <tbody>{selected.items.map(item => <tr key={item.proposal_id}>
+      <thead><tr><th scope="col">Proposal &amp; revision</th><th scope="col">Approving authority</th><th scope="col">Authorization ID &amp; date</th><th scope="col">Supporting document</th></tr></thead>
+      <tbody>{selected.items.map(item => <React.Fragment key={item.proposal_id}><tr>
       <th scope="row">{item.title}<small className="dm-row-meta">{item.reference} v{item.version}</small>
         {item.document && <a href={item.document.view_url}>View proposal PDF</a>}</th>
       <td>{item.approval_authority || <span className="pc-badge pc-badge--warning">Not recorded</span>}</td>
       <td>{item.approval_identifier || 'Not recorded'}<small className="dm-row-meta">{item.decision_date ? formatDate(item.decision_date) : 'Date not recorded'}</small></td>
       <td>{item.evidence_url ? <a href={item.evidence_url}>{item.evidence?.name || 'View approval evidence'}</a> : <span className="pc-badge pc-badge--warning">Missing coverage</span>}</td>
-      <td>{actions.record_approval && <details className="dm-map" open={item === uncovered[0]}><summary>{item.covered ? 'Replace evidence' : 'Map authorization'}</summary>
-        <ApprovalEvidenceForm key={selected.id} item={item} single={selected.items?.length === 1} preview={actions.approval_suggestions} action={actions.record_approval} csrf={csrf}
+      </tr>{actions.record_approval && <tr><td colSpan={4}><details id={`dm-map-${item.proposal_id}`} className="dm-map" open={item === uncovered[0]}>
+        <summary>{item.covered ? 'Replace evidence' : 'Map authorization'} for {item.reference} v{item.version}</summary>
+        <ApprovalEvidenceForm key={selected.id} item={item} single={selected.items?.length === 1} reference={selected.reference} preview={actions.approval_suggestions} action={actions.record_approval} csrf={csrf}
           documents={selected.shared_documents} suggestions={sharedSuggestions} />
-      </details>}</td>
-    </tr>)}</tbody></table></div> : <p className="proposals-empty">This masterlist has no included proposals.</p>}
+      </details></td></tr>}
+    </React.Fragment>)}</tbody></table></div> : <p className="proposals-empty">This masterlist has no included proposals.</p>}
     <p className="dm-matrix-foot">One document may cover several proposal revisions. {selected.coverage?.covered ?? 0} of {selected.coverage?.total ?? 0} revisions covered.</p>
     </section>
     {!!uncovered.length && <div className="dm-required"><strong>Required before continuing</strong>
@@ -1305,7 +1315,7 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     {actions.endorse && <PostAction action={actions.endorse} csrf={csrf} label="Endorse masterlist" />}
     {actions.revise && <PostAction action={actions.revise} csrf={csrf} label="Create revised masterlist" />}
     {actions.return_masterlist && <details className="dm-map"><summary>Return for correction</summary><PostAction action={actions.return_masterlist} csrf={csrf} label="Return masterlist" field="note" /></details>}
-    {actions.record_approval && !actions.confirm && <button type="button" className="pc-button" disabled>Confirm institutional approval</button>}
+
     {actions.confirm && <PostAction key={selected.id} action={actions.confirm} csrf={csrf}
       label="Confirm institutional approval" field="confirmation_reference" suggestedValue={suggestedReference} />}
     </div>

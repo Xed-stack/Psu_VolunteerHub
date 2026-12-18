@@ -1,0 +1,120 @@
+#roleSidebar .navlink[aria-current="page"] svg { color: #fac123; }
+#roleSidebar .navlink[aria-current="page"] .navlink__label {
+  color: #fff;
+}
+
+body.role-page :is(.dm-review .pc-button, .pc-annual-form > button, .attendance-rows button, .pc-button, .ac-button, .av-primary, .ev-small-button, .cr-button, .cr-primary,
+         .workflow-actions button, .ev-mov-form button[type=submit], .reports-button) {
+  box-sizing: border-box;
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+body :is(.workflow-actions, .dm-evidence-actions, .ev-batch, .av-preview-action)
+  :is(.pc-button:not(.pc-button--quiet), .ac-button, .av-primary, .cr-primary, button.workflow-next,
+      .attendance-save button[type=submit], .ac-compose-actions button[type=submit]:not(.ac-secondary)):enabled {
+  background: #00408b;
+  color: white;
+  border: 1px solid #00408b;
+  padding: 10px 16px;
+}
+
+body .workflow-actions.ac-compose-actions .workflow-next ~ button[type=submit]:enabled,
+body .workflow-actions.ac-compose-actions button.ac-secondary:enabled,
+body .workflow-actions.cr-endorse .workflow-next ~ button.cr-primary:enabled,
+body .workflow-actions button.pc-button--quiet,
+body .ev-mov-card button.ev-alternative,
+body .cr-preparation .reports-button,
+body .dm-review button.pc-button--quiet {
+  color: #003977;
+  border: 1px solid #8398b4;
+  background: white;
+}
+
+body :is(.workflow-actions, .dm-evidence-actions, .ev-batch, .av-preview-action) button:enabled:hover {
+  filter: brightness(.92);
+}
+
+body :is(.workflow-actions, .dm-review, .ev-mov-card, .cr-workspace, .ac-compose-form) :focus-visible {
+  outline: 3px solid #045eac;
+  outline-offset: 3px;
+}
+
+.dm-review .proposal-evidence-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  white-space: normal;
+}
+
+.dm-review .dm-approval-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+}
+
+.dm-review .dm-approval-fields :is(label, input, select) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.dm-review .dm-approval-fields > label:first-child,
+.dm-review .dm-approval-fields p {
+  grid-column: 1 / -1;
+}
+
+.dm-review .dm-evidence-actions, .av-preview-action,
+body .workflow-actions, body .workflow-actions .cr-endorse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+
+.dm-evidence-actions p {
+  order: -1;
+  flex-basis: 100%;
+}
+
+body .ml-detail .workflow-actions .ml-primary { width: auto; }
+
+body .workflow-actions > p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+body .workflow-actions .workflow-next { margin-right: auto; }
+
+@media screen and (min-width: 1024px) and (min-height: 600px) {
+  body .pc-annual-form > button[type=submit],
+  body .workflow-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding: 10px;
+    background: white;
+    border-top: 1px solid #bdcbdc;
+    box-shadow: 0 -4px 10px rgb(0 43 96 / 6%);
+  }
+
+  body .pc-annual-form > button[type=submit] {
+    background: #00408b;
+    color: white;
+    border-color: #00408b;
+    bottom: 10px;
+  }
+
+  body :is(.pc-annual-form, .pc-form-grid, .cd-review, .ml-detail, .ac-compose-form, .attendance-form, .cr-workspace,
+           .ev-mov-card, .dm-review) :is(input, select, textarea, button, a, [tabindex], legend) {
+    scroll-margin-block: 96px 150px;
+  }
+}

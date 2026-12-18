@@ -152,17 +152,17 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
   </div>;
 }
 
-function ConfirmWithEvidence() {
+function ConfirmWithEvidence({ reference, count }: { reference: string; count: number }) {
   return <>
-    <p className="pc-field-hint">The approval identifier will be the confirmation reference for the entire masterlist. This notifies the campus Coordinator.</p>
+    <p className="pc-field-hint">{reference} will cover {count} of {count} {count === 1 ? 'revision' : 'revisions'}. Confirming uses the approval identifier as the confirmation reference and notifies the campus Coordinator.</p>
     <button className="pc-button" type="submit" name="confirm_masterlist" value="1">
       Save evidence and confirm masterlist
     </button>
   </>;
 }
 
-export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestions, preview, single }: DocumentOptions & {
-  single: boolean;
+export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestions, preview, single, reference }: DocumentOptions & {
+  single: boolean; reference: string;
   item: ApprovalEvidenceItem;
   action: string;
   csrf: string;
@@ -171,12 +171,15 @@ export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestion
     <input type="hidden" name="csrf_token" value={csrf} />
     <input type="hidden" name="proposal_id" value={item.proposal_id} />
     <ApprovalFields preview={preview} item={item} documents={documents} suggestions={suggestions} />
-    <button className="proposals-button proposals-button--quiet" type="submit">Save approval evidence</button>
-    {single && !item.covered && <ConfirmWithEvidence />}
+    <div className="dm-evidence-actions">
+      <button className={single && !item.covered ? 'pc-button pc-button--quiet' : 'pc-button'} type="submit">Save approval evidence</button>
+      {single && !item.covered && <ConfirmWithEvidence reference={reference} count={1} />}
+    </div>
   </form>;
 }
 
-export function GroupedApprovalEvidenceForm({ items, action, csrf, documents, suggestions, preview }: DocumentOptions & {
+export function GroupedApprovalEvidenceForm({ items, action, csrf, documents, suggestions, preview, reference }: DocumentOptions & {
+  reference: string;
   items: Array<ApprovalEvidenceItem & { reference: string; title: string }>;
   action: string;
   csrf: string;
@@ -213,7 +216,7 @@ export function GroupedApprovalEvidenceForm({ items, action, csrf, documents, su
           <p id="dm-group-all-scope">Use this action if the shared document covers every revision listed above.</p>
           <button className="pc-button pc-button--quiet" type="submit" name="coverage_scope" value="all_uncovered"
             aria-describedby="dm-group-all-scope">Save evidence for all {eligible.length} uncovered revisions</button>
-          {eligible.length === items.length && <ConfirmWithEvidence />}
+          {eligible.length === items.length && <ConfirmWithEvidence reference={reference} count={eligible.length} />}
         </>}
       </div>
     </form>
