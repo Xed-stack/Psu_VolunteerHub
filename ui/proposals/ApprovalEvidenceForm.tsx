@@ -152,7 +152,17 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
   </div>;
 }
 
-export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestions, preview }: DocumentOptions & {
+function ConfirmWithEvidence() {
+  return <>
+    <p className="pc-field-hint">The approval identifier will be the confirmation reference for the entire masterlist. This notifies the campus Coordinator.</p>
+    <button className="pc-button" type="submit" name="confirm_masterlist" value="1">
+      Save evidence and confirm masterlist
+    </button>
+  </>;
+}
+
+export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestions, preview, single }: DocumentOptions & {
+  single: boolean;
   item: ApprovalEvidenceItem;
   action: string;
   csrf: string;
@@ -162,6 +172,7 @@ export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestion
     <input type="hidden" name="proposal_id" value={item.proposal_id} />
     <ApprovalFields preview={preview} item={item} documents={documents} suggestions={suggestions} />
     <button className="proposals-button proposals-button--quiet" type="submit">Save approval evidence</button>
+    {single && !item.covered && <ConfirmWithEvidence />}
   </form>;
 }
 
@@ -202,6 +213,7 @@ export function GroupedApprovalEvidenceForm({ items, action, csrf, documents, su
           <p id="dm-group-all-scope">Use this action if the shared document covers every revision listed above.</p>
           <button className="pc-button pc-button--quiet" type="submit" name="coverage_scope" value="all_uncovered"
             aria-describedby="dm-group-all-scope">Save evidence for all {eligible.length} uncovered revisions</button>
+          {eligible.length === items.length && <ConfirmWithEvidence />}
         </>}
       </div>
     </form>

@@ -1243,7 +1243,7 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
       <td>{item.approval_identifier || 'Not recorded'}<small className="dm-row-meta">{item.decision_date ? formatDate(item.decision_date) : 'Date not recorded'}</small></td>
       <td>{item.evidence_url ? <a href={item.evidence_url}>{item.evidence?.name || 'View approval evidence'}</a> : <span className="pc-badge pc-badge--warning">Missing coverage</span>}</td>
       <td>{actions.record_approval && <details className="dm-map" open={item === uncovered[0]}><summary>{item.covered ? 'Replace evidence' : 'Map authorization'}</summary>
-        <ApprovalEvidenceForm key={selected.id} item={item} preview={actions.approval_suggestions} action={actions.record_approval} csrf={csrf}
+        <ApprovalEvidenceForm key={selected.id} item={item} single={selected.items?.length === 1} preview={actions.approval_suggestions} action={actions.record_approval} csrf={csrf}
           documents={selected.shared_documents} suggestions={sharedSuggestions} />
       </details>}</td>
     </tr>)}</tbody></table></div> : <p className="proposals-empty">This masterlist has no included proposals.</p>}

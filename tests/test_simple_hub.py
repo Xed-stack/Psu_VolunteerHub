@@ -631,6 +631,37 @@ def test_approval_pdf_preview_is_director_only_and_never_saves_evidence(app):
     assert masterlist.status == 'endorsed'
 
 
+def test_confirm_with_evidence_is_atomic_and_cannot_repeat(app):
+    call_id, _ = make_call(app)
+    first = make_proposal(app, call_id, status='accepted')
+    second = make_proposal(app, call_id, status='accepted', receipt='receipt-b', version=2)
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    assert coordinator.post('/hub/masterlists', data={
+        'call_id': call_id, 'proposal_id': [first, second]}).status_code == 302
+    masterlist = ProposalMasterlist.query.one()
+    path = f'/hub/masterlists/{masterlist.id}'
+    assert coordinator.post(path + '/endorse').status_code == 302
+    fields = dict(approving_authority='Board', approval_identifier='AUTH-1',
+                  decision_date='2026-11-20', confirm_masterlist='1')
+    assert coordinator.post(path + '/approval', data=fields).status_code == 403
+    director = login(app.test_client(), app, 'director')
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals'
+    before = set(folder.glob('*'))
+    assert director.post(path + '/approval', data=dict(fields, proposal_id=first,
+        covered_revision=1, supporting_document=pdf('partial.pdf'))).status_code == 409
+    assert not ApprovalRecord.query.count()
+    assert set(folder.glob('*')) == before
+    assert masterlist.status == 'endorsed'
+    for expected in (302, 409):
+        assert director.post(path + '/approval-group', data=dict(fields,
+            uncovered_revision=[f'{first}:1', f'{second}:2'], document_reference='AUTH-1',
+            shared_document=pdf('all.pdf'))).status_code == expected
+    assert masterlist.status == 'confirmed' and masterlist.confirmation_reference == 'AUTH-1'
+    assert ApprovalRecord.query.count() == 2
+    assert director.post(path + '/confirm', data={'confirmation_reference': 'again'}).status_code == 409
+    assert WorkflowAction.query.filter_by(reference=masterlist.reference, stage='confirmed').count() == 1
+
+
 def test_group_save_for_all_checks_exact_uncovered_revisions(app):
     call_id, _ = make_call(app)
     first = make_proposal(app, call_id, status='accepted')

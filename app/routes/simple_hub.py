@@ -1087,29 +1087,35 @@ def approval_record(masterlist_id):
             document, _ = save_document(file)
     except ValueError as exc:
         abort(400, description=str(exc))
-    record = ApprovalRecord.query.filter_by(masterlist_id=masterlist.id,
-                                            proposal_id=proposal_id).with_for_update().first()
-    if record is None:
-        record = ApprovalRecord(masterlist_id=masterlist.id, proposal_id=proposal_id,
-                                recorded_by_id=current_user.id)
-        db.session.add(record)
-    if document:
-        record.document = document
-    if batch:
-        record.batch_document_id = batch.id
-    if not record.document and not record.batch_document_id:
-        abort(400, description='Attach a supporting document or select a shared approval document.')
-    record.approving_authority = authority
-    record.approval_identifier = identifier
-    record.decision_date = decision_date
-    record.covered_revision = covered_revision
-    record.recorded_by_id = current_user.id
-    proposal = db.session.get(DepartmentProposal, proposal_id)
-    tracking.record_action(proposal.reference, proposal.version, 'endorsed',
-                           'Recorded institutional approval evidence',
-                           reason=identifier, actor_id=current_user.id)
-    db.session.commit()
-    flash('Approval evidence recorded. This records external authorization only.', 'success')
+    try:
+        record = ApprovalRecord.query.filter_by(masterlist_id=masterlist.id,
+                                                proposal_id=proposal_id).with_for_update().first()
+        if record is None:
+            record = ApprovalRecord(masterlist_id=masterlist.id, proposal_id=proposal_id,
+                                    recorded_by_id=current_user.id)
+            db.session.add(record)
+        if document:
+            record.document = document
+        if batch:
+            record.batch_document_id = batch.id
+        if not record.document and not record.batch_document_id:
+            abort(400, description='Attach a supporting document or select a shared approval document.')
+        record.approving_authority = authority
+        record.approval_identifier = identifier
+        record.decision_date = decision_date
+        record.covered_revision = covered_revision
+        record.recorded_by_id = current_user.id
+        proposal = db.session.get(DepartmentProposal, proposal_id)
+        tracking.record_action(proposal.reference, proposal.version, 'endorsed',
+                               'Recorded institutional approval evidence',
+                               reason=identifier, actor_id=current_user.id)
+        _finish_approval_evidence(masterlist, identifier)
+    except Exception:
+        db.session.rollback()
+        if document:
+            _remove_unsaved_approval(docs.private_file(document['path']))
+        raise
+    _approval_notice('Approval evidence recorded. This records external authorization only.')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
 
@@ -1187,6 +1193,8 @@ def approval_group(masterlist_id):
             abort(400, description='Enter a reference for the shared approval document.')
 
     all_uncovered = request.form.get('coverage_scope') == 'all_uncovered'
+    if request.form.get('confirm_masterlist') == '1' and not request.form.getlist('revision'):
+        all_uncovered = True
     revisions = request.form.getlist('uncovered_revision' if all_uncovered else 'revision')
     try:
         chosen = dict(tuple(map(int, selection.split(':'))) for selection in revisions)
@@ -1236,16 +1244,12 @@ def approval_group(masterlist_id):
                 covered_revision=chosen[proposal.id], batch_document_id=batch.id, recorded_by_id=current_user.id))
             tracking.record_action(proposal.reference, proposal.version, 'endorsed',
                 'Recorded institutional approval evidence', reason=identifier, actor_id=current_user.id)
-        db.session.commit()
+        _finish_approval_evidence(masterlist, identifier)
     except Exception:
         db.session.rollback()
-        if uploaded_path is not None:
-            try:
-                uploaded_path.unlink(missing_ok=True)
-            except OSError:
-                current_app.logger.exception('Could not remove unsaved shared approval document')
+        _remove_unsaved_approval(uploaded_path)
         raise
-    flash(f'Shared evidence saved for {len(proposals)} revisions.', 'success')
+    _approval_notice(f'Shared evidence saved for {len(proposals)} revisions.')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
 
@@ -1259,13 +1263,44 @@ def confirm_approval(masterlist_id):
     db.session.refresh(masterlist, with_for_update=True)
     if masterlist.status != 'endorsed':
         abort(409, description='Only an endorsed masterlist can be confirmed.')
+    reference = request.form.get('confirmation_reference', '').strip()
+    _confirm_masterlist(masterlist, reference)
+    db.session.commit()
+    flash('Institutional approval confirmed. The campus Coordinator was notified.', 'success')
+    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
+
+
+def _remove_unsaved_approval(path):
+    if path is not None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            current_app.logger.exception('Could not remove unsaved approval document')
+
+
+def _finish_approval_evidence(masterlist, identifier):
+    if request.form.get('confirm_masterlist') == '1':
+        db.session.flush()
+        records = ApprovalRecord.query.filter_by(masterlist_id=masterlist.id).all()
+        if any(row.approval_identifier != identifier for row in records):
+            abort(409, description='Different approval IDs require a separate masterlist confirmation. Save evidence first.')
+        _confirm_masterlist(masterlist, identifier)
+    db.session.commit()
+
+
+def _approval_notice(saved_message):
+    if request.form.get('confirm_masterlist') == '1':
+        saved_message = 'Evidence saved and institutional approval confirmed. The campus Coordinator was notified.'
+    flash(saved_message, 'success')
+
+
+def _confirm_masterlist(masterlist, reference):
     if tracking.active_memberships([item.proposal_id for item in masterlist.items], masterlist.id, lock=True):
         abort(409, description='A revision belongs to another active masterlist. Return this list for correction.')
     result = tracking.coverage(masterlist, strict=True)
     if not result['complete']:
         abort(409, description=('Record authority, identifier, decision date, supporting '
                                 'document and the covered revision for every included proposal first.'))
-    reference = request.form.get('confirmation_reference', '').strip()
     if not reference:
         abort(400, description='Enter the confirmation reference.')
     masterlist.status = 'confirmed'
@@ -1286,9 +1321,6 @@ def confirm_approval(masterlist_id):
                                    f'{masterlist.reference}: external authorization recorded as {reference}.',
                                    'masterlist', masterlist.id, masterlist.campus_id),
                                'workflow', commit=False)
-    db.session.commit()
-    flash('Institutional approval confirmed. The campus Coordinator was notified.', 'success')
-    return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
 
 @hub_bp.route('/tracking')
