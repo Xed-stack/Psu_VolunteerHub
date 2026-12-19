@@ -90,6 +90,7 @@ type Compose = {
   document: { name: string; file_url: string | null; download_url: string } | null;
   unit: string; action: string; categories: string[]; max_slots: number; departments: string[];
   approval_reference?: string | null; approval_authority?: string | null; approval_date?: string | null;
+  suggestions?: Record<string, string[]>;
   values: Record<string, string[]>; approved_values: Record<string, string[]>;
   partnership: { partnership_status?: string; agency_id?: string; additional_agency_ids?: string[] };
   capture_checks: string[]; cover: string | null;
@@ -868,11 +869,16 @@ function ApprovedProposal({ data }: { data: Compose }) {
 function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf: string; backUrl: string }) {
   const [recovered] = useState(() => readTabDraft(saved.recovery_key));
   const [backup, setBackup] = useState(recovered ? 'Restored posting details from this tab. Reselect unsaved files and check the proposal again.' : '');
-  const data = recovered ? { ...saved, values: { ...saved.values, ...recovered }, partnership: {
-    partnership_status: recovered['pr.partnership_status']?.[0],
-    agency_id: recovered['pr.agency_id']?.[0],
-    additional_agency_ids: recovered['pr.additional_agency_ids'],
-  }} : saved;
+  const { slots: estimatedSlots, ...suggestions } = saved.suggestions ?? {};
+  const data = {
+    ...saved,
+    values: { ...suggestions, ...saved.values, ...recovered },
+    partnership: recovered ? {
+      partnership_status: recovered['pr.partnership_status']?.[0],
+      agency_id: recovered['pr.agency_id']?.[0],
+      additional_agency_ids: recovered['pr.additional_agency_ids'],
+    } : { partnership_status: suggestions['pr.partnership_status']?.[0], ...saved.partnership },
+  };
   function backupPosting(form: HTMLFormElement) {
     const fields: Record<string, string[]> = {};
     for (const field of form.elements) {
@@ -900,17 +906,23 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
   const [reviewFields, setReviewFields] = useState<{
     checks: { field: HTMLElement; label: string }[];
     fromProposal: string[];
-  }>({ checks: [], fromProposal: [] });
+    suggested: string[];
+  }>({ checks: [], fromProposal: [], suggested: [] });
   const { checks, fromProposal } = reviewFields;
   const review = useCallback(() => {
     const form = editor.current?.querySelector('form');
     if (!form) return;
     const pending: typeof reviewFields.checks = [];
     const matching: string[] = [];
+    const suggested: string[] = [];
     const sourceNames: Record<string, string> = {
       date: 'Start date and time',
       end_date: 'End date and time',
       location: 'Location',
+      description: 'Description',
+      category: 'Category',
+      participant_type: 'Participant type',
+      'pr.partnership_status': 'Partnership status',
       sdg_ids: 'Sustainable Development Goals',
     };
     const add = (field: HTMLElement | null, label: string) => {
@@ -921,6 +933,11 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
       'input[name], select[name], textarea[name]')) {
       const label = field.labels?.[0]?.firstChild?.textContent?.trim();
       const approved = data.approved_values[field.name];
+      const hint = saved.suggestions?.[field.name];
+      if (hint && field.name !== 'slots' && field.value === hint[0] &&
+          (!(field instanceof HTMLInputElement) || field.type !== 'checkbox' || field.checked)) {
+        suggested.push(sourceNames[field.name] || field.name);
+      }
       if (approved?.length) {
         if (field.name === 'sdg_ids' && field === firstGoal) {
           const selectedGoals = Array.from(form.querySelectorAll<HTMLInputElement>('[name="sdg_ids"]:checked'),
@@ -952,8 +969,8 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
           : label || field.name);
       }
     }
-    setReviewFields({ checks: pending, fromProposal: matching });
-  }, [composeStart, composeEnd, data.approved_values]);
+    setReviewFields({ checks: pending, fromProposal: matching, suggested });
+  }, [composeStart, composeEnd, data.approved_values, saved.suggestions]);
   useEffect(review, [review, partnership, agency]);
   function checkboxGroup(name: string, title: string, options: Option[], checked = data.values[name] || []) {
     return options.length > 0 && <fieldset><legend>{title}</legend>{options.map(option =>
@@ -979,9 +996,12 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
     }}>
       <h2>Activity details</h2>
       <div className="ac-field-review">
-        {fromProposal.length > 0 && <p className="ac-proposal-matches">
-          <strong>Matches approved proposal</strong><br />{fromProposal.join(' · ')}
+        {reviewFields.suggested.length > 0 && <p className="ac-suggestions">
+          <strong>Review suggested values</strong> {reviewFields.suggested.join(', ')}. Edit these before saving if needed.
         </p>}
+        {fromProposal.length > 0 && <details className="ac-proposal-matches"><summary>Matches approved proposal ({fromProposal.length})</summary><p>
+          {fromProposal.join(' · ')}
+        </p></details>}
         <strong role="status">{checks.length ? `Still needs input or review (${checks.length})` : 'Required fields filled'}</strong>
         {checks.length > 0 && <ul>{checks.map(({ field, label }) =>
           <li key={label}><button type="button" onClick={() => focusStep(field)}>{label}</button></li>)}</ul>}
@@ -1022,6 +1042,16 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         {checkboxGroup('aop_goal_ids', 'AOP goals with a campus commitment', data.goals)}
         <h2>Registration settings</h2>
         <label>Volunteer slots<input name="slots" type="number" min={1} max={data.max_slots} required defaultValue={value('slots')} /></label>
+        {estimatedSlots && checks.some(({ field }) => field instanceof HTMLInputElement && field.name === 'slots' && !field.value) &&
+          <button type="button" className="ac-secondary" onClick={event => {
+            const field = event.currentTarget.form?.elements.namedItem('slots') as HTMLInputElement;
+            if (field.value) return focusStep(field);
+            field.value = estimatedSlots[0];
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            review();
+            backupPosting(field.form!);
+            focusStep(field);
+          }}>Use volunteer estimate ({estimatedSlots[0]}) for slots</button>}
         <label>Total participant target<input name="target_participants" type="number" min={1} defaultValue={value('target_participants')} /></label>
         <label>Withdrawal closes (days before start)<input name="cancellation_days" type="number" min={0} max={365} required defaultValue={value('cancellation_days') || '2'} /></label>
         <label>Participant type<select name="participant_type" defaultValue={value('participant_type')}>

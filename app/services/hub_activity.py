@@ -36,7 +36,53 @@ def posting_url(payload):
                    revision=payload.get('_hub_proposal_version'), year=payload.get('_hub_annual_cycle'))
 
 
-def posting_defaults(proposal):
+def _posting_suggestions(title, record, hints, defaults):
+    """Keep inferred choices separate from values explicitly supplied by the unit."""
+    import re
+    from app.catalogue import category_choices
+    from app.models.event import SdgGoal
+
+    labeled = hints.get('labeled', set())
+    suggestions = {}
+
+    def suggest(key, value):
+        if key not in defaults and key not in labeled:
+            suggestions[key] = [str(value)]
+
+    estimate = hints.get('estimate', '')
+    if re.fullmatch(r'[1-9][0-9]{0,8}', estimate):
+        suggest('slots', estimate)
+        suggest('participant_type', 'Volunteer')
+    if hints.get('partnership_status'):
+        suggestions['pr.partnership_status'] = [hints['partnership_status']]
+
+    # Use fixed public wording. Never copy free text from internal work plans.
+    topics = [
+        (r'reading (?:workshops?|day|clinics?)|literacy (?:program|workshops?)',
+         'Education & Literacy', 4, 'Help participants practice reading and build literacy skills.'),
+        (r'tree planting|reforestation', 'Environment', 15,
+         'Help plant trees and restore local green spaces.'),
+        (r'health screening|medical mission', 'Health & Wellness', 3,
+         'Support the team during a community health activity.'),
+    ]
+    text = f"{title or ''} {record.get('expected_services', '')}"
+    matches = [topic for topic in topics if re.search(r'\b(?:' + topic[0] + r')\b', text, re.I)]
+    if len(matches) == 1:
+        _, category, number, description = matches[0]
+        if defaults.get('category', [category]) == [category] and (
+                'category' not in labeled or 'category' in defaults):
+            if category in category_choices():
+                suggest('category', category)
+            goal = SdgGoal.query.filter_by(number=number).first()
+            if goal:
+                suggest('sdg_ids', goal.id)
+            suggest('description', description)
+    if title and not matches and (estimate or record.get('expected_services')):
+        suggest('description', f'Join the volunteer team for {title}.')
+    return suggestions
+
+
+def posting_defaults(proposal, *, suggestions=None):
     import json
     from app.models.event import SdgGoal
     from app.services.hub_documents import private_file
@@ -47,7 +93,9 @@ def posting_defaults(proposal):
     if not path:
         return {}
     try:
-        record, fields, _, _ = capture_proposal(path.read_bytes(), document['name'], posting=True)
+        hints = {}
+        record, fields, _, readable = capture_proposal(
+            path.read_bytes(), document['name'], posting=True, posting_hints=hints)
     except (OSError, ValueError, KeyError):
         return {}
     numbers = fields.pop('sdg_numbers', [])
@@ -67,6 +115,8 @@ def posting_defaults(proposal):
                'beneficiary_groups', 'outcomes', 'expected_services', 'general_objectives') if record.get(key)}
     if planned:
         defaults['proposal_record'] = [json.dumps(planned)]
+    if readable and suggestions is not None:
+        suggestions.update(_posting_suggestions(proposal.title, record, hints, defaults))
     return defaults
 
 

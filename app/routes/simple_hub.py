@@ -1386,6 +1386,7 @@ def activity_start():
         if not payload:
             from app.services.hub_activity import posting_defaults
             payload = posting_defaults(proposal)
+            payload['_posting_pristine'] = True
         elif payload.get('_hub_proposal_version', proposal.version) != proposal.version:
             abort(409, description='The approved proposal changed. Start a new draft from the current version.')
         payload.setdefault('title', [proposal.title or Path(proposal.document['name']).stem])

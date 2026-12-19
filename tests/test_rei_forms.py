@@ -99,6 +99,39 @@ def test_posting_labels_require_clear_values(app):
     assert not {'category', 'participant_type', 'slots', 'sdg_ids'} & posting_defaults(proposal).keys()
 
 
+def test_posting_suggestions_are_separate_and_conservative(app):
+    from app.models.event import ActivityCategory, SdgGoal
+    from app.services.hub_activity import posting_defaults
+
+    if not ActivityCategory.query.filter_by(name='Education & Literacy').first():
+        db.session.add(ActivityCategory(name='Education & Literacy'))
+    goal = SdgGoal.query.filter_by(number=4).first()
+    if not goal:
+        goal = SdgGoal(number=4, name='Education')
+        db.session.add(goal)
+    db.session.flush()
+    path = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'proposals' / 'reading.docx'
+    proposal = SimpleNamespace(document={'path': path.name, 'name': path.name}, title='Reading Day')
+    path.write_bytes(word('Estimated Number of Volunteers: 3', 'Expected Services: Reading workshops',
+                          'Partnership Status: Existing MOA', 'General Objectives: Private note'))
+    hints = {}
+    original = posting_defaults(proposal, suggestions=hints)
+    assert not original.keys() & hints.keys()
+    assert hints['slots'] == ['3'] and hints['participant_type'] == ['Volunteer']
+    assert hints['category'] == ['Education & Literacy'] and hints['sdg_ids'] == [str(goal.id)]
+    assert hints['pr.partnership_status'] == ['existing']
+    assert 'reading' in hints['description'][0] and 'Private note' not in str(hints)
+
+    path.write_bytes(word('Volunteer Slots: 10', 'Estimated Number of Volunteers: 3',
+                          'Public Summary: Lead a reading group', 'SDG: 4', 'SDG: 5',
+                          'Participant Type: Mixed', 'Participant Type: Volunteer',
+                          'Partnership Status: None', 'Partnership Status: New partnership'))
+    hints = {}
+    original = posting_defaults(proposal, suggestions=hints)
+    assert original['slots'] == ['10'] and original['description'] == ['Lead a reading group']
+    assert not {'slots', 'description', 'participant_type', 'pr.partnership_status', 'sdg_ids'} & hints.keys()
+
+
 @pytest.mark.parametrize("batch", [False, True])
 def test_verified_form_results_are_editable_and_source_bound(app, batch):
     event = make_event(app)

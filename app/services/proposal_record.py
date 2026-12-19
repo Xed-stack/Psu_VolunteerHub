@@ -226,7 +226,7 @@ def _paragraph_text(node):
     return ''.join(_paragraph_text(child) for child in node)
 
 
-def capture_proposal(content, filename, *, posting=False):
+def capture_proposal(content, filename, *, posting=False, posting_hints=None):
     """Capture only identifiable values; leave ambiguous layout for manual review."""
     pages, tables = [], []
     try:
@@ -308,29 +308,40 @@ def capture_proposal(content, filename, *, posting=False):
                     operational[key] = stamp.isoformat(timespec='minutes')
                     provenance[key] = dict(state='Captured', source='Date and Duration', excerpt=duration[0][0] + ' to ' + duration[0][1])
     if posting:
-        def single_label(pattern):
+        def single_label(pattern, field=None):
             values = {v.strip() for v in re.findall(
                 r'(?im)^[ \t]*(?:' + pattern + r')[ \t]*:[ \t]*([^\r\n]+)', text) if v.strip()}
+            if values and field and posting_hints is not None:
+                posting_hints['labeled'].add(field)
             return values.pop() if len(values) == 1 else ''
+
+        if posting_hints is not None:
+            posting_hints['labeled'] = set()
+            partnership = single_label('Partnership Status|External Partnership Status').casefold()
+            status = {'no external partner': 'none', 'none': 'none', 'existing moa': 'existing',
+                      'for renewal': 'renewal', 'new partnership': 'new'}.get(partnership)
+            if status:
+                posting_hints['partnership_status'] = status
+            posting_hints['estimate'] = single_label('Estimated Number of Volunteers')
 
         for key, label in [('slots', 'Volunteer Slots|Open Volunteer Slots|Volunteer Vacancies'),
                            ('target_participants', 'Total Participant Target|Target Participants')]:
-            value = single_label(label)
+            value = single_label(label, key)
             if re.fullmatch(r'[1-9]\d{0,8}', value):
                 operational[key] = value
-        sdgs = single_label(r'SDGs?|Sustainable Development Goals?|SDG Numbers?')
+        sdgs = single_label(r'SDGs?|Sustainable Development Goals?|SDG Numbers?', 'sdg_ids')
         if re.fullmatch(r'(?:SDG *)?\d{1,2}(?: *, *(?:SDG *)?\d{1,2})*', sdgs, re.I):
             numbers = re.findall(r'\d+', sdgs)
             if all(1 <= int(n) <= 17 for n in numbers):
                 operational['sdg_numbers'] = numbers
-        category = single_label('Activity Category|Volunteer Activity Category')
+        category = single_label('Activity Category|Volunteer Activity Category', 'category')
         if category:
             operational['category'] = category
-        participant = single_label('Participant Type|Type of Participants').title()
+        participant = single_label('Participant Type|Type of Participants', 'participant_type').title()
         if participant in ('Volunteer', 'Mixed', 'External'):
             operational['participant_type'] = participant
         if 'description' not in operational:
-            summary = single_label('Public Summary|Public Activity Summary|Brief Activity Description')
+            summary = single_label('Public Summary|Public Activity Summary|Brief Activity Description', 'description')
             if _usable(summary) and len(summary) <= 10000:
                 operational['description'] = summary
     services = {value.strip() for value in re.findall(

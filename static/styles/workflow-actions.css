@@ -203,3 +203,12 @@ body .v-record:focus-within, body a.workflow-primary:focus-visible {
   body .na-board .na-table-wrap td:nth-child(2) { min-width: 112px; }
   body .workflow-actions.uc-current > p { flex-basis: 200px; }
 }
+
+body .ac-form-card .ac-suggestions {
+  background: #fff6db;
+  border-left: 4px solid #b47d00;
+  padding: 10px 12px;
+  color: #493408;
+}
+body .ac-field-review .ac-proposal-matches summary { cursor: pointer; }
+body .ac-form-card .ac-field-review button:focus-visible { outline: 3px solid #045eac; }

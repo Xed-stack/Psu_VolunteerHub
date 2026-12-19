@@ -558,7 +558,11 @@ def workspace_activities():
 
             agencies = PartnerAgency.query.filter_by(campus_id=campus_id).order_by(PartnerAgency.name).all()
             goals = choices(campus_id)
-            approved_values = posting_defaults(proposal)
+            suggestions = {}
+            pristine = not payload or payload.get('_posting_pristine')
+            approved_values = posting_defaults(proposal, suggestions=suggestions if pristine else None)
+            if int(suggestions.get('slots', ['0'])[0]) > _max_event_slots():
+                suggestions.pop('slots')
             payload = payload or approved_values
             departments = audience_departments()
             record = stored_record(payload)
@@ -583,6 +587,7 @@ def workspace_activities():
                 document=document,
                 unit=proposal.department_name, action=url_for('hub.activity_start'),
                 values={key: payload[key] for key in ACTIVITY_FIELDS - {'proposal_record'} if key in payload},
+                suggestions=suggestions,
                 approved_values={
                     **{key: approved_values[key] for key in ACTIVITY_FIELDS - {'proposal_record'}
                        if key in approved_values},

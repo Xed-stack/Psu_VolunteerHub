@@ -59,6 +59,7 @@ def create_proposal(step, draft, *, compact=False):
     if step>1 and not payload.get('_proposal'):
         return redirect(url_for('workspace.create_activity',step=1))
     if request.method=='POST':
+        payload.pop('_posting_pristine', None)
         created_cover=None
         try:
             if step==1:
