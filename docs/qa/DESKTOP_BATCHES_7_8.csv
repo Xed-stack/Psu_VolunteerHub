@@ -1,0 +1,55 @@
+viewport,role,checkpoint,action,scroll_y,page_height,x,y,width,height,visible_before_action,enabled_matches,background,text_color,font_size,weight,corner_radius
+1366x768,Director,step5,Save & publish annual call,494,1807,640,714,175,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step9,Save and open campus call,466,1563,330,714,218,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step15,Review submission,0,958,1205,597,124,44,yes,1,"rgb(255, 255, 255)","rgb(0, 64, 139)",14px,600,8px
+1366x768,Coordinator,step16,Mark unanswered findings Yes,1123,2506,941,382,239,44,yes,1,"rgb(255, 255, 255)","rgb(0, 64, 139)",14px,600,8px
+1366x768,Coordinator,step17,Accept and include in draft,1134,2506,962,662,216,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step18,Freeze & endorse to Director,593,1811,1106,714,226,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Director,step20,Save evidence and confirm masterlist,372,2084,1017,1251,288,44,no,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step26,Save for review,3743,4601,1175,471,138,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step28,Publish activity,922,2442,1162,556,138,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Volunteer,step30,Reading Day,0,882,351,626,116,44,yes,1,"rgba(0, 0, 0, 0)","rgb(0, 64, 139)",20px,600,0px
+1366x768,Volunteer,step32,Review and join,0,1202,1012,530,140,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Volunteer,step35,Agree and Join,401,1169,378,620,136,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step41,Use and verify reviewed proposal,1406,2686,790,371,256,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step42,Attended,1538,2368,1054,371,120,44,yes,1,"rgb(255, 255, 255)","rgb(0, 63, 134)",14px,600,8px
+1366x768,Coordinator,step43,Save attendance,1538,2368,1143,438,147,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step46,Choose post-activity files,1501,2694,306,115,994,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step47,Save selected files (3),1945,2934,306,453,994,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step48,Verify 3 reviewed files & create Q2 draft,1659,3158,306,479,303,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step50,Add five-year impact review for Reading Day on 2032-05-12,1313,7668,319,3920,434,44,no,1,"rgb(255, 255, 255)","rgb(0, 57, 119)",14px,600,8px
+1366x768,Coordinator,step52,Save & endorse,5350,7511,1176,714,139,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Director,step54,Return for correction,781,2485,1131,501,169,44,yes,1,"rgb(255, 255, 255)","rgb(186, 26, 26)",14px,500,8px
+1366x768,Coordinator,step55,Start correction,1403,2313,306,487,132,44,yes,1,"rgb(0, 70, 145)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Coordinator,step57,Save & endorse,4538,7517,1176,714,139,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Director,step58,Open Q2 2027 analytics,0,2796,462,294,191,44,yes,1,"rgb(255, 255, 255)","rgb(0, 64, 139)",14px,500,8px
+1366x768,Director,step60,Save package,0,1616,1206,711,125,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1366x768,Director,step61,Record external endorsement,415,2464,1101,707,230,44,yes,1,"rgb(237, 240, 255)","rgb(0, 64, 139)",14px,600,8px
+1366x768,Director,step62,Download package (ZIP),238,2344,1136,711,196,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Director,step5,Save & publish annual call,339,1784,640,846,175,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step9,Save and open campus call,79,1496,351,846,218,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step15,Review submission,0,958,1266,597,137,44,yes,1,"rgb(255, 255, 255)","rgb(0, 64, 139)",14px,600,8px
+1440x900,Coordinator,step16,Mark unanswered findings Yes,1048,2488,984,439,239,44,yes,1,"rgb(255, 255, 255)","rgb(0, 64, 139)",14px,600,8px
+1440x900,Coordinator,step17,Accept and include in draft,1050,2488,1036,794,216,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step18,Freeze & endorse to Director,593,1771,1180,846,226,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Director,step20,Save evidence and confirm masterlist,372,2084,1091,1251,288,44,no,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step26,Save for review,3418,4342,1249,536,138,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step28,Publish activity,922,2422,1236,556,138,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Volunteer,step30,Reading Day,0,900,352,627,116,44,yes,1,"rgba(0, 0, 0, 0)","rgb(0, 64, 139)",20px,600,0px
+1440x900,Volunteer,step32,Review and join,0,1209,1063,533,140,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Volunteer,step35,Agree and Join,30,1176,416,997,136,44,no,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step41,Use and verify reviewed proposal,1340,2686,864,437,256,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step42,Attended,1448,2348,1128,441,120,44,yes,1,"rgb(255, 255, 255)","rgb(0, 63, 134)",14px,600,8px
+1440x900,Coordinator,step43,Save attendance,1448,2348,1217,508,147,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step46,Choose post-activity files,1435,2694,306,181,1068,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step47,Save selected files (3),1879,2934,306,519,1068,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step48,Verify 3 reviewed files & create Q2 draft,1593,3158,306,545,303,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step50,Add five-year impact review for Reading Day on 2032-05-12,1313,7610,319,3901,434,44,no,1,"rgb(255, 255, 255)","rgb(0, 57, 119)",14px,600,8px
+1440x900,Coordinator,step52,Save & endorse,5265,7472,1250,846,139,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Director,step54,Return for correction,717,2433,1205,567,169,44,yes,1,"rgb(255, 255, 255)","rgb(186, 26, 26)",14px,500,8px
+1440x900,Coordinator,step55,Start correction,1403,2313,306,487,132,44,yes,1,"rgb(0, 70, 145)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Coordinator,step57,Save & endorse,4472,7497,1250,846,139,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Director,step58,Open Q2 2027 analytics,0,2715,462,296,191,44,yes,1,"rgb(255, 255, 255)","rgb(0, 64, 139)",14px,500,8px
+1440x900,Director,step60,Save package,0,1616,1280,843,125,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
+1440x900,Director,step61,Record external endorsement,172,2464,1175,839,230,44,yes,1,"rgb(255, 255, 255)","rgb(0, 64, 139)",14px,600,8px
+1440x900,Director,step62,Download package (ZIP),172,2344,1210,843,196,44,yes,1,"rgb(0, 64, 139)","rgb(255, 255, 255)",14px,600,8px
