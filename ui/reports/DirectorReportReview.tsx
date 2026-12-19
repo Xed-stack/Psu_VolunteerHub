@@ -1,3 +1,4 @@
+import { focusStep } from '../shared/focusStep';
 import React, { useEffect, useRef, useState } from 'react';
 import './director-review.css';
 import { correctionPresets } from './correctionPresets';
@@ -56,6 +57,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
   useEffect(() => {
     const saved = noteKey && readTabDraft(noteKey)?.note?.[0];
     setReason(saved || '');
+    if (saved) focusStep(input.current);
     setBackupFailed(false);
     setNoteStatus(saved ? 'Restored an unsent note from this tab.' : '');
   }, [noteKey]);
@@ -205,11 +207,13 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <h1>{selected.scope === 'project' ? selected.title : `${selected.campus} ${selected.quarter ? `Q${selected.quarter} ` : 'Annual '}${selected.year} Campus Accomplishment Report`}</h1>
             <p>Campus version endorsed by {selected.endorsed_by || 'Not recorded'} · {date(selected.endorsed_on)}
               {selected.deadline.label && <> · {selected.deadline.label}{selected.deadline.reference ? ` (${selected.deadline.reference})` : ''}</>}</p>
-            {data.analytics_url && <div className="drr-actions drr-report-links">
-              <a className="drr-button is-quiet" href={data.analytics_url} aria-disabled={saving || undefined}>
+            <div className="drr-actions drr-report-links">
+              {!returned && <button className="drr-button" type="button" disabled={saving}
+                onClick={() => focusStep(document.getElementById('director-actions'), 'start')}>Review next actions</button>}
+              {data.analytics_url && <a className="drr-button is-quiet" href={data.analytics_url} aria-disabled={saving || undefined}>
                 Open {selected.quarter ? `Q${selected.quarter} ` : ''}{selected.year} analytics
-              </a>
-            </div>}</header>
+              </a>}
+            </div></header>
           <p className="drr-lock"><span aria-hidden="true">▣</span> This campus version is frozen. Review findings identify corrections for a new version; they do not alter this saved report or its frozen evidence.</p>
           {selected.revision && <section className="drr-subpanel" aria-labelledby="revision-heading">
             <h2 id="revision-heading">Changes since v{selected.revision.version} ({selected.revision.rows.length})</h2>
@@ -234,7 +238,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
           <p>This frozen campus version has been returned for correction. Consolidation and repeat-return actions are closed for this version.</p>
           <div className="drr-saved-grid"><div><small>Decision metadata</small><p>{selected.decision?.actor || 'Not recorded'}<br />{date(selected.decision?.recorded_at || null, true)}</p></div>
             <div><small>Saved return reason</small><p>{display(selected.return_reason)}</p></div></div></section>
-        : <section className="drr-panel"><h2>Director actions</h2><p>The Coordinator has already endorsed and frozen this campus version. Continue to the University Consolidation Package when ready, or return this report for a revised Coordinator draft.</p>
+        : <section className="drr-panel"><h2 id="director-actions">Director actions</h2><p>The Coordinator has already endorsed and frozen this campus version. Continue to the University Consolidation Package when ready, or return this report for a revised Coordinator draft.</p>
           <Badge tone={selected.can_consolidate ? 'success' : 'error'}>{selected.can_consolidate ? 'Ready for consolidation' : 'Not ready for consolidation'}</Badge>
           <div className="drr-decision-grid"><section className="drr-subpanel drr-continue"><h3>A. Continue to consolidation</h3>
             <p>{selected.can_consolidate ? 'Choose which campus reports to include on the next screen. Opening the package leaves this report unchanged.' : selected.consolidation_note || 'Inspect the saved findings before including this version. Corrections belong in a revised campus draft.'}</p>

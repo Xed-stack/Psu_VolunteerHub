@@ -453,10 +453,27 @@ function PlanningDocument({ csrf }: { csrf: string }) {
   </div>;
 }
 
+function AnnualSummary() {
+  const output = useRef<HTMLOutputElement>(null);
+  useEffect(() => {
+    const node = output.current;
+    const form = node?.form;
+    if (!node || !form) return;
+    function update() {
+      const value = (name: string) => (form!.elements.namedItem(name) as HTMLInputElement)?.value || 'Not set';
+      node!.value = `Year ${value('year')} / Target ${value('university_target')}`;
+    }
+    update();
+    form.addEventListener('input', update);
+    return () => form.removeEventListener('input', update);
+  }, []);
+  return <output ref={output} />;
+}
+
 function CallForm({ action, csrf, year, selected, submitLabel }: { action: string; csrf: string; year: number;
   campuses: ProposalWorkspace['campuses']; selected?: NonNullable<ProposalWorkspace['selected']>;
   submitLabel?: string }) {
-  return <ActionForm action={action} csrf={csrf} label={submitLabel || 'Save & publish annual call'} className="proposal-action-form pc-annual-form">
+  return <ActionForm action={action} csrf={csrf} label={submitLabel || 'Save & publish annual call'} className="proposal-action-form pc-annual-form" saveContext={<AnnualSummary />}>
     <label>Call title<input name="title" required maxLength={200} defaultValue={selected?.title || `${year} Annual Call`} /></label>
     <label>Annual cycle<input name="year" type="number" min={2000} max={2100} required defaultValue={year} /></label>
     <PlanningDocument csrf={csrf} />
@@ -584,7 +601,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           <label>University activity target <span className="pc-req">*</span><input className="pc-input" name="university_target" type="number" min={1} required defaultValue={call?.university_target ?? ''} /></label>
           <label>Call state<input className="pc-input" readOnly value={callStatus} /></label>
         </div>
-        <div className="pc-actions workflow-actions"><button className="pc-button" type="submit">{call?.status_label === 'Draft'
+        <div className="pc-actions workflow-actions"><AnnualSummary /><button className="pc-button" type="submit">{call?.status_label === 'Draft'
           ? 'Save & publish annual call' : 'Save annual call changes'}</button>
           {call.url && data.selected?.id !== call.id && <a className="pc-button pc-button--secondary" href={call.url}>Open annual call</a>}
         </div>

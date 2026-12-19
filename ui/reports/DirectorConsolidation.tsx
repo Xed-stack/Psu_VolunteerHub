@@ -59,6 +59,7 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
   const canSave = isDirector && !locked && !historical && !busy && selection.length > 0 && !invalid.length && (sourceDirty || !pack || revise);
   const canEndorse = isDirector && pack?.status === 'draft' && selection.length > 0 && !historical && !revise && !sourceDirty && !invalid.length && !busy;
   const activeTab = ['summary','sources','annex','receipt'].includes(params.get('ctab') || '') ? params.get('ctab')! : 'summary';
+  const reportCount = locked && pack ? pack.sources.length : selection.length;
   const sourceCount = new Set((locked ? pack?.sources || [] : meta.candidates.filter(row=>selection.includes(row.id))).map(row=>row.campus_id)).size;
   const includedNames = [...new Set((locked ? pack?.sources || [] : meta.candidates.filter(row=>selection.includes(row.id))).map(row=>row.campus))];
   const includedIds = new Set((locked ? pack?.sources || [] : meta.candidates.filter(row=>selection.includes(row.id))).map(row=>row.campus_id));
@@ -183,11 +184,11 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
     {(feedback || sourceDirty || revise) && <div className={`uc-banner is-${feedback?.tone||'warning'}`} ref={notice} tabIndex={-1} role={feedback?.tone==='error'?'alert':'status'}>
       <div><strong>{feedback?.title || (revise?'Preparing a revised package draft':'Unsaved source changes')}</strong><p>{feedback?.message||'The current selection differs from the last saved package. Saved totals remain unchanged until Save package succeeds.'}</p></div>
       {retry && !busy && <button className="uc-button is-danger" onClick={()=>void mutate(retry.action,retry.form,retry.label,retry.element)}>Retry action</button>}</div>}
-    <section className="uc-panel" id="uc-sources"><h2>{locked?'Campus coverage & frozen source versions':'Campus coverage & source selection'}</h2>
+    <section className="uc-panel" id="uc-sources" tabIndex={-1}><h2>{locked?'Campus coverage & frozen source versions':'Campus coverage & source selection'}</h2>
       <p>{locked?'Exact source versions saved in this package. Current campus report revisions do not replace these frozen sources.':'Only current eligible campus-endorsed report versions are selectable. Campus-private drafts, returned versions and superseded versions are excluded. New packages start with eligible reports selected. Review all pages and clear any reports to exclude.'}</p>
       <Badge>{locked?`${pack?.sources.length||0} saved sources`:`${selection.filter(id=>meta.candidates.some(row=>row.id===id)).length} of ${meta.candidates.length} eligible selected`}</Badge>
-      <div className="uc-coverage"><div><strong>{locked?'Included campuses (saved package)':'Included campuses (current selection)'}</strong><small>{sourceCount} campuses</small><p>{includedNames.join(', ')||'No campuses selected.'}</p></div>
-        <div><strong>{locked?'Campuses outside this saved package':'Campuses without a selected eligible source'}</strong><small>{outside.length} campuses</small><p>{outside.map(row=>row.name).join(', ')||'All current campuses are represented.'} Unselected does not mean a campus has no report or private draft.</p></div></div>
+      <div className="uc-coverage"><div><strong>{locked?'Included campuses (saved package)':'Included campuses (current selection)'}</strong><small>{sourceCount} {sourceCount === 1 ? 'campus' : 'campuses'}</small><p>{includedNames.join(', ')||'No campuses selected.'}</p></div>
+        <div><strong>{locked?'Campuses outside this saved package':'Campuses without a selected eligible source'}</strong><small>{outside.length} {outside.length === 1 ? 'campus' : 'campuses'}</small><p>{outside.map(row=>row.name).join(', ')||'All current campuses are represented.'} Unselected does not mean a campus has no report or private draft.</p></div></div>
       {!locked && invalid.length>0 && <div className="uc-invalid" role="alert"><strong>Selected source versions need attention</strong><ul>{invalid.map(row=><li key={row.id}>{row.reference} · v{shown(row.version)}: {row.reason}</li>)}</ul>
         <button className="uc-button is-quiet" disabled={Boolean(busy)} onClick={()=>setSelection(ids=>ids.filter(id=>!invalid.some(row=>row.id===id)))}>Remove unavailable selections</button></div>}
       {isDirector && !locked && !historical && <SelectEligible ids={meta.candidates.map(row => row.id)}
@@ -207,7 +208,9 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       <SourcePreview key={[meta.year, meta.quarter, ...selection].join('-')} ids={selection} year={meta.year} quarter={meta.quarter} csrf={csrf} />}
     {pack && <section className="uc-panel"><div className="uc-tags"><span className="uc-ref">{pack.reference}</span><Badge>v{pack.version}</Badge><Badge>{period(pack.year,pack.quarter)}</Badge><Badge tone={pack.status==='endorsed'?'success':''}>{historical?'Historical · ':''}{meta.stage}</Badge></div>
       <h2>{historical?'Historical saved package & university totals':'Last saved package & university totals'}</h2><p>Saved by {record?.actor||'Not recorded'} on {date(frozen.saved_on||record?.saved_on||null)}. These figures belong to this exact saved version; current selections and activity edits do not recalculate them.</p>
-      <div className="uc-actions">{pack.zip_url && <a className="uc-button" href={pack.zip_url}>Download package (ZIP)</a>}{pack.csv_url&&<a className="uc-button" href={pack.csv_url}>Download activity CSV</a>}{pack.pdf_url&&<a className="uc-button is-quiet" href={pack.pdf_url}>Export PDF ({pack.reference} v{pack.version})</a>}{pack.xlsx_url&&<a className="uc-button is-quiet" href={pack.xlsx_url}>Export Excel ({pack.reference} v{pack.version})</a>}<a className="uc-button is-quiet" href={`${url(pack.id)}&brief=1`}>Printable A4 brief</a></div>
+      <details className="uc-formats"><summary>Other formats</summary>
+      <div className="uc-actions">{pack.csv_url&&<a className="uc-button is-quiet" href={pack.csv_url}>Download activity CSV</a>}{pack.pdf_url&&<a className="uc-button is-quiet" href={pack.pdf_url}>Export PDF ({pack.reference} v{pack.version})</a>}{pack.xlsx_url&&<a className="uc-button is-quiet" href={pack.xlsx_url}>Export Excel ({pack.reference} v{pack.version})</a>}<a className="uc-button is-quiet" href={`${url(pack.id)}&brief=1`}>Printable A4 brief</a></div>
+      </details>
       <p className="uc-export-note">The ZIP includes the PDF, Excel workbook and activity CSV for this saved version. Use these files to prepare the OVPREI report outside the system.</p>
       <dl className="uc-metrics">{[['Included activities',frozen.overall_count,'Repeated activities counted once','activities'],['Recorded physical presence',frozen.attendance_verified,'Separate from distinct people','recorded presences'],['Reported volunteers',frozen.reported_volunteers,'Saved source reports; separate from presence','volunteers'],['Beneficiary encounters',frozen.beneficiary_encounters,'Individuals may repeat','encounters'],['Distinct people reached',frozen.distinct_people,'Not inferred from presence or encounters','people']].map(([label,value,note,unit])=><div key={String(label)}><dt>{label}</dt><dd>{shown(value)}{value!=null&&value!==''?` ${unit}`:''}</dd><small>{note}</small></div>)}</dl>
       <div className="uc-saved-sources"><div className="uc-section-head"><h3>Saved source versions in this package</h3><small>{pack.sources.length} saved sources</small></div><ul>{pack.sources.map(source=><li key={`${source.reference}-${source.version}`}><div>{source.campus}<small className="uc-ref">{source.reference} · v{source.version}</small></div>{source.url&&<a href={source.url}>View frozen source</a>}</li>)}</ul></div>
@@ -215,23 +218,31 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       {activeTab!=='summary'&&<div className="uc-legacy"><ConsolidationPackage pack={pack} csrf={csrf} campuses={data.campuses}/></div>}
       {activeTab==='summary'&&(frozen.category_totals||[]).length>0&&<details className="uc-categories"><summary>Saved indicator category breakdown</summary><p>Categories can overlap. Each value comes from this saved package.</p><dl>{frozen.category_totals.map((row:{code:string;label:string;count:number})=><div key={row.code}><dt>{row.code} · {row.label}</dt><dd>{shown(row.count)} activities</dd></div>)}</dl></details>}
     </section>}
-    {(pack || meta.candidates.length>0) && <section className="uc-panel"><div className="uc-section-head"><h2>Package actions</h2><Badge tone={locked?'success':''}>{historical?'Historical · Read-only':locked?meta.stage:'Draft workflow'}</Badge></div>
-      <p>{historical?'This historical version is read-only.':locked?'Source membership and totals are frozen. Download the activity CSV for external reporting.':'Save the selected sources, then record the endorsement completed outside the system. Recording it locks this package and its exact source versions.'}</p>
-      <div className="uc-decision-grid"><section className="uc-subpanel"><h3>Save package and record external endorsement</h3><p>Save package stores your source selection and totals. Record external endorsement only after the endorsement is completed outside the system.</p>
-        <div className="uc-actions"><button className="uc-button" disabled={!canSave||!csrf} onClick={save}>{busy==='Saving package'?'Saving package…':revise?'Save revised draft':'Save package'}</button></div>
-        {pack?.status === 'draft' && isDirector && !historical && !revise && <div className="uc-actions">
-          <p id="uc-confirm-description">Record only after external endorsement of {pack.reference} v{pack.version}. This locks the saved totals and {pack.sources.length} source versions. Later changes require a revised package.</p>
-          <button type="button" className="uc-button" aria-describedby="uc-confirm-description" disabled={!canEndorse || !csrf}
+    {pack && (locked || submission || receipt) && <section className="uc-panel">
+      <h2>Package record</h2>
+      {pack.status === 'endorsed' && <p>Endorsement recorded by {shown(frozen.endorsed_by)} / {date(frozen.endorsed_at || null)}</p>}
+      {locked && !historical && isDirector && <a className="uc-revise" href={`${url(pack.id)}&revise=1`}>Prepare a revised package draft</a>}
+      {(submission || receipt) && <section className="uc-subpanel"><h3>Historical OVPREI records</h3>
+          {submission && <p>Submission {submission.reference} · {date(submission.date)}</p>}
+          {receipt && <p>Receipt {receipt.reference} · {date(receipt.date)}</p>}
+          <small>These prior records are read-only.</small></section>}
+    </section>}
+    {(pack || meta.candidates.length > 0) && <section className="workflow-actions uc-current" aria-label="Current package actions">
+      <div role="status">
+        <strong>{pack ? `${pack.reference} v${pack.version}` : 'New package'} / {reportCount} {reportCount === 1 ? 'source' : 'sources'}</strong>
+        <p>{sourceDirty || revise ? 'Unsaved selection' : historical ? 'Historical version' : locked ? 'Locked' : pack ? 'Saved draft' : 'Review the selected versions before saving.'}</p>
+      </div>
+      {!locked && <a className="uc-button is-quiet" href="#uc-sources">Review sources</a>}
+      {isDirector && !locked && !historical && (!pack || sourceDirty || revise) && <button className="uc-button" disabled={!canSave||!csrf} onClick={save}>{busy==='Saving package'?'Saving package…':revise?'Save revised draft':'Save package'}</button>}
+      {pack?.zip_url && <a className="uc-button" href={pack.zip_url}>{sourceDirty || revise ? `Download saved v${pack.version} (ZIP)` : 'Download package (ZIP)'}</a>}
+      {pack?.status === 'draft' && isDirector && !historical && !revise && <>
+        <p id="uc-confirm-description">{sourceDirty ? 'Save changes before recording endorsement.' :
+          `Record only after external endorsement. This locks v${pack.version}.`}</p>
+        <button type="button" className="uc-button is-quiet" aria-describedby="uc-confirm-description" disabled={!canEndorse || !csrf || !pack.endorse_url}
             onClick={() => {
               if (canEndorse && pack.endorse_url) void mutate(pack.endorse_url, new FormData(), 'Recording external endorsement');
             }}>Record external endorsement</button>
-        </div>}
-        {sourceDirty&&<p>Save your source changes before recording external endorsement.</p>}{pack?.status==='draft'&&!sourceDirty&&!revise&&<p>This draft is already saved. Change the source selection to save a revised draft.</p>}{locked&&!historical&&isDirector&&<a className="uc-revise" href={`${url(pack?.id)}&revise=1`}>Prepare a revised package draft</a>}
-        {pack?.status==='endorsed'&&<p>Endorsement recorded by {shown(frozen.endorsed_by)} · {date(frozen.endorsed_at||null)}</p>}</section>
-        {(submission || receipt) && <section className="uc-subpanel"><h3>Historical OVPREI records</h3>
-          {submission && <p>Submission {submission.reference} · {date(submission.date)}</p>}
-          {receipt && <p>Receipt {receipt.reference} · {date(receipt.date)}</p>}
-          <small>These prior records are read-only.</small></section>}</div>
+      </>}
     </section>}
     {(pack || meta.packages.length>0 || meta.candidates.length>0) && <section className="uc-panel"><h2>Package &amp; source version history (Read-only)</h2><p>Saved package versions for {period(meta.year,meta.quarter)}. A newer draft does not supersede an endorsed package. Source details retain the versions saved in each package.</p>
       <div className="uc-table" tabIndex={0} role="region" aria-label="Saved package versions"><table><thead><tr>{['Package reference','Version','Period','Status','Saved by / date','Action'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{meta.packages.map(row=><tr key={row.id} className={row.id===pack?.id?'is-selected':''}>

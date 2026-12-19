@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult, disabled, onSaved, saveBar, hasChanges, nextStep, allowDraft }: {
+export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult, disabled, onSaved, saveBar, hasChanges, nextStep, saveContext, allowDraft }: {
+  saveContext?: ReactNode;
   nextStep?: ReactNode;
   allowDraft?: boolean;
   action: string; csrf: string; label: string; children: ReactNode; className?: string; confirm?: string;
@@ -81,6 +82,6 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
           {nextStep}
           <button type="submit" className="ac-secondary" name="save_draft" value="yes" formNoValidate disabled={busy || disabled}>Save draft</button>
           {save}
-        </div> : save}</>}
+        </div> : saveContext ? <div className="workflow-actions">{saveContext}{save}</div> : save}</>}
   </form>;
 }

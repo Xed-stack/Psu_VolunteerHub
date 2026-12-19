@@ -3,7 +3,7 @@
   color: #fff;
 }
 
-body.role-page :is(.dm-review .pc-button, .pc-annual-form > button, .attendance-rows button, .pc-button, .ac-button, .av-primary, .ev-small-button, .cr-button, .cr-primary,
+body.role-page :is(.dm-review .pc-button, .pc-annual-form button, .attendance-rows button, .pc-button, .ac-button, .av-primary, .ev-small-button, .cr-button, .cr-primary,
          .workflow-actions button, .ev-mov-form button[type=submit], .reports-button) {
   box-sizing: border-box;
   min-height: 44px;
@@ -95,7 +95,6 @@ body .workflow-actions > p {
 body .workflow-actions .workflow-next { margin-right: auto; }
 
 @media screen and (min-width: 1024px) and (min-height: 600px) {
-  body .pc-annual-form > button[type=submit],
   body .workflow-actions {
     position: sticky;
     bottom: 0;
@@ -106,15 +105,101 @@ body .workflow-actions .workflow-next { margin-right: auto; }
     box-shadow: 0 -4px 10px rgb(0 43 96 / 6%);
   }
 
-  body .pc-annual-form > button[type=submit] {
+  body .pc-annual-form button[type=submit] {
     background: #00408b;
     color: white;
     border-color: #00408b;
-    bottom: 10px;
+    border-radius: 8px;
   }
 
   body :is(.pc-annual-form, .pc-form-grid, .cd-review, .ml-detail, .ac-compose-form, .attendance-form, .cr-workspace,
            .ev-mov-card, .dm-review) :is(input, select, textarea, button, a, [tabindex], legend) {
     scroll-margin-block: 96px 150px;
   }
+}
+
+body.role-page :is(.uc-button, .drr-button, .workflow-primary, .na-action, .workflow-destination) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+body :is(a.workflow-primary, .na-board a.na-action, .uc-current .uc-button:not(.is-quiet), .drr-report-links button.drr-button) {
+  color: white;
+  background: #00408b;
+  border: 1px solid #00408b;
+  text-decoration: none;
+}
+
+body a.workflow-primary:hover, body .na-board a.na-action:hover { background: #002b60; }
+body .workflow-actions > :is(output, [role=status]) { margin-right: auto; }
+body .workflow-actions.uc-current { border: 1px solid #bdcbdc; border-radius: 8px; }
+body .uc-current p { margin: 0; font-size: 14px; }
+body .uc-current button:disabled { opacity: .6; cursor: not-allowed; }
+body .workflow-filters, .uc-formats { margin-block: 8px; }
+body :is(.workflow-filters, .uc-formats) > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: #003977;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body .v-record { position: relative; }
+body .v-record h2 a::after { content: ''; position: absolute; inset: 0; }
+body .v-record:focus-within, body a.workflow-primary:focus-visible {
+  outline: 3px solid #045eac;
+  outline-offset: 3px;
+}
+
+#participation-agreement, #director-actions, #uc-sources { scroll-margin-top: 100px; }
+@media screen and (min-width: 1024px) {
+  body.role-page--volunteer .opportunities-page .discovery-heading {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  body.role-page--volunteer .opportunities-page {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.role-page--volunteer .opportunities-page > :is(.applied-filters, .result-summary, .journey-discovery, .discovery-search) {
+    margin-block: 0;
+  }
+  body.role-page--volunteer .opportunities-page .journey-activity-row { padding-block: 14px; }
+  body.role-page--volunteer .opportunities-page .filter-clear { display: none; }
+  .role-page--volunteer .opportunities-page .vb-eyebrow { display: none; }
+
+  body .opportunities-page form.discovery-search {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) auto auto;
+    gap: 12px;
+    padding: 14px;
+    align-items: end;
+    margin: 0 0 12px;
+  }
+
+  body .discovery-search > .filter-grid { grid-template-columns: 1fr; }
+  body .discovery-search > :is(.filter-actions, .filter-more) { margin: 0; padding: 0; }
+  body .discovery-search .filter-more[open] { grid-column: 1 / -1; }
+  body .discovery-search .filter-actions { display: flex; gap: 8px; }
+  body .uc :is(input, button, a, [tabindex]) { scroll-margin-block: 96px 160px; }
+}
+
+@media screen and (min-width: 1024px) {
+  body .na-board .na-head { align-items: center; gap: 12px; }
+  body .na-board .na-head > div { margin-right: auto; }
+  body .na-board .na-table-wrap td:nth-child(2) { min-width: 112px; }
+  body .workflow-actions.uc-current > p { flex-basis: 200px; }
 }

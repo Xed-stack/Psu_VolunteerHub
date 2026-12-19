@@ -8,7 +8,8 @@
   <header class="ch-pagehead">
     <div><p class="ch-eyebrow">{{ campus_name }} · {{ period }}</p>
       <h1>Extension Services Director overview</h1>
-      <p class="ch-lede">Director actions, followed by {{ period }} reporting coverage and {{ 'campus' if campus_id else 'university' }} summary.</p>
+      {% if home.queue %}<a class="workflow-primary" href="{{ home.queue[0].url }}">{{ home.queue[0].label }} / {{ home.queue[0].reference }}</a>
+      {% else %}<p class="ch-lede">Director actions, followed by {{ period }} reporting coverage and {{ 'campus' if campus_id else 'university' }} summary.</p>{% endif %}
     </div>
     <form class="ch-filter" method="get" aria-label="Director overview filters">
       <label>Year<select name="year">{% for y in [year-1,year,year+1] %}<option value="{{ y }}"{% if y == year %} selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
