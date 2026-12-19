@@ -18,6 +18,8 @@ from tests.test_ui_reimagining import screen
 def review_case(app,client,actors):
     app.config['FINDING_REVIEWS_ENABLED']=True
     now=local_now()
+    # These historical findings predate automatic absence at attendance close.
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = now.isoformat() + '+08:00'
     event=Event(title='Review fixture',description='Synthetic review',date=now-timedelta(days=2),
         end_date=now-timedelta(days=1),campus_id=1,lifecycle_status='approved',target_participants=20)
     db.session.add(event);db.session.flush()
@@ -40,6 +42,9 @@ def post(client,item,action='close',**changes):
 
 
 def test_get_refresh_creates_no_review_and_filters_keep_identity(client,app,review_case):
+    page = client.get('/workspace/follow-up?period=all&queue_tab=your_action')
+    assert page.status_code == 200
+    assert 'Review finding</a>' in page.text and 'queue_tab=waiting' in page.text
     first=active(client,app)[0]
     second=active(client,app,sex='female',year=str(local_now().year-1))[0]
     assert first['key']==second['key'] and first['fingerprint']==second['fingerprint']

@@ -12,23 +12,14 @@
     <div>
       <p class="na-eyebrow"><span>{{ na_scope }} · {{ current_user.role|capitalize }}</span></p>
       <h1>Needs Attention</h1>
-      <p>Complete actionable queue for {{ na_scope }}. Overview previews these same underlying records.</p>
     </div>
+    <a class="workflow-primary" href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}">Your action ({{ na_your_action }})</a>
     <a class="na-button" href="{{ url_for('workspace.overview') }}">← Back to Overview</a>
   </header>
 
-  <div class="na-tiles">
-    <article class="na-tile"><span class="na-tile-top"><span>Your Action</span><span class="na-badge na-badge--warning">Queue</span></span>
-      <strong>{{ na_your_action }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
-    <article class="na-tile"><span class="na-tile-top"><span>Waiting for Another Role</span><span class="na-badge na-badge--info">Queue</span></span>
-      <strong>{{ na_waiting }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
-    <article class="na-tile"><span class="na-tile-top"><span>Reviewed History</span><span class="na-badge na-badge--success">Queue</span></span>
-      <strong>{{ reviewed_count if reviewed_count is not none else 0 }}</strong><span class="na-src">Actionable queue · source records linked below</span></article>
-  </div>
-
-  <aside class="na-policy"><strong>Deadline policy</strong>
-    <p>Missing reports are not automatically overdue; overdue requires a configured deadline.</p></aside>
-
+  {% if not reviews_ready and config.FINDING_REVIEWS_ENABLED %}
+    <p role="status" class="scope-note">Review management is unavailable. Generated findings are shown.</p>
+  {% endif %}
   <section class="na-card" aria-labelledby="na-queue-title">
     <div class="na-card-head"><h2 id="na-queue-title">{{ 'Your Action' if queue_tab=='your_action' else 'Waiting for Another Role' if queue_tab=='waiting' else 'Reviewed History' if queue_tab=='reviewed' else 'Active Queue' }}</h2></div>
     <nav class="na-tabs" aria-label="Queue views">
@@ -37,6 +28,8 @@
       <a href="{{ query_url(remove=['review_tab'],queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for Another Role <span>{{ na_waiting }}</span></a>
       <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if queue_tab=='reviewed' }}>Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
     </nav>
+    <details class="workflow-filters" {{ 'open' if request.args.get('q') or review_group or finding_type }}>
+    <summary>Search, filters and queue details</summary>
     {{ categories() }}
     {% if current_user.role == 'director' and missing_coordinator_count %}
       <p class="scope-note">No active Coordinator is assigned for {{ missing_coordinator_count }} {{ 'finding' if missing_coordinator_count == 1 else 'findings' }}. Reminders are unavailable for those findings.</p>
@@ -47,8 +40,10 @@
     {% endif %}{% endif %}
     <form class="na-search" method="get">{% from 'partials/filter_ui.html' import context_fields with context %}{{ context_fields(['q','page']) }}
       <label class="sr-only" for="na-q">Search issue, campus or record</label>
-      <input id="na-q" type="search" name="q" placeholder="Search issue, campus or record">
+      <input id="na-q" type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search issue, campus or record">
     </form>
+    <p>Overdue status requires a configured deadline.</p>
+    </details>
     <div class="na-table-wrap" tabindex="0" role="region" aria-label="Actionable queue">
       <table><thead><tr><th scope="col">Record</th><th scope="col">Campus</th><th scope="col">Issue &amp; stage</th>
         <th scope="col">Waiting since</th><th scope="col">Responsible</th><th scope="col">Action</th></tr></thead><tbody>
@@ -63,7 +58,7 @@
             {% else %}{{ item.date_label|default(scope) }}{% endif %}
           </td>
           <td>{{ 'Reviewed' if queue_tab=='reviewed' else 'Director' if current_user.role=='director' and queue_tab!='waiting' else 'Coordinator' if item.has_coordinator else 'Director' }}</td>
-          <td><a class="na-action" href="{{ item.url }}">{{ item.action_label|default('Inspect') }}</a>
+          <td><a class="na-action" href="{{ item.url }}">{{ item.action_label if item.action_label and item.action_label != 'Inspect' else 'Review finding' if item.action_label == 'Inspect' else item.action or 'Open record' }}</a>
           {% if current_user.role == 'director' and item.code == 'record_attendance' and queue_tab != 'reviewed' and item.event %}
             {% if reviews_ready and item.token is defined %}
               {{ reminder(item) }}

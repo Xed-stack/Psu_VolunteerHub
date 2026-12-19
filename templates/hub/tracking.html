@@ -8,7 +8,7 @@
       <td><span class="badge">{{ item.state.stage }}</span>{% if item.state.overdue %} <span class="badge">Overdue</span>{% endif %}</td>
       <td>{{ item.state.responsible|capitalize }} · {{ item.state.campus }}</td>
       <td><time datetime="{{ item.state.waiting_since.isoformat() if item.state.waiting_since else '' }}">{{ item.state.waiting_since.strftime('%d %b %Y, %I:%M %p') if item.state.waiting_since else 'Not recorded' }}</time></td>
-      <td>{{ item.state.next_action }}</td></tr>{% endfor %}
+      <td><a class="workflow-destination" href="{{ item.url }}" aria-label="{{ item.reference }} / {{ item.state.responsible }} / {{ item.state.next_action }}">{{ item.state.next_action }}</a></td></tr>{% endfor %}
   </tbody></table></section>
   {% else %}<section class="panel"><h2>No Tracked Documents</h2><p>{% if reference %}No reference matches this text. Clear the filter to see all documents in your scope.{% else %}Call memoranda, proposals and masterlists appear here as the workflow advances.{% endif %}</p></section>{% endif %}
 </div>{% endblock %}
