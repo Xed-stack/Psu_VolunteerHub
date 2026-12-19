@@ -208,8 +208,9 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <p>Campus version endorsed by {selected.endorsed_by || 'Not recorded'} · {date(selected.endorsed_on)}
               {selected.deadline.label && <> · {selected.deadline.label}{selected.deadline.reference ? ` (${selected.deadline.reference})` : ''}</>}</p>
             <div className="drr-actions drr-report-links">
-              {!returned && <button className="drr-button" type="button" disabled={saving}
-                onClick={() => focusStep(document.getElementById('director-actions'), 'start')}>Review next actions</button>}
+              {!returned && selected.can_consolidate && !saving && <a className="drr-button" href={consolidation.toString()}>Continue to consolidation</a>}
+              {!returned && <button className={selected.can_consolidate ? 'drr-button is-quiet' : 'drr-button'} type="button" disabled={saving}
+                onClick={() => focusStep(document.getElementById('director-actions'), 'start')}>{selected.can_consolidate ? 'Review correction options' : 'Review next actions'}</button>}
               {data.analytics_url && <a className="drr-button is-quiet" href={data.analytics_url} aria-disabled={saving || undefined}>
                 Open {selected.quarter ? `Q${selected.quarter} ` : ''}{selected.year} analytics
               </a>}

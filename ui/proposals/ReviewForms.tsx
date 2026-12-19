@@ -64,12 +64,12 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       if (!response.ok || !payload.message) throw new Error(payload.error || 'The review could not be saved.');
       setNotice({ message: payload.message, error: false });
       form.removeAttribute('data-inline-dirty');
-      if (payload.url && payload.masterlist_id) {
-        location.assign(payload.url);
-        return;
-      }
       if (nextReview && submitter?.dataset.advance && !form.closest('.cd-review')?.querySelector('form[data-inline-dirty="true"]')) {
         location.assign(nextReview);
+        return;
+      }
+      if (payload.url && payload.masterlist_id) {
+        location.assign(payload.url);
         return;
       }
       onSaved?.((Object.keys(actions) as Array<keyof ReviewActions>).find(key => new URL(actions[key]!, location.href).href === action) || 'findings', payload.message);
@@ -114,7 +114,8 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       <p className="cd-note">Campus ownership and completeness support unit verification. Acceptance alone does not verify the unit.</p>
       {acceptInto && <p className="cd-note">Draft destination for {acceptInto.call} is {acceptInto.draft}. Endorsement is a separate step.</p>}
       <div className="pc-actions cd-decision-actions workflow-actions">
-        {acceptInto && <button type="submit" formAction={acceptInto.url} className="pc-button" disabled={disabled}>Accept and include in draft</button>}
+        {acceptInto && <button type="submit" formAction={acceptInto.url} data-advance={nextReview ? 'true' : undefined}
+          className="pc-button" disabled={disabled}>{nextReview ? 'Accept, include in draft and review next' : 'Accept and include in draft'}</button>}
         {actions.findings && <button type="submit" className="pc-button pc-button--quiet" disabled={disabled}>Save findings</button>}
         {actions.accept && <button type="submit" formAction={actions.accept} className={acceptInto ? 'pc-button pc-button--quiet' : 'pc-button'} disabled={disabled}>✓ Accept for consolidation</button>}
         {actions.accept && nextReview && <button type="submit" formAction={actions.accept} data-advance="true" className="pc-button pc-button--quiet" disabled={disabled}>Accept and review next</button>}

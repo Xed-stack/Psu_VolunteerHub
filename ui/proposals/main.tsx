@@ -653,6 +653,8 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
 }) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const opened = useRef(false);
+  const nextSubmission = useRef<HTMLAnchorElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [copyMessage, setCopyMessage] = useState('');
   const [manualDays, setManualDays] = useState<string>();
@@ -688,6 +690,13 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
   const publicUrl = actions.public || '';
   const utcDate = (value: string) => new Date(/[zZ]$|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
   const isOpen = !!period?.is_open && (!period.deadline_at || utcDate(period.deadline_at).getTime() > Date.now());
+  useEffect(() => {
+    if (opened.current && isOpen && !refreshing) {
+      opened.current = false;
+      focusStep(nextSubmission.current);
+    }
+  }, [isOpen, refreshing]);
+
   async function readMemo(input: HTMLInputElement) {
     const file = input.files?.[0];
     setMemoValues({});
@@ -773,6 +782,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
         });
         return;
       }
+      opened.current = !isOpen;
       setFeedback(isOpen ? 'Call settings updated.' : 'Campus call opened. The public submission link is now active.');
       reload();
     } catch {
@@ -800,7 +810,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
           Next: Set up campus call
         </button>}
         {summary.accepted > 0 && <a className="pc-button pc-button--quiet" href={tabUrl('masterlist')}>View masterlists</a>}
-        {(isOpen || summary.total > 0) && <a className="pc-button" href={actions.submissions || tabUrl('submissions')}>Review submissions</a>}
+        {(isOpen || summary.total > 0) && <a ref={nextSubmission} className="pc-button" href={actions.submissions || tabUrl('submissions')}>Review submissions</a>}
       </div>
     </header>
     <section className="pc-workflow" aria-label="Proposal workflow progress">
@@ -1027,6 +1037,8 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
       <div><strong>{saved.message}</strong><p>{saved.action === 'findings' ? 'Findings saved. Continue reviewing this proposal to record a decision.' : 'The queue and proposal status have been updated.'}</p></div>
       {saved.action === 'findings' ? <a className="pc-button pc-button--quiet" href="#cd-decision-title">Continue reviewing current</a>
         : nextPending ? <a className="pc-button" href={recordUrl(nextPending)}>Review next in this queue →</a>
+        : (counts.pending || 0) > 0 ? <a className="pc-button" href={tabUrl('submissions')}>Review remaining submissions</a>
+        : (counts.accepted || 0) > 0 ? <a className="pc-button" href={tabUrl('masterlist')}>Prepare masterlist</a>
         : <p>No other proposals need review in the current filter and search.</p>}
     </section>}
     {data.selected?.kind === 'proposal' ?

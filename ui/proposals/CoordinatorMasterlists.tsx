@@ -174,6 +174,16 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
       <p>{data.year} annual cycle · {noEligible && !savedIds.length ? 'No eligible revisions available' : `Saved membership: ${savedIds.length} revisions · Unit verification: ${m.unit_coverage}`}</p>
       {selectedOutsideFilter && selectedOutsideFilter !== 'all' && selectedOutsideFilter !== m.status?.toLowerCase() && <p className="cd-note">This version is outside the current list filter.</p>}
     </div><a className="pc-button pc-button--quiet" href={tabUrl('masterlist')}>← Back to masterlists</a></header>
+    {confirmed && items.some(item => item.activity_url || item.prepare_activity) &&
+      <nav className="ml-activity-actions" aria-label="Activity preparation">
+        <p>Prepare activities from confirmed revisions</p>
+        {items.map(item => item.activity_url
+          ? <a key={item.proposal_id} className="pc-button" href={item.activity_url}>{item.activity_label} / {item.reference}</a>
+          : item.prepare_activity && <a key={item.proposal_id} className="pc-button"
+              href={`/workspaces/activities?year=${data.year}&compose=${item.proposal_id}&revision=${item.version}`}>
+              Prepare activity / {item.reference}
+            </a>)}
+      </nav>}
     {(returned || m.previous_return_note || m.requires_correction_response) && <section className="ml-correction" aria-label="Director return reason and Coordinator response"><div className="cd-card-head"><div><h3>{returned || editable ? 'Director return reason & required Coordinator response' : 'Director return reason & recorded Coordinator response'}</h3><span className="pc-badge pc-badge--warning">{returned ? `Frozen historical version${revised ? ` · Replaced by v${revised.version}` : ''}` : editable ? 'Action required before re-endorsement' : m.correction_response ? 'Correction response recorded' : 'Historical correction request'}</span></div>{m.revised_id && <a className="pc-button" href={recordUrl(m.revised_id)}>Open revised draft{revised ? ` (v${revised.version})` : ''}</a>}</div><blockquote>{m.return_note || m.previous_return_note || 'Correction note not recorded.'}</blockquote>
       {returnEvent && <p className="cd-note">Returned by {returnEvent.actor_label} on {shortDate(returnEvent.created_at)} · {returned ? 'Historical version' : 'From historical version'} {m.reference} · v{returnEvent.version}</p>}
       {m.previous_id && <a className="ml-previous-link" href={recordUrl(m.previous_id)}>View returned frozen version{previous ? ` (v${previous.version})` : ''}</a>}
@@ -231,7 +241,6 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
       {returned && m.revised_id && <a className="pc-button" href={recordUrl(m.revised_id)}>Open revised draft</a>}
       {endorsed && !confirmed && <p>Membership is frozen while the Director reviews institutional approval evidence.</p>}
       {confirmed && <p>Prepare or resume an activity from its exact included proposal in the membership panel.</p>}
-      {confirmed && items.some(item => item.activity_url || item.prepare_activity) && <nav className="ml-activity-actions" aria-label="Permitted activity preparation"><p>Permitted activity preparation</p>{items.map(item => item.activity_url ? <a key={item.proposal_id} className="pc-button" href={item.activity_url}>{item.activity_label}<span className="pc-mono">{item.reference}</span></a> : item.prepare_activity ? <button key={item.proposal_id} className="pc-button" type="button" disabled={refreshing} onClick={() => { const card = document.getElementById(`included-proposal-${item.proposal_id}`); const form = card?.querySelector<HTMLFormElement>('form'); card?.focus({ preventScroll: true }); card?.scrollIntoView({ block: 'center' }); form?.requestSubmit(); }}>Prepare Activity<span className="pc-mono">{item.reference}</span></button> : null)}</nav>}
     </section><section className="cd-card"><h3>Version history</h3><ol className="ml-history">{m.history?.length ? [...m.history].reverse().map((entry, index) => <li key={index}>
       <time className="pc-mono" dateTime={entry.created_at || undefined} title={date(entry.created_at)}>v{entry.version} · {shortDate(entry.created_at)}</time><strong>{entry.action}</strong><span>{entry.actor_label}</span>{entry.reason && <p>{entry.reason}</p>}
     </li>) : <li>No workflow events recorded.</li>}</ol></section></div></div>

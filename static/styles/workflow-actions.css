@@ -132,7 +132,7 @@ body.role-page :is(.uc-button, .drr-button, .workflow-primary, .na-action, .work
   overflow-wrap: anywhere;
 }
 
-body :is(a.workflow-primary, .na-board a.na-action, .uc-current .uc-button:not(.is-quiet), .drr-report-links button.drr-button) {
+body :is(a.workflow-primary, .na-board a.na-action, .uc-current .uc-button:not(.is-quiet), .drr-report-links .drr-button:not(.is-quiet)) {
   color: white;
   background: #00408b;
   border: 1px solid #00408b;
@@ -212,3 +212,14 @@ body .ac-form-card .ac-suggestions {
 }
 body .ac-field-review .ac-proposal-matches summary { cursor: pointer; }
 body .ac-form-card .ac-field-review button:focus-visible { outline: 3px solid #045eac; }
+
+@media screen and (min-width: 1024px) and (min-height: 600px) {
+  body.role-page--volunteer form:has(#accept_agreement:checked):valid .join-actions {
+    position: sticky;
+    bottom: 0;
+    background: white;
+    padding: 10px;
+    border-top: 1px solid #bdcbdc;
+    justify-content: flex-end;
+  }
+}
