@@ -11,13 +11,13 @@
   {% endif %}
   <div class="opportunities-page">
   <p class="vb-eyebrow"><span>{{ current_user.campus.name if current_user.is_authenticated and current_user.campus else 'University-Wide' }} · {{ 'Volunteer' if current_user.is_authenticated and current_user.role == 'volunteer' else current_user.role|capitalize if current_user.is_authenticated else 'Public portal' }}</span></p>
-  <header class="page-heading">
+  <header class="page-heading discovery-heading">
     <div>
       <h1>Find activities</h1>
       <p>Browse upcoming activities by campus or category.</p>
     </div>
   </header>
-  <form class="panel filter-form mb-6" method="get">{{ context_fields(['search','category','campus','campus_mode']) }}<div class="filter-grid">{{ search_input('search','Search Activities','Activity title or description') }}</div>{% call more(['category','campus'],invalid=filter_error) %}<label class="field">Category<select class="select" name="category"><option value="">All Categories</option>{% for category in categories %}<option
+  <form class="panel filter-form mb-6 discovery-search" method="get">{{ context_fields(['search','category','campus','campus_mode']) }}<div class="filter-grid">{{ search_input('search','Search Activities','Activity title or description') }}</div>{% call more(['category','campus'],invalid=filter_error) %}<label class="field">Category<select class="select" name="category"><option value="">All Categories</option>{% for category in categories %}<option
   value="{{ category }}"
   {{ 'selected' if request.args.get("category") == category }}
 >{{ category }}</option>{% endfor %}</select></label>

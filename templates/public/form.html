@@ -14,6 +14,12 @@
   <p>{{ 'Submit your completed institutional proposal form. No account is needed.' if not previous else 'Submit a revised proposal. Earlier versions are retained.' }}</p>
   {% if call %}<p class="scope-note">Campus: {{ campus_name }} · Planning year: {{ planning_year or 'Not set' }} · {{ 'Corrections due' if previous else 'Submission closes' }}: {{ local_deadline.strftime('%d %b %Y, %I:%M %p Philippine time') if local_deadline else 'Not set' }}</p>{% endif %}
   {% if attempted and errors %}<p class="hub-state hub-state--error" role="alert">Submission not saved. Review the highlighted fields below and try again.</p>{% endif %}
+  {% if previous %}
+    <section class="hub-state"><h2>Requested changes</h2>
+      <p>{{ previous.decision_note or 'Review the requested corrections before resubmitting.' }}</p>
+      <strong>{{ 'Replacement PDF required' if previous.requires_new_pdf else 'You may reuse your previous document.' }}</strong>
+    </section>
+  {% endif %}
   {{ form_errors(errors) }}
   <p class="hub-state" role="status" aria-live="polite" data-submit-state hidden>Preparing submission…</p>
   <form method="post" enctype="multipart/form-data" class="hub-form" aria-labelledby="proposal-heading" data-public-submit data-no-draft>

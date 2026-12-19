@@ -4,7 +4,7 @@
 {% block content %}
 <div class="activity-page activity-review journey-page journey-review">
   <a class="activity-back" href="{{ url_for('events.opportunity_detail', event_id=event.id, **listing_query) }}">Back to Activity Details</a>
-  <header class="journey-heading"><div><h1>Review and Join</h1><p>{{ event.title }}</p></div></header>
+  <header class="journey-heading"><div><h1>Review and Join</h1><p>{{ event.title }}</p></div><a class="workflow-primary" href="#participation-agreement">Go to agreement</a></header>
   <p>Read the requirements before confirming. No slot is reserved until your registration succeeds.</p>
   <section class="journey-surface journey-schedule" aria-labelledby="review-summary-title"><h2 id="review-summary-title">Activity Summary</h2>{% include 'partials/activity_summary.html' %}</section>
   <section class="journey-surface policy-panel" aria-labelledby="review-requirements-title">
@@ -15,7 +15,7 @@
     <input type="hidden" name="nda_version" value="{{ event.nda_version or '' }}">
     <p role="alert" data-join-status hidden></p>
     {% include 'partials/csrf_field.html' %}
-    <h3>{{ agreement.title }}</h3><div class="policy-copy">{{ agreement.body }}</div>
+    <h3 id="participation-agreement" tabindex="-1">{{ agreement.title }}</h3><div class="policy-copy">{{ agreement.body }}</div>
     <label class="check-row" for="accept_agreement"><input id="accept_agreement" type="checkbox" name="accept_agreement" value="yes" required{% if accepted_agreement %} checked{% endif %}{% if errors.get('accept_agreement') %} aria-invalid="true" aria-describedby="accept_agreement-error"{% endif %}><span>I have read and accept this Participation Agreement.</span></label>
     {% if errors.get('accept_agreement') %}<p class="activity-field-error" id="accept_agreement-error">{{ errors.accept_agreement }}</p>{% endif %}
     {% if event.nda_required %}

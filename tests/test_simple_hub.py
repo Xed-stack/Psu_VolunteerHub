@@ -452,7 +452,13 @@ def test_return_and_revision_keep_history(app):
     assert original.requires_new_pdf is True
     assert original.return_deadline is not None
     anonymous = login(app.test_client(), app, None)
-    revised = anonymous.post(f'/public/proposals/status/{original.receipt_token}/revise', data={
+    status_url = f'/public/proposals/status/{original.receipt_token}'
+    status_page = anonymous.get(status_url).text
+    assert status_page.index('Fix the budget page') < status_page.index('Submit a Revision')
+    assert status_page.index('Correction deadline') < status_page.index('Submit a Revision')
+    revision_page = anonymous.get(status_url + '/revise').text
+    assert 'Replacement PDF required' in revision_page and 'Fix the budget page' in revision_page
+    revised = anonymous.post(status_url + '/revise', data={
         'department_name': 'Office A', 'proponent': 'Juan', 'contact': '123',
         'email': 'a@psu.edu', 'proposal': (io.BytesIO(b'%PDF-1.4 corrected budget'), 'revised.pdf')},
         content_type='multipart/form-data')

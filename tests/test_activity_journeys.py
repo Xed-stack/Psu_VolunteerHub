@@ -54,6 +54,8 @@ def test_join_lands_on_registration_and_fresh_get_excludes_consent(client, actor
     assert client.post(url,data={'accept_agreement':'yes'}).status_code == 400
     fresh=client.get(url).text
     assert not re.search(r'<input\b[^>]*\schecked(?:\s|>|=)',fresh) and 'data-no-draft' in fresh
+    assert 'href="#participation-agreement"' in fresh
+    assert 'id="participation-agreement"' in fresh
     assert 'name="nda_version" value="private-version"' in fresh
     assert 'private-version' not in re.sub(r'<input\b[^>]*>', '', fresh)
     stale = client.post(url, data={'accept_agreement': 'yes', 'accept_nda': 'yes', 'nda_version': 'old'})
@@ -64,6 +66,10 @@ def test_join_lands_on_registration_and_fresh_get_excludes_consent(client, actor
     assert urlsplit(response.location).path == f'/workspace/registrations/{reg.id}'
     assert parse_qs(urlsplit(response.location).query)['campus']==['1','2']
     assert reg.policy_accepted_at and reg.nda_accepted_at
+    joined = client.get(response.location).text
+    assert joined.index('View Activity Details') < joined.index('Withdrawal Deadline')
+    client.post(url, data={'accept_agreement': 'yes', 'accept_nda': 'yes'})
+    assert Registration.query.filter_by(event_id=event.id, user_id=actors['volunteer']).count() == 1
 
 
 def test_cancelled_detail_unlimited_capacity_and_safe_back(client, actors):
@@ -129,3 +135,25 @@ def test_default_agreement_and_authored_policy(client, actors):
     from app.models.policy import ParticipationAgreementRevision
     ParticipationAgreementRevision.query.delete();db.session.commit()
     assert 'withdraw before the withdrawal deadline' in _agreement_for(event)['body']
+
+
+def test_search_and_unavailable_activities_keep_a_route_back(client, actors):
+    sign_in(client, actors, 'volunteer')
+    event = upcoming()
+    empty = client.get('/opportunities?search=zzzz_nomatchingactivity')
+    assert 'No opportunities match these filters' in empty.text
+    assert 'Reset Filters' in empty.text
+    event.slots = 1
+    db.session.add(Registration(event_id=event.id, user_id=actors['other'], status='confirmed'))
+    db.session.commit()
+    path = f'/opportunities/{event.id}'
+    full = client.get(path)
+    assert 'No slots are currently available' in full.text
+    assert 'Review and join' not in full.text
+    event.date = local_now() - timedelta(minutes=10)
+    event.slots = 3
+    db.session.commit()
+    closed = client.get(path)
+    assert 'This activity has started' in closed.text
+    assert 'Review and join' not in closed.text
+    assert all('Browse Activities' in page.text for page in (full, closed))

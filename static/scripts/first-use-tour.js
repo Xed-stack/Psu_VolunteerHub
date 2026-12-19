@@ -7,9 +7,9 @@
 
   const steps = {
     volunteer: [
-      ['recommendations', 'Find Your Next Activity', 'Recommendations use your selected interests and show your preferred campus first. Open an activity to review its schedule and details.'],
-      ['calendar', 'Follow Your Commitments', 'The calendar shows upcoming registrations. Choose a month to check your schedule.'],
       ['opportunities', 'Review Details Before Registering', 'Browse all activities, read the participation agreement, and confirm only when the schedule works for you.'],
+      ['calendar', 'Follow Your Commitments', 'The calendar shows upcoming registrations. Choose a month to check your schedule.'],
+      ['recommendations', 'Find Your Next Activity', 'Recommendations use your selected interests and show your preferred campus first. Open an activity to review its schedule and details.'],
       ['registrations', 'My activities', 'Open a registration to review its schedule, recorded participation, and exact withdrawal deadline. You can withdraw directly while eligible.'],
       ['profile', 'Keep Your Profile Current', 'Open Profile to update your interests, skills, and preferred campus.'],
     ],
@@ -168,7 +168,9 @@
     text.textContent = step.text;
     back.hidden = index === 0;
     next.textContent = index === tourSteps.length - 1 ? 'Finish' : 'Next';
-    spotlightTarget().scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    if (role === 'volunteer' && !index && !replay && window.innerWidth >= 1024) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } else spotlightTarget().scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     if (window.innerWidth <= 767 && !target.closest('.role-sidebar')) {
       window.scrollBy({ top: card.offsetHeight / 2, behavior: 'instant' });
     }
@@ -177,7 +179,7 @@
       card.scrollTop = 0;
       title.tabIndex = -1;
       title.focus({ preventScroll: true });
-    } else next.focus();
+    } else next.focus({ preventScroll: true });
   };
 
   back.addEventListener('click', () => { index -= 1; show(); });

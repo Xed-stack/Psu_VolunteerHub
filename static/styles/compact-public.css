@@ -51,3 +51,20 @@ body.public-page select {
   font: 400 14px/20px Inter, sans-serif;
 }
 body.public-page :focus-visible { outline: 2px solid #00408b; outline-offset: 2px; }
+
+@media screen and (min-width: 1024px) {
+  .public-form-page form[data-public-submit] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+  }
+  .public-form-page form[data-public-submit] > :not(label:has(input[name=proponent],input[name=email])) {
+    grid-column: 1 / -1;
+  }
+  .public-form-page [data-submit-button] {
+    justify-self: end;
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: 8px;
+  }
+}
