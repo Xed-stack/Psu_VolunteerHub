@@ -1,0 +1,37 @@
+role,stage,action,control,characters,gap_px
+D,Call,file,@planning_reference_document,0,
+D,Call,click,Save & publish annual call,0,0
+C,Intake,click,@memo_confirmed,0,0
+C,Intake,file,@campus_memorandum,0,
+C,Intake,click,Save and open campus call,0,0
+C,Review,click,Review submission,0,0
+C,Review,click,Mark unanswered findings Yes,0,0
+C,Review,click,Accept and include in draft,0,0
+C,Review,click,Freeze & endorse to Director,0,0
+D,Approval,file,@supporting_document,0,
+D,Approval,click,Save evidence and confirm masterlist,0,0
+C,Posting,choice,@pr.partnership_status,0,
+C,Posting,click,@proposal_reviewed,0,0
+C,Posting,click,Save for review,0,0
+C,Posting,click,Publish activity,0,0
+V,browse,click,Review and join,0,0
+V,browse,click,@accept_agreement,0,0
+V,browse,click,Agree and Join,0,0
+C,Evidence,click,Use and verify reviewed proposal,0,0
+C,Attendance,click,Attended,0,0
+C,Attendance,click,Save attendance,0,0
+C,Closeout,click,Choose post-activity files,0,0
+C,Closeout,file,post_evaluation,0,
+C,Closeout,file,client_survey,0,
+C,Closeout,file,terminal_report,0,
+C,Closeout,click,Verify 3 reviewed files & create Q2 draft,0,0
+C,Report,click,@conducted,0,0
+C,Report,type,[id^=cr-encounters-],2,
+C,Report,click,Save & endorse,0,0
+D,Review v1,click,+ Services delivered,0,286
+D,Review v1,click,Return for correction,0,0
+C,Correction,click,Start correction,0,0
+C,Correction,type,@actual.services,28,
+C,Correction,click,Save & endorse,0,0
+D,Consolidation,click,Save package,0,0
+D,Consolidation,click,Record endorsement & download ZIP,0,0
