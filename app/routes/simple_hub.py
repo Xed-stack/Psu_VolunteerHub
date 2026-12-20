@@ -193,7 +193,7 @@ def _record_findings(proposal, form):
     verified_unit_id = (_verified_unit(proposal)
                         if values['campus_owned'] and values['complete'] else None)
     proposal.review_findings = dict(values, notes=(form.get('finding_notes') or '').strip()[:2000])
-    proposal.unit_verified = bool(verified_unit_id)
+    proposal.unit_verified = bool(verified_unit_id) or (proposal.status == 'accepted' and bool(_verified_unit(proposal)))
     review = ProposalUnitReview.query.filter_by(proposal_id=proposal.id).first()
     if review is None:
         review = ProposalUnitReview(proposal_id=proposal.id, reviewer_id=current_user.id)
@@ -709,6 +709,7 @@ def proposal_accept(proposal_id):
         abort(409, description='Only submitted or returned proposals can be accepted.')
     _record_findings(proposal, request.form)
     proposal.status = 'accepted'
+    proposal.unit_verified = bool(_verified_unit(proposal))
     proposal.decided_at = datetime.utcnow()
     proposal.decided_by_id = current_user.id
     tracking.record_action(proposal.reference, proposal.version, 'accepted',
@@ -994,6 +995,7 @@ def masterlist_endorse(masterlist_id):
     masterlist.endorsed_at = datetime.utcnow()
     masterlist.endorsed_by_id = current_user.id
     for proposal in proposals:
+        proposal.unit_verified = bool(_verified_unit(proposal))
         proposal.status = 'endorsed'
         tracking.record_action(proposal.reference, proposal.version, 'endorsed',
                                'Endorsed in masterlist ' + masterlist.reference,

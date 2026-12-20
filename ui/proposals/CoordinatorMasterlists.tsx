@@ -70,7 +70,7 @@ export function CoordinatorMasterlistsBoard({ data, csrf, tabUrl, reload, refres
         </select></label><button className="pc-button pc-button--quiet" type="submit">Apply</button></form>
         {data.actions.create_masterlist && <button className="pc-button" type="button" onClick={() => create.current?.showModal()}>Prepare masterlist</button>}
       </div></header>
-    <nav className="pc-tabs" aria-label="Proposal sections"><a href={tabUrl('call')}>Calls</a><a href={tabUrl('submissions')}>Submissions</a>
+    <nav className="pc-tabs" aria-label="Proposal sections"><a href={tabUrl('call')}>Calls</a><a href={tabUrl('submissions')}>Submissions <span className="pc-count">{data.submission_total ?? 0}</span></a>
       <a href={tabUrl('masterlist')} aria-current="page">Masterlists <span className="pc-count">{data.rows.length}</span></a></nav>
     <section className="cd-card ml-list" aria-labelledby="ml-list-title"><div className="ml-list-head"><h2 id="ml-list-title">{data.scope.campus_name || 'Campus'} masterlists</h2>
       <p>Review the included proposals. Save any changes before endorsing to the Director.</p>
@@ -248,7 +248,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
       <p id={freezeNotice} className="cd-note">{m.reference} · v{m.version} · {savedIds.length} {savedIds.length === 1 ? 'saved revision' : 'saved revisions'}. Endorsement freezes this version. Later corrections use a new revision.</p>
       <button type="button" className="pc-button ml-primary" aria-describedby={freezeNotice}
         disabled={disabled || membershipDirty || !m.readiness?.can_endorse} onClick={() => void endorse()}>
-        {pending ? 'Saving…' : m.requires_correction_response ? 'Freeze & re-endorse to Director' : 'Freeze & endorse to Director'}
+        {pending ? 'Saving…' : m.requires_correction_response ? 'Freeze & re-endorse to Director' : 'Send to Director for authorization'}
       </button>
     </div>}
   </section>;

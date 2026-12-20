@@ -471,6 +471,27 @@ def test_return_and_revision_keep_history(app):
     assert len(WorkflowAction.query.filter_by(reference=original.reference).all()) >= 2
 
 
+def test_acceptance_verifies_unit_and_tabs_share_membership(app):
+    call_id, _ = make_call(app)
+    first = make_proposal(app, call_id)
+    make_proposal(app, call_id, receipt='other', name='Office B')
+    client = login(app.test_client(), app, 'coordinator_a')
+    assert client.post(f'/hub/proposals/{first}/accept').status_code == 302
+    assert db.session.get(DepartmentProposal, first).unit_verified
+    query = f'/api/v1/workspaces/proposals?call_id={call_id}&tab='
+    detail = query + f'submissions&record={first}'
+    include = client.get(detail).json['selected']['include_action']
+    assert client.post(include).status_code == 302
+    submissions = client.get(detail).json
+    assert not submissions['selected']['include_action']
+    assert not next(row for row in submissions['rows'] if row['id'] == first)['include']
+    lists = client.get(query + 'masterlist').json
+    for data in (submissions, lists):
+        assert data['submission_total'] == 2 and data['masterlist_total'] == 1
+    assert lists['selected']['unit_coverage'] == '1 / 1 units verified'
+    assert lists['selected']['readiness']['can_endorse']
+
+
 def test_masterlist_endorsement_freezes_versions(app):
     call_id, _ = make_call(app)
     first = make_proposal(app, call_id, status='accepted', name='Office A')

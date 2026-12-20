@@ -116,6 +116,7 @@ export type ProposalWorkspace = {
   call_options: Array<{ id: number; label: string; status: string }>;
   masterlist_options: MasterlistOption[];
   masterlist_total?: number;
+  submission_total?: number;
   masterlist_counts?: Partial<Record<'draft' | 'endorsed' | 'returned' | 'confirmed', number>>;
   actions: { new_call: string | null; create_masterlist: string | null; submissions: string; masterlists: string; calls: string };
 };
@@ -731,7 +732,6 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
     }
   }
   const campusState = !call ? 'No annual call' : isOpen ? 'Open' : period?.opens_at ? 'Closed' : 'Not yet open';
-  const masterlists = data.masterlist_options;
   const fullPublicUrl = publicUrl ? new URL(publicUrl, location.origin).href : '';
   const copy = async () => {
     if (!isOpen || !fullPublicUrl) return;
@@ -822,8 +822,8 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
     </section>
     <nav className="pc-tabs" aria-label="Proposal sections">
       <a href={tabUrl('call')} aria-current="page">Calls</a>
-      {call ? <a href={tabUrl('submissions')}>Submissions {summary.total ? <span className="pc-count">{summary.total}</span> : null}</a> : <span aria-disabled="true">Submissions</span>}
-      {call ? <a href={tabUrl('masterlist')}>Masterlists {masterlists.length ? <span className="pc-count">{masterlists.length}</span> : null}</a> : <span aria-disabled="true">Masterlists</span>}
+      {call ? <a href={tabUrl('submissions')}>Submissions <span className="pc-count">{data.submission_total ?? 0}</span></a> : <span aria-disabled="true">Submissions</span>}
+      {call ? <a href={tabUrl('masterlist')}>Masterlists <span className="pc-count">{data.masterlist_total ?? 0}</span></a> : <span aria-disabled="true">Masterlists</span>}
     </nav>
     <p className="pc-save-feedback" role="status">{feedback}</p>
     {isOpen && <div className="pc-call-open"><strong>Campus call opened on {dateTime(period?.opens_at)}</strong><p>Closes {dateTime(period?.deadline_at)}. Public submission link is active for implementing units.</p></div>}

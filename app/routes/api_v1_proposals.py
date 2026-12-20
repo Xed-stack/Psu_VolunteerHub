@@ -294,6 +294,8 @@ def workspace_proposals():
                 'rejected': 'Rejected', 'endorsed': 'Endorsed', 'confirmed': 'Confirmed',
             }.get(status, status.replace('_', ' ').title())
 
+        memberships = tracking.active_memberships([row.id for row in proposals])
+
         def _next_action(row, status):
             if status == 'draft':
                 return 'Open draft'
@@ -302,18 +304,18 @@ def workspace_proposals():
             if status in ('submitted', 'returned'):
                 return 'Review submission'
             if status == 'accepted':
-                return 'Include in masterlist'
+                return 'View included proposal' if row.id in memberships else 'Include in masterlist'
             return 'Inspect return' if status == 'rejected' else 'Open record'
 
         rows = [dict(id=row.id, reference=row.reference, version=row.version,
             title=row.title or row.department_name, department=row.department_name,
-            unit=row.department_name, unit_verified=bool(row.unit_verified),
+            unit=row.department_name, unit_verified=_unit_verified(row),
             campus=campus_names.get(row.campus_id, 'Unassigned'),
             status=row.status.replace('_', ' ').title(), review_state=_review_state(row.status),
             next_action=_next_action(row, row.status),
             include=(url_for('hub.proposal_include', proposal_id=row.id)
                      if current_user.role == 'coordinator' and row.status == 'accepted'
-                     and tracking.newer_proposal_revision(row) is None else None),
+                     and row.id not in memberships and tracking.newer_proposal_revision(row) is None else None),
             correction_deadline=tracking.correction_deadline(row).isoformat() if row.return_deadline else None,
             submitted_at=row.submitted_at.isoformat(),
             call_id=row.call_id, url=_record_url('hub.proposal_review', 'proposal_id',
@@ -384,14 +386,14 @@ def workspace_proposals():
                 campus=campus_names.get(proposal.campus_id, 'Unassigned'),
                 submitted_at=proposal.submitted_at.isoformat(), status=proposal.status,
                 status_label=proposal.status.replace('_', ' ').title(),
-                unit_verified=bool(proposal.unit_verified), document=document,
+                unit_verified=_unit_verified(proposal), document=document,
                 progress=_proposal_progress(proposal),
                 return_deadline=(tracking.correction_deadline(proposal).isoformat() if proposal.return_deadline else None),
                 requires_new_pdf=bool(proposal.requires_new_pdf),
                 review=review, accept_into=accept_into,
                 include_action=(url_for('hub.proposal_include', proposal_id=proposal.id)
                     if current_user.role == 'coordinator' and proposal.status == 'accepted'
-                    and newer is None else None),
+                    and proposal.id not in memberships and newer is None else None),
                 newer_revision_url=(url_for('workspaces.annual', record=newer.id, tab=tab, year=year,
                     call_id=call_id, view='react') if newer else None),
                 findings={field: findings.get(field) for field in
@@ -420,7 +422,7 @@ def workspace_proposals():
                     ProposalMasterlist.status.in_(('draft', 'endorsed', 'confirmed')))))
             masterlist_options = [dict(id=row.id, call_id=row.call_id, reference=row.reference,
                 title=row.title or row.department_name, department=row.department_name,
-                unit_verified=bool(row.unit_verified), version=row.version)
+                unit_verified=_unit_verified(row), version=row.version)
                 for row in accepted.order_by(DepartmentProposal.id.desc()).all()
                 if tracking.newer_proposal_revision(row) is None]
         if campus_id:
@@ -440,6 +442,9 @@ def workspace_proposals():
             endorsed_on=(row.endorsed_at.isoformat() if getattr(row, 'endorsed_at', None) else None),
             call_id=row.call_id, url=_record_url('workspaces.annual', 'record',
                 row.id, tab, year, campus_id, call_id)) for row in masterlists]
+        if (not record_id and current_user.role == 'coordinator' and
+                len(masterlists) == 1 and masterlists[0].status == 'draft'):
+            record_id = masterlists[0].id
         if record_id:
             masterlist = next((row for row in masterlists if row.id == record_id), None)
             if masterlist is None:
@@ -454,7 +459,7 @@ def workspace_proposals():
                         membership_options.append(dict(id=proposal.id, call_id=proposal.call_id,
                             reference=proposal.reference, version=item.proposal_version,
                             title=proposal.title or proposal.department_name,
-                            department=proposal.department_name, unit_verified=bool(proposal.unit_verified),
+                            department=proposal.department_name, unit_verified=_unit_verified(proposal),
                             selectable=(proposal.status in ('accepted', 'endorsed')
                                 and proposal.call_id == masterlist.call_id
                                 and proposal.campus_id == masterlist.campus_id
@@ -509,7 +514,7 @@ def workspace_proposals():
                     title=(proposal.title or proposal.department_name) if proposal else 'Proposal unavailable',
                     department=proposal.department_name if proposal else '',
                     status=proposal.status.replace('_', ' ').title() if proposal else 'Unavailable',
-                    unit_verified=bool(proposal.unit_verified) if proposal else False,
+                    unit_verified=_unit_verified(proposal) if proposal else False,
                     approval_authority=approval.approving_authority if approval else None,
                     approval_identifier=approval.approval_identifier if approval else None,
                     decision_date=approval.decision_date.isoformat() if approval and approval.decision_date else None,
@@ -589,6 +594,14 @@ def workspace_proposals():
     masterlist_scope = ProposalMasterlist.query.join(ProposalCall).filter(call_year == year)
     if campus_id:
         masterlist_scope = masterlist_scope.filter(ProposalMasterlist.campus_id == campus_id)
+    submission_scope = DepartmentProposal.query.join(ProposalCall).filter(call_year == year)
+    if campus_id:
+        submission_scope = submission_scope.filter(DepartmentProposal.campus_id == campus_id)
+    if call_id:
+        submission_scope = submission_scope.filter(DepartmentProposal.call_id == call_id)
+        masterlist_scope = masterlist_scope.filter(ProposalMasterlist.call_id == call_id)
+    if current_user.role != 'coordinator':
+        submission_scope = submission_scope.filter(DepartmentProposal.status.in_(('endorsed', 'confirmed')))
     masterlist_rows = masterlist_scope.all()
     masterlist_counts = {status: sum(row.status == status for row in masterlist_rows)
                          for status in ('draft', 'endorsed', 'returned', 'confirmed')}
@@ -617,6 +630,7 @@ def workspace_proposals():
         cycle_years=cycle_years, reporting_deadline=reporting_deadline,
         next_annual_call=next_annual_call,
         masterlist_counts=masterlist_counts, masterlist_total=len(masterlist_rows),
+        submission_total=submission_scope.count(),
         scope=dict(campus_id=campus_id,
             campus_name=(Campus.query.filter_by(id=campus_id).with_entities(Campus.name).scalar()
                          if campus_id else None)),
@@ -642,12 +656,18 @@ def _masterlist_update(masterlist):
                 updated_on=(action.created_at.isoformat() + 'Z' if action and action.created_at else None))
 
 
+def _unit_verified(proposal):
+    # Older accepted drafts may predate automatic verification.
+    return bool(proposal and (proposal.unit_verified or
+                (proposal.status == 'accepted' and proposal.department_name.strip())))
+
+
 def _unit_coverage(masterlist):
     units = {}
     for item in masterlist.items:
         proposal = item.proposal
         key = (proposal.unit_id or proposal.department_name.casefold()) if proposal else f'missing-{item.id}'
-        units.setdefault(key, []).append(bool(proposal and proposal.unit_verified))
+        units.setdefault(key, []).append(_unit_verified(proposal))
     return f"{sum(all(values) for values in units.values())} / {len(units)} units verified"
 
 
