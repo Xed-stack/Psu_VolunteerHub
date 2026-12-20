@@ -84,7 +84,19 @@ type Selected = Item & { description: string; location: string | null; slots: nu
       reference: string | null; approval_reference: string | null };
   } };
 type Option = { id: number; label: string; draft_activity_id?: number | null };
+type RecurringTemplate = {
+  title: string; date: string; location: string; category: string | null;
+  slots: number | null; participant_type: string | null; sdg_ids: number[]; agency_id: number | null;
+};
+
+function frequent<T extends string | number>(items: T[]) {
+  const counts = new Map<T, number>();
+  for (const item of items) counts.set(item, (counts.get(item) || 0) + 1);
+  return [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)!);
+}
+
 type Compose = {
+  templates: RecurringTemplate[];
   recovery_key: string;
   proposal_id: number; proposal_reference: string; proposal_version: number; proposal_title: string;
   document: { name: string; file_url: string | null; download_url: string } | null;
@@ -849,9 +861,10 @@ function ActivityEdit({ data, csrf, onSaved }: { data: EditableActivity; csrf: s
   </details>;
 }
 
-function ApprovedProposal({ data }: { data: Compose }) {
+function ApprovedProposal({ data, children }: { data: Compose; children: React.ReactNode }) {
   const file = data.document;
   return <aside className="ac-compose-card ac-source" aria-label="Approved department proposal">
+    {children}
     <details open>
     <summary>Approved proposal · Revision {data.proposal_version}</summary>
     <p>{data.proposal_reference}</p>
@@ -898,6 +911,16 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
   }
   const [partnership, setPartnership] = useState(data.partnership.partnership_status || '');
   const value = (name: string) => data.values[name]?.[0] || '';
+  const series = (title: string) => title.toLowerCase().replace(/\b(?:19|20)\d{2}\b/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const title = series(value('title') || saved.proposal_title);
+  const match = saved.templates.findIndex(item => title && series(item.title) === title);
+  const [templateIndex, setTemplateIndex] = useState(match);
+  const [templateNotice, setTemplateNotice] = useState('');
+  const template = saved.templates[templateIndex];
+  const venues = frequent(saved.templates.map(item => item.location).filter(Boolean));
+  const partners = frequent(saved.templates.flatMap(item => item.agency_id ? [item.agency_id] : []));
+  const preferred = data.agencies.find(item => item.id === template?.agency_id);
+  const touched = useRef(new Set<string>());
   const [composeStart, setComposeStart] = useState(value('date'));
   const [composeEnd, setComposeEnd] = useState(value('end_date'));
   const [agency, setAgency] = useState(data.partnership.agency_id || '');
@@ -972,6 +995,38 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
     setReviewFields({ checks: pending, fromProposal: matching, suggested });
   }, [composeStart, composeEnd, data.approved_values, saved.suggestions]);
   useEffect(review, [review, partnership, agency]);
+  function applyTemplate() {
+    const form = editor.current?.querySelector('form');
+    if (!form || !template) return;
+    const filled: string[] = [];
+    function fill(name: string, label: string, value: string | number | null) {
+      const input = form?.elements.namedItem(name);
+      if (!value || touched.current.has(name) || !(input instanceof HTMLInputElement || input instanceof HTMLSelectElement) || input.value) return;
+      input.value = String(value);
+      if (input.value) filled.push(label);
+    }
+    fill('location', 'venue', template.location);
+    fill('category', 'category', template.category);
+    fill('slots', 'slots', template.slots);
+    fill('participant_type', 'participant type', template.participant_type);
+    const goals = [...form.querySelectorAll<HTMLInputElement>('[name="sdg_ids"]')];
+    if (!touched.current.has('sdg_ids') && !goals.some(input => input.checked)) {
+      const matches = goals.filter(input => template.sdg_ids.includes(Number(input.value)));
+      matches.forEach(input => { input.checked = true; });
+      if (matches.length) filled.push('SDGs');
+    }
+    if (participating && preferred && !agency && !touched.current.has('pr.agency_id')) {
+      setAgency(String(preferred.id));
+      filled.push('primary partner');
+    }
+    if (!filled.length) {
+      setTemplateNotice('No matching empty fields. Your entries are unchanged.');
+      return;
+    }
+    form.querySelectorAll<HTMLInputElement>('[name="proposal_reviewed"], [name="capture_confirmed"]').forEach(input => { input.checked = false; });
+    setTemplateNotice('Review the copied ' + filled.join(', ') + '.');
+    requestAnimationFrame(() => { review(); backupPosting(form); });
+  }
   function checkboxGroup(name: string, title: string, options: Option[], checked = data.values[name] || []) {
     return options.length > 0 && <fieldset><legend>{title}</legend>{options.map(option =>
       <label key={option.id}><input type="checkbox" name={name} value={option.id}
@@ -986,8 +1041,31 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         <li key={label} className={index === 0 ? 'is-ok' : 'is-upcoming'}><span aria-hidden="true">{index === 0 ? '●' : '○'}</span><div><p>{label}</p><span>{index === 0 ? 'Current stage' : 'Upcoming'}</span></div></li>)}
     </ol>
     <div className="ac-compare">
-    <ApprovedProposal data={data} />
-    <section ref={editor} data-posting-key={saved.recovery_key} className="ac-compose-card ac-form-card" onChange={() => {
+    <ApprovedProposal data={data}>
+      {saved.templates.length > 0 && <details className="ac-recurring" open={match >= 0}>
+        <summary>Reuse a past activity</summary>
+        <label>Campus activity
+          <select value={templateIndex} onChange={event => {
+            setTemplateIndex(Number(event.target.value));
+            setTemplateNotice('');
+          }}>
+            {match < 0 && <option value={-1}>Choose a past activity</option>}
+            {saved.templates.map((item, index) => <option key={index} value={index}>{item.date} · {item.title}</option>)}
+          </select>
+        </label>
+        {template && <>
+        <p>{[template.location, template.category, template.participant_type,
+          template.slots && `${template.slots} slots`,
+          ...data.sdgs.filter(goal => template.sdg_ids.includes(goal.id)).map(goal => goal.label.split(' · ')[0]),
+          preferred?.label].filter(Boolean).join(' · ')}</p>
+        <button type="button" onClick={applyTemplate}>Fill empty fields</button>
+        <p role="status">{templateNotice || 'Keep current entries. Check capacity and partnership status for this activity.'}</p>
+        </>}
+      </details>}
+    </ApprovedProposal>
+    <section ref={editor} data-posting-key={saved.recovery_key} className="ac-compose-card ac-form-card" onChange={event => {
+      const field = event.target;
+      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) touched.current.add(field.name);
       review();
       queueMicrotask(() => {
         const form = editor.current?.querySelector('form');
@@ -1024,7 +1102,8 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
             ref={input => { input?.setCustomValidity(composeEnd && composeEnd <= composeStart ? 'End must follow start.' : ''); }}
             onChange={event => setComposeEnd(event.currentTarget.value)} /></label>
         </fieldset>
-        <label>Location (optional)<input name="location" placeholder="Enter venue if known" defaultValue={value('location')} /></label>
+        <label>Location (optional)<input name="location" list="ac-venues" placeholder="Enter venue if known" defaultValue={value('location')} />
+          <datalist id="ac-venues">{venues.map(venue => <option key={venue} value={venue} />)}</datalist></label>
         <label>Conducting department<select name="conducting_department" defaultValue={
           value('conducting_department') || (data.departments.includes(data.unit) ? data.unit : '')}>
           <option value="">No department selected</option>
@@ -1068,7 +1147,12 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         </select></label>
         {participating ? <>
           <label>Primary agency<select name="pr.agency_id" required value={agency} onChange={event => setAgency(event.target.value)}>
-            <option value="">Choose an agency</option>{data.agencies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            <option value="">Choose an agency</option>
+            {preferred && <option value={preferred.id}>{preferred.label} (past activity)</option>}
+            {partners.filter(id => id !== preferred?.id).map(id =>
+              <option key={id} value={id}>{data.agencies.find(item => item.id === id)?.label} (recent)</option>)}
+            {data.agencies.filter(item => !partners.includes(item.id)).map(item =>
+              <option key={item.id} value={item.id}>{item.label}</option>)}
           </select></label>
           {checkboxGroup('pr.additional_agency_ids', 'Additional partners', data.agencies.filter(item => String(item.id) !== agency),
             data.partnership.additional_agency_ids)}

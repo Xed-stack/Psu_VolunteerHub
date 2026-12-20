@@ -416,6 +416,39 @@ def test_confirmed_proposal_exposes_prepare_activity_to_coordinator_only(app):
     assert reviewer.json['selected']['prepare_activity'] is None
 
 
+def test_recurring_templates_are_campus_scoped_and_exclude_private_records(app):
+    from app.models.workspace import ActivityProposal, PartnerAgency
+    from app.models.event import SdgGoal
+    proposal = db.session.get(DepartmentProposal, app.extra['confirmed_proposal_id'])
+    campus = proposal.campus_id
+    other = Campus.query.filter(Campus.id != campus).first().id
+    partner = PartnerAgency(name='Local library', contact_name='Private', campus_id=campus)
+    goal = SdgGoal.query.filter_by(number=4).first() or SdgGoal(number=4, name='Education')
+    db.session.add_all([partner, goal])
+    db.session.flush()
+    for name, cid, status, year in [('Prior', campus, 'approved', 2022), ('Other', other, 'approved', 2022),
+                                    ('Cancelled', campus, 'cancelled', 2022), ('Draft', campus, 'draft', 2022),
+                                    ('Future', campus, 'approved', 2099)]:
+        event = Event(title=name, campus_id=cid, lifecycle_status=status, date=datetime(year, 2, 1),
+                      location='Library', description='Private', category='Retired category', participant_type='Volunteer', slots=10,
+                      proposal_document={'path': 'private.pdf'}, sdgs=[goal])
+        db.session.add(event)
+        if name == 'Prior':
+            db.session.add(ActivityProposal(event=event, agency_id=partner.id, content={'approval': 'Private'}))
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    path = f'/api/v1/workspaces/activities?year=2025&compose={proposal.id}'
+    rows = client.get(path).json['start']['form']['templates']
+    assert not {row['title'] for row in rows} & {'Other', 'Cancelled', 'Draft', 'Future'}
+    prior = next(row for row in rows if row['title'] == 'Prior')
+    assert prior == dict(title='Prior', date='2022-02-01', location='Library', slots=10,
+                         participant_type='Volunteer', agency_id=partner.id, sdg_ids=[goal.id],
+                         category=None)
+    assert client.get(path + '&revision=99').status_code == 409
+    login(client, app, 'volunteer')
+    assert client.get(path).status_code == 403
+
+
 def test_activity_composer_uses_private_confirmed_revision(app):
     proposal = db.session.get(DepartmentProposal, app.extra['confirmed_proposal_id'])
     client = login(app.test_client(), app, 'coordinator_a')

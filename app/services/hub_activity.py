@@ -36,6 +36,33 @@ def posting_url(payload):
                    revision=payload.get('_hub_proposal_version'), year=payload.get('_hub_annual_cycle'))
 
 
+def recurring_templates(campus_id, now, categories, max_slots, agencies):
+    """Offer only reusable settings from the campus's recent past activities."""
+    from sqlalchemy.orm import load_only, selectinload
+    from app.models.event import Event, SdgGoal
+    from app.models.workspace import ActivityProposal
+
+    rows = (Event.query.outerjoin(ActivityProposal, ActivityProposal.event_id == Event.id)
+            .add_columns(ActivityProposal.agency_id)
+            .options(load_only(Event.title, Event.date, Event.location, Event.category,
+                               Event.participant_type, Event.slots),
+                     selectinload(Event.sdgs).load_only(SdgGoal.id))
+            .filter(Event.campus_id == campus_id, Event.lifecycle_status == 'approved',
+                    db.func.coalesce(Event.end_date, Event.date) < now)
+            .order_by(Event.date.desc(), Event.id.desc()).limit(50).all())
+    allowed = {agency.id for agency in agencies}
+    templates = []
+    for event, agency_id in rows:
+        templates.append(dict(
+            title=event.title, date=event.date.date().isoformat(), location=(event.location or '').strip(),
+            category=event.category if event.category in categories else None,
+            participant_type=event.participant_type if event.participant_type in ('Volunteer', 'Mixed', 'External') else None,
+            slots=event.slots if 0 < (event.slots or 0) <= max_slots else None,
+            sdg_ids=sorted(goal.id for goal in event.sdgs),
+            agency_id=agency_id if agency_id in allowed else None))
+    return templates
+
+
 def _posting_suggestions(title, record, hints, defaults):
     """Keep inferred choices separate from values explicitly supplied by the unit."""
     import re

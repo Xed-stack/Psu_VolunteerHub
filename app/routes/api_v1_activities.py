@@ -553,7 +553,7 @@ def workspace_activities():
             from app.routes.proposal import stored_record
             from app.routes.workspace import ACTIVITY_FIELDS, audience_departments
             from app.services.aop_goals import choices
-            from app.services.hub_activity import posting_defaults
+            from app.services.hub_activity import posting_defaults, recurring_templates
             from app.services.proposal_record import POSTING_CAPTURE_KEYS, POSTING_RECORD_KEYS
 
             agencies = PartnerAgency.query.filter_by(campus_id=campus_id).order_by(PartnerAgency.name).all()
@@ -561,7 +561,9 @@ def workspace_activities():
             suggestions = {}
             pristine = not payload or payload.get('_posting_pristine')
             approved_values = posting_defaults(proposal, suggestions=suggestions if pristine else None)
-            if int(suggestions.get('slots', ['0'])[0]) > _max_event_slots():
+            categories = _activity_categories()
+            max_slots = _max_event_slots()
+            if int(suggestions.get('slots', ['0'])[0]) > max_slots:
                 suggestions.pop('slots')
             payload = payload or approved_values
             departments = audience_departments()
@@ -599,7 +601,8 @@ def workspace_activities():
                 capture_checks=[key for key, value in payload.get('_capture', {}).items()
                                 if key in POSTING_CAPTURE_KEYS and value.get('state') == 'Needs Review'],
                 cover=(payload.get('_files', {}).get('cover_image') or {}).get('name'),
-                categories=_activity_categories(), max_slots=_max_event_slots(),
+                categories=categories, max_slots=max_slots,
+                templates=recurring_templates(campus_id, now, categories, max_slots, agencies),
                 departments=departments,
                 sdgs=[dict(id=row.id, label=f'SDG {row.number} · {row.name}')
                       for row in SdgGoal.query.order_by(SdgGoal.number)],

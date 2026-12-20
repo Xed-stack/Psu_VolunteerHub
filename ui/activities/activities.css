@@ -480,3 +480,29 @@
 
 .ac-live-search { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; flex-wrap: wrap; }
 .ac-live-search input[type="search"] { min-height: 36px; min-width: 220px; padding: 0 10px; border: 1px solid var(--ac-line, #dee2f0); border-radius: 8px; font: inherit; }
+
+.ac-source .ac-recurring {
+  border-bottom: 1px solid #bdcbdc;
+  margin-bottom: 8px;
+}
+.ac-recurring label { display: grid; gap: 4px; color: var(--navy); font-weight: 600; }
+.ac-recurring select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font: inherit;
+  border: 1px solid #74869e;
+  border-radius: 6px;
+  padding: 8px;
+}
+.ac-recurring button {
+  min-height: 44px;
+  padding: 8px 14px;
+  background: #fff;
+  color: #00408b;
+  border: 1px solid #00408b;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ac-recurring button:hover { background: #edf4ff; }
