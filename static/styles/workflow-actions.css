@@ -231,3 +231,39 @@ body .ev-batch.ev-drop {
   color: #001a41;
 }
 body .ev-batch.ev-drop:focus-within { border-color: #00408b; }
+
+.pc-call-summary > summary, .ac-goals > summary, .cr-form-row > summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+  color: #00408b;
+  font-weight: 600;
+}
+.ac-compare .ac-goals { grid-column: 1 / -1; }
+.pc-call-summary > summary:focus-visible, .cr-form-row > summary:focus-visible {
+  outline: 3px solid #00408b;
+  outline-offset: 2px;
+}
+@media screen and (min-width: 1024px) {
+  .journey-review .join-review-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .join-review-layout > section { min-width: 0; overflow-wrap: anywhere; }
+  .join-review-layout .policy-copy { white-space: pre-line; }
+  .ac-compare .ac-goals fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media screen and (min-width: 1024px) and (min-height: 650px) {
+  .dm-review .proposal-evidence-form .dm-evidence-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: white;
+    border-top: 1px solid #bdcbdc;
+    padding: 10px 0;
+    grid-column: 1 / -1;
+  }
+  .dm-review .dm-evidence-actions p { margin: 0; }
+}

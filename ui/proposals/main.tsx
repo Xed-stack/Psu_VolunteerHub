@@ -825,6 +825,8 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
     </nav>
     <p className="pc-save-feedback" role="status">{feedback}</p>
     {isOpen && <div className="pc-call-open"><strong>Campus call opened on {dateTime(period?.opens_at)}</strong><p>Closes {dateTime(period?.deadline_at)}. Public submission link is active for implementing units.</p></div>}
+    <details className="pc-call-summary" open={isOpen || summary.total > 0}>
+      <summary>Campus call summary ({summary.total} submissions)</summary>
     <div className="pc-metrics">
       <div className="pc-metric"><span className="pc-metric-top"><span>Campus call state</span><span className={`pc-badge ${isOpen ? 'pc-badge--success' : 'pc-badge--warning'}`}>{campusState}</span></span>
         <strong className="pc-metric-value">{campusState}</strong>
@@ -837,6 +839,7 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
         <dl className="pc-stage-counts"><div><dt>Pending</dt><dd>{summary.pending}</dd></div><div><dt>Accepted / confirmed</dt><dd>{summary.accepted + summary.confirmed}</dd></div><div><dt>Returned</dt><dd>{summary.returned}</dd></div></dl>
         {summary.rejected > 0 && <span className="pc-metric-src">{summary.rejected} rejected</span>}</div>
     </div>
+    </details>
     <div className="pc-call-grid">
       <section className={`pc-card${call ? '' : ' pc-card--unpublished'}`} aria-labelledby="pc-campus-setup">
         <div className="pc-card-head"><div><h2 id="pc-campus-setup">Campus call setup</h2>

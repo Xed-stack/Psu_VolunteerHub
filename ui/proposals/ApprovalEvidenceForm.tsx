@@ -98,6 +98,10 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
     if (!form) return;
     clearUntouchedSuggestions(form);
     const file = input.files?.[0];
+    if (file && window.matchMedia('(min-width: 1024px)').matches) {
+      const review = form.querySelector('.dm-evidence-actions') ? form : input.closest('.dm-approval-fields');
+      review?.scrollIntoView({ block: 'center' });
+    }
     if (!file || !preview || !file.name.toLowerCase().endsWith('.pdf')) return;
     if (file.size > 10 * 1024 * 1024) {
       setFeedback('Choose a PDF up to 10 MB.');

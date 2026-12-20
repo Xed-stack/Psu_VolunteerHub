@@ -6,6 +6,7 @@
   <a class="activity-back" href="{{ url_for('events.opportunity_detail', event_id=event.id, **listing_query) }}">Back to Activity Details</a>
   <header class="journey-heading"><div><h1>Review and Join</h1><p>{{ event.title }}</p></div><a class="workflow-primary" href="#participation-agreement">Go to agreement</a></header>
   <p>Read the requirements before confirming. No slot is reserved until your registration succeeds.</p>
+  <div class="join-review-layout">
   <section class="journey-surface journey-schedule" aria-labelledby="review-summary-title"><h2 id="review-summary-title">Activity Summary</h2>{% include 'partials/activity_summary.html' %}</section>
   <section class="journey-surface policy-panel" aria-labelledby="review-requirements-title">
   <h2 id="review-requirements-title">Participation Requirements</h2>
@@ -27,6 +28,7 @@
     <div class="form-actions join-actions"><button class="button button--primary" type="submit">Agree and Join</button></div>
   </form>
   </section>
+  </div>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='scripts/registration-consent.js') }}"></script>{% endblock %}

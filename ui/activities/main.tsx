@@ -926,6 +926,7 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
   const [agency, setAgency] = useState(data.partnership.agency_id || '');
   const participating = partnership && partnership !== 'none';
   const editor = useRef<HTMLElement>(null);
+  const [selectedGoals, setSelectedGoals] = useState<string[]>([]);
   const [reviewFields, setReviewFields] = useState<{
     checks: { field: HTMLElement; label: string }[];
     fromProposal: string[];
@@ -992,6 +993,8 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
           : label || field.name);
       }
     }
+    setSelectedGoals(data.sdgs.filter(goal => form.querySelector<HTMLInputElement>(`[name="sdg_ids"][value="${goal.id}"]`)?.checked)
+      .map(goal => goal.label.split(' · ')[0]));
     setReviewFields({ checks: pending, fromProposal: matching, suggested });
   }, [composeStart, composeEnd, data.approved_values, saved.suggestions]);
   useEffect(review, [review, partnership, agency]);
@@ -1114,11 +1117,10 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
           {data.categories.map(category => <option key={category}>{category}</option>)}
         </select></label>
         <details className="ac-advanced" open><summary>Registration and activity settings</summary><div className="ac-advanced-body">
-        <label>Activity cover image<input name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" /></label>
-        {data.cover && <p>Saved cover: {data.cover}</p>}
-        {checkboxGroup('sdg_ids', 'Sustainable Development Goals', data.sdgs)}
-        {checkboxGroup('required_skills', 'Required skills', data.skills)}
-        {checkboxGroup('aop_goal_ids', 'AOP goals with a campus commitment', data.goals)}
+        {data.sdgs.length > 0 && <details className="ac-goals" open={!data.values.sdg_ids?.length}>
+          <summary>Sustainable Development Goals · {selectedGoals.length ? selectedGoals.join(', ') : 'Select goals'}</summary>
+          {checkboxGroup('sdg_ids', 'Sustainable Development Goals', data.sdgs)}
+        </details>}
         <h2>Registration settings</h2>
         <label>Volunteer slots<input name="slots" type="number" min={1} max={data.max_slots} required defaultValue={value('slots')} /></label>
         {estimatedSlots && checks.some(({ field }) => field instanceof HTMLInputElement && field.name === 'slots' && !field.value) &&
@@ -1136,9 +1138,6 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         <label>Participant type<select name="participant_type" defaultValue={value('participant_type')}>
           <option value="">Choose a type</option>{['Volunteer', 'Mixed', 'External'].map(item => <option key={item}>{item}</option>)}
         </select></label>
-        {data.departments.length > 0 &&
-          <fieldset><legend>Notify audience departments</legend>{data.departments.map(item =>
-            <label key={item}><input name="departments" type="checkbox" value={item} defaultChecked={data.values.departments?.includes(item)} /> {item}</label>)}</fieldset>}
         <h2>Partners and agreements</h2>
         <label>Partnership status<select name="pr.partnership_status" required value={partnership}
           onChange={event => { setPartnership(event.target.value); if (event.target.value === 'none') setAgency(''); }}>
@@ -1167,6 +1166,16 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         {data.capture_checks.map(key => <label key={key}><input type="checkbox" name="capture_confirmed" value={key} required />
           I checked {key.replaceAll('_', ' ')} against the approved proposal.</label>)}
         <label><input type="checkbox" name="proposal_reviewed" value="yes" required /> I checked the posting details against the approved proposal.</label>
+        </div></details>
+        <details className="ac-advanced"><summary>Additional details · Cover, skills, annual goals and audience</summary>
+        <div className="ac-advanced-body">
+        <label>Activity cover image<input name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" /></label>
+        {data.cover && <p>Saved cover: {data.cover}</p>}
+        {checkboxGroup('required_skills', 'Required skills', data.skills)}
+        {checkboxGroup('aop_goal_ids', 'AOP goals with a campus commitment', data.goals)}
+        {data.departments.length > 0 &&
+          <fieldset><legend>Notify audience departments</legend>{data.departments.map(item =>
+            <label key={item}><input name="departments" type="checkbox" value={item} defaultChecked={data.values.departments?.includes(item)} /> {item}</label>)}</fieldset>}
         </div></details>
         <p className="ac-hint">Save a draft to finish later. Save for review opens a private preview before you publish.</p>
       </ActionForm>
@@ -1441,6 +1450,8 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
     const row = document.querySelector<HTMLElement>('.ev-mov-form[data-blocker="true"]');
     const reuse = document.querySelector<HTMLInputElement>('.ev-mov-form input[name=verify_proposal]')?.form?.querySelector('button');
     if (reuse) return focusStep(reuse);
+    const batch = document.querySelector<HTMLButtonElement>('.ev-drop button:enabled');
+    if (batch && row && postFileNames.has(row.dataset.evidenceKind || '')) return focusStep(batch);
     const upload = row?.querySelector<HTMLDetailsElement>('.ev-upload-choice');
     if (upload) upload.open = true;
     const target = upload?.querySelector('summary') || row?.querySelector('button') || row || document.getElementById('ev-mov-title');
