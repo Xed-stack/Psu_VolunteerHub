@@ -44,6 +44,8 @@ def test_public_details_are_read_only_and_do_not_disclose_consent_bodies(app, cl
 @pytest.mark.parametrize('role', ['volunteer', 'coordinator', 'director', 'admin'])
 def test_role_details_and_join_authorization(app, client, role):
     login(app, client, role)
+    listing = client.get('/opportunities')
+    assert (b'/opportunities/register/1?' in listing.data) == (role == 'volunteer')
     response = client.get('/opportunities/1')
     assert response.status_code == 200
     assert f'role-page--{role}' in response.get_data(as_text=True)
