@@ -170,3 +170,7 @@
 @media (max-width: 719px) {
   .ch-target { flex-direction: column; align-items: flex-start; }
 }
+
+.dh-table tbody tr { cursor: pointer; }
+.dh-table tbody tr:hover, .dh-table tbody tr:focus-within { background: #eff6ff; }
+.dh-campus-summary { cursor: auto; }
