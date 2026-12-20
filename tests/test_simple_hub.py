@@ -701,9 +701,14 @@ def test_confirm_with_evidence_is_atomic_and_cannot_repeat(app):
             uncovered_revision=[f'{first}:1', f'{second}:2'], document_reference='AUTH-1',
             shared_document=pdf('all.pdf'))).status_code == expected
     assert masterlist.status == 'confirmed' and masterlist.confirmation_reference == 'AUTH-1'
+    destination = director.get(path)
+    assert destination.status_code == 302 and f'record={masterlist.id}' in destination.location
+    assert 'call_id=' not in destination.location
     assert ApprovalRecord.query.count() == 2
     assert director.post(path + '/confirm', data={'confirmation_reference': 'again'}).status_code == 409
     assert WorkflowAction.query.filter_by(reference=masterlist.reference, stage='confirmed').count() == 1
+    coordinator = login(coordinator, app, 'coordinator_a')
+    assert f'call_id={call_id}' in coordinator.get(path).location
 
 
 def test_group_save_for_all_checks_exact_uncovered_revisions(app):

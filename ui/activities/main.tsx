@@ -1583,6 +1583,10 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       <div><div className="av-next-heading"><h3>{readiness.needs_action ? 'Next action' : 'Current status'}</h3><span className={`av-badge av-badge--${readiness.needs_action ? 'warning' : 'info'}`}>{nextIncomplete ? `Next incomplete: ${nextIncomplete}` : cancelled ? 'Read-only cancellation record' : readiness.ready ? readiness.attendance_open ? 'Ready to draft' : 'Report readiness checks passed' : 'Activity schedule'}</span></div><p>{readiness.needs_action ? 'Blocker: ' : ''}{readableRequirement(cancelled ? readiness.cancellation_reason || 'Cancelled activity · Excluded from reporting' : readiness.blocker)}</p>{cancelled && <p className="av-task-note">Cancelled activities cannot be published, edited, or included in campus reports.</p>}</div>
       {!cancelled && readiness.ended && readiness.section === 'attendance' && readiness.evidence_gaps.length > 0 && detail !== 'documents' &&
         <a className="ac-button ac-button--quiet" href={detailUrl('documents')}>Review evidence ({readiness.evidence_gaps.length})</a>}
+      {!cancelled && readiness.published && !readiness.ended && (detail === 'summary' || detail === 'documents') &&
+        readiness.section !== 'participants' && !readiness.report_url &&
+        <a className={readiness.needs_action ? 'ac-button ac-button--quiet' : 'ac-button'}
+          href={detailUrl('participants')}>Manage registrations</a>}
       {!cancelled && readiness.report_url ? <a className="ac-button" href={readiness.report_url}>{readiness.report_label}</a>
         : !cancelled && detail !== readiness.section && <a className="ac-button" href={detailUrl(readiness.section)}>{readiness.action}</a>}
       {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={focusEvidence}>Complete evidence</button>}

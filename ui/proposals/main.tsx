@@ -1225,6 +1225,9 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
   data: ProposalWorkspace; csrf: string; tabUrl: (tab: ProposalWorkspace['tab']) => string;
 }) {
   const selected = data.selected?.kind === 'masterlist' ? data.selected : null;
+  const nextReview = selected?.status === 'Confirmed'
+    ? data.rows.find(row => row.id !== selected.id && row.status === 'Endorsed')
+    : undefined;
   const openUrl = (url: string) => {
     const next = new URL(url, location.href);
     next.hash = 'director-masterlist-detail';
@@ -1268,7 +1271,12 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
         <p className="pc-mono">{selected.reference} · v{selected.version} <span className="pc-badge pc-badge--info">{selected.status}</span></p>
         <h2>{selected.campus} campus masterlist</h2>
         <p>{data.year} annual cycle · Endorsed by {selected.endorsed_by || 'Not recorded'}{selected.endorsed_on ? ` on ${formatDate(selected.endorsed_on)}` : ''}</p>
-      </div><a className="pc-button pc-button--secondary" href={tabUrl('masterlist')}>Back to masterlists</a></div>
+      </div><div className="pc-actions">
+        {nextReview && <a className="pc-button" href={openUrl(nextReview.url)}>
+          Review next masterlist · {nextReview.campus || nextReview.reference}
+        </a>}
+        <a className="pc-button pc-button--secondary" href={tabUrl('masterlist')}>Back to masterlists</a>
+      </div></div>
       <ol className="dm-progress" aria-label="Masterlist stages">
         <li>Draft prepared</li><li>Campus endorsed</li>
         <li aria-current={selected.status === 'Endorsed' ? 'step' : undefined}>Authorization mapping <small>{selected.coverage?.covered ?? 0} / {selected.coverage?.total ?? 0} covered</small></li>

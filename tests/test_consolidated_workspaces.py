@@ -539,7 +539,11 @@ def test_react_proposal_review_uses_existing_permissions_and_csrf(app):
     assert endorsed.json['selected']['review'] == {}
 
 
-def test_draft_activity_exposes_preview_before_publish(app):
+def test_draft_activity_exposes_preview_before_publish(app, monkeypatch):
+    from app.routes import api_v1_activities
+
+    start = db.session.get(Event, app.extra['draft_activity_id']).date
+    monkeypatch.setattr(api_v1_activities, 'local_now', lambda: start - timedelta(minutes=1))
     coordinator = login(app.test_client(), app, 'coordinator_a')
     response = coordinator.get('/api/v1/workspaces/activities?year=2026&record='
                                f'{app.extra["draft_activity_id"]}')
@@ -548,6 +552,10 @@ def test_draft_activity_exposes_preview_before_publish(app):
     assert response.json['selected']['status'].lower() == 'draft'
     assert workflow['preview_url'] and 'preview=1' in workflow['preview_url']
     assert workflow['publish_url']
+
+    monkeypatch.setattr(api_v1_activities, 'local_now', lambda: start)
+    at_start = coordinator.get(f'/api/v1/workspaces/activities?year=2026&record={app.extra["draft_activity_id"]}')
+    assert at_start.json['selected']['workflow']['publish_url'] is None
 
     director = login(app.test_client(), app, 'director')
     hidden = director.get('/api/v1/workspaces/activities?year=2026&record='

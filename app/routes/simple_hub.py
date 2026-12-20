@@ -953,8 +953,9 @@ def masterlist_detail(masterlist_id):
     masterlist = _owned(ProposalMasterlist, masterlist_id)
     if current_user.role == 'director' and masterlist.status not in ('endorsed', 'confirmed'):
         abort(404)
+    review_cycle = current_user.role == 'director' and masterlist.status == 'confirmed'
     return redirect(url_for('workspaces.annual', tab='masterlist', year=tracking.cycle_for(masterlist.call),
-                            call_id=masterlist.call_id, record=masterlist.id, view='react'))
+                            call_id=None if review_cycle else masterlist.call_id, record=masterlist.id, view='react'))
 
 
 @hub_bp.route('/masterlists/<int:masterlist_id>/endorse', methods=['POST'])
