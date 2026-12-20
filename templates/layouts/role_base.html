@@ -63,6 +63,11 @@
         </button>
         {% block header_context %}<div class="role-topbar__title"><strong>{% block header_title %}{{ ui_page_title }}{% endblock %}</strong><span>{% block header_subtitle %}{{ 'University Office' if current_user.role in ['director','admin'] else current_user.campus.name if current_user.campus else 'Campus Not Assigned' }}{% endblock %}</span></div>{% endblock %}
         <div class="role-topbar__actions">
+          <div id="form-jumps" role="group" aria-label="Form navigation" hidden>
+            <button type="button" data-jump="next">Next field</button>
+            <button type="button" data-jump="draft">Go to draft</button>
+            <button type="button" data-jump="action">Go to action</button>
+          </div>
           <a
             class="icon-button notification-bell"
             href="{{ url_for('notifications.list_notifications') }}"
@@ -139,6 +144,7 @@
     <script
       src="{{ url_for('static', filename='scripts/first-use-tour.js') }}"
     ></script>
+    <script src="{{ url_for('static', filename='scripts/workflow-navigation.js') }}"></script>
     {% block scripts %}{% endblock %}
     {% include 'partials/session_idle.html' %}
   <script src="{{ url_for('static', filename='scripts/workspace.js') }}"></script>

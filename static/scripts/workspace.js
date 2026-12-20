@@ -44,6 +44,7 @@
     }
   });
   document.querySelectorAll('form').forEach(form => {
+    form.dataset.workspaceValidation = '';
     const clearError = input => {
       if (!input.dataset.inlineError || !input.validity.valid) return;
       document.getElementById(input.dataset.inlineError)?.remove();

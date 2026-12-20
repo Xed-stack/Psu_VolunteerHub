@@ -1,4 +1,36 @@
 #roleSidebar .navlink[aria-current="page"] svg { color: #fac123; }
+#main-content .workflow-error {
+  display: block;
+  color: #a12020;
+  font-size: 14px;
+  line-height: 1.4;
+}
+#form-jumps, #form-jumps [hidden] { display: none; }
+@media screen and (min-width: 1024px) {
+  #form-jumps:not([hidden]) { display: flex; gap: 6px; }
+  #form-jumps button {
+    display: grid;
+    align-content: center;
+    min-height: 44px;
+    padding: 4px 10px;
+    border: 1px solid #8398b4;
+    border-radius: 8px;
+    background: white;
+    color: #003977;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+  }
+  #form-jumps button:hover { background: #edf5ff; }
+  #main-content .workflow-jump-target:focus,
+  #form-jumps button:focus-visible,
+  #main-content :is(form:has(.workflow-actions, .dm-evidence-actions, .dm-group-submit, .join-actions, .drr-form-footer), .workflow-actions) :focus-visible {
+    outline: 3px solid #045eac;
+    outline-offset: 3px;
+  }
+}
 #roleSidebar .navlink[aria-current="page"] .navlink__label {
   color: #fff;
 }
