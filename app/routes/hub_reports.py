@@ -767,7 +767,8 @@ def _apply_save_results(report, form):
             abort(409, description='Attendance or the included activities changed. Review the volunteer count and enter the reportable total before saving.')
     supporting = {key: form.get(f'evidence_source.{key}') for key in actual if form.get(f'evidence_source.{key}')}
     if supporting:
-        current = reports.supporting_suggestions(report, reports.draft_inputs(report)[0])
+        current = reports.supporting_suggestions(report, reports.draft_inputs(report)[0],
+                                                 include_saved=bool(report.replaces_id))
         if any(key not in current or current[key]['source_id'] != source or current[key]['value'] != actual[key]
                for key, source in supporting.items()):
             abort(409, description='The verified activity evidence changed. Review the suggested results before saving.')

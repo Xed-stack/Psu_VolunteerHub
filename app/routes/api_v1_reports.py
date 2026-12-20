@@ -235,8 +235,22 @@ def workspace_reports():
                             if actual.get(key) is None or not str(actual[key]).strip()}
                 parsed = {}
                 selected_row['terminal_items'] = hub_reports.terminal_item_suggestions(selected, files, parsed)
-                terminal = hub_reports.terminal_actual_suggestion(selected, files, parsed) if unfilled else None
-                supporting = hub_reports.supporting_suggestions(selected, files)
+                previous = db.session.get(HubReport, selected.replaces_id) if selected.replaces_id else None
+                terminal = hub_reports.terminal_actual_suggestion(selected, files, parsed) if unfilled or previous else None
+                supporting = hub_reports.supporting_suggestions(selected, files, include_saved=bool(previous))
+                if previous and previous.campus_id == selected.campus_id:
+                    original = (previous.frozen or {}).get('actual') or previous.actual or {}
+                    options = {key: dict(value=row['value'], label=row['label'], source_id=row['source_id'],
+                                         source_field=f'evidence_source.{key}') for key, row in supporting.items()}
+                    for key, value in (terminal or {}).get('values', {}).items():
+                        if key in options and str(options[key]['value']) != str(value):
+                            options.pop(key)
+                        else:
+                            options[key] = dict(value=value, label=terminal['label'], source_id=terminal['source_id'],
+                                                source_field=f'terminal_actual_source.{key}')
+                    selected_row['correction'] = dict(original=original, options=options)
+                supporting = {key: row for key, row in supporting.items()
+                              if actual.get(key) is None or not str(actual[key]).strip()}
                 if terminal:
                     values = {key: value for key, value in terminal['values'].items() if key in unfilled}
                     for key in values:

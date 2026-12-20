@@ -7,6 +7,7 @@ import { DirectorConsolidation, type ConsolidationUI } from './DirectorConsolida
 import { useInlineNavigation } from '../shared/useInlineNavigation';
 import { CoordinatorReports } from './CoordinatorReports';
 import './coordinator.css';
+import { correctionPresets } from './correctionPresets';
 import { DirectorReportReview } from './DirectorReportReview';
 import { DirectorReportsBoard, type DirectorDirectory } from './DirectorReportsBoard';
 import { additionalActualResults, expectedValue, reasonFieldId, resultRows } from './EndorsementSummary';
@@ -31,6 +32,7 @@ export type ReportSelection = Report & {
   requirements?: ActivityRequirement[];
   expected_defaults?: Record<string, string>; recorded_present?: number | null;
   reported_volunteer_suggestion?: number | null;
+  correction?: { original: Record<string, string | number>; options: Record<string, { value: string; label: string; source_id: string; source_field: string }> };
   supporting_suggestions?: Record<string, { value: string; source_id: string; label: string; kind: string }>;
   terminal_items?: Record<number, { source_id: string; label: string; role?: 'conducted' | 'participated'; encounters?: number }>;
   terminal_actual_suggestion?: { source_id: string; label: string; values: Record<string, string> };
@@ -612,9 +614,14 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
   const actual = [...resultRows.map(([, , key]) => key), ...additionalActualResults.map(([, key]) => key)];
   const volunteerSuggestion = report.reported_volunteer_suggestion;
   const terminalActual = report.terminal_actual_suggestion;
+  const requested = correctionPresets.filter(p => report.correction && report.return_reason?.includes(p.note));
+  const targets = requested.filter(p => p.field).map(p => p.field.slice('actual.'.length));
+  const focused = targets.length > 0 && targets.length === requested.length;
+  const optional = (label: string, content: React.ReactNode) => focused
+    ? <details className="cr-other"><summary>{label}</summary>{content}</details> : content;
   const labels = (key: string) => key.replaceAll('_', ' ').replace(/\b\w/g, value => value.toUpperCase());
   return <div className="reports-edit-stack">
-    <section id="cr-forms" className="reports-panel" tabIndex={-1}><h3>Supplied forms</h3>
+    {optional('Supplied forms', <section id="cr-forms" className="reports-panel" tabIndex={-1}><h3>Supplied forms</h3>
       <p>{report.scope === 'quarterly'
         ? 'Before endorsement, choose Required or Not applicable for every form. Give a reason for each decision and attach each required document.'
         : 'Give a reason for each form decision and attach each required document.'}</p>
@@ -662,63 +669,90 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
         })}
         <button className="reports-button" type="submit">Save form decisions</button>
       </form>
-    </section>
+    </section>)}
     <section id="cr-results" className="reports-panel" tabIndex={-1}><h3>Expected and actual results</h3>
       <p>Complete expected and actual beneficiaries, beneficiary groups, volunteers, services, and outcomes before endorsing a quarterly report. Enter N/A where a measure does not apply. Attendance records presence; it does not measure impact, satisfaction, or service hours.</p>
       <form method="post" action={report.actions.results}>
         <input type="hidden" name="csrf_token" value={csrf} />
-        <fieldset><legend>Expected</legend>
+        {optional('Expected results', <fieldset><legend>Expected</legend>
           {report.scope === 'quarterly' && <p>Review the suggested values before saving. Blank fields need your input.</p>}
           {sources.length > 0 && expected.some(key => defaults[key] && report.expected[key] == null) &&
             <p className="cr-source-note"><strong>Proposal sources</strong> · {sources.slice(0, 3).join(' · ')}
               {sources.length > 3 ? ` · ${sources.length - 3} more` : ''}. Each proposal counts once.</p>}
           {expected.map(key => <label key={key}>{labels(key)}
           <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={expectedValue(report, key)} />
-          {report.expected[key] == null && defaults[key] && <small>Suggested from the included proposals</small>}</label>)}</fieldset>
+          {report.expected[key] == null && defaults[key] && <small>Suggested from the included proposals</small>}</label>)}</fieldset>)}
         {volunteerSuggestion != null && <input type="hidden" name="volunteer_attendance_suggestion" defaultValue={volunteerSuggestion} />}
         <fieldset><legend>Actual</legend>
           {terminalActual && <p id="cr-terminal-actual-source" className="cr-source-note">
             <strong>Suggested from verified terminal report</strong>{' · '}{terminalActual.label}. Review or edit the suggested results.
           </p>}
-          {actual.map(key => {
-            const suggestVolunteer = key === 'reported_volunteers' && volunteerSuggestion != null;
-            const terminalValue = terminalActual?.values[key];
-            const evidence = report.supporting_suggestions?.[key];
-            const sourceField = evidence ? `evidence_source.${key}` : suggestVolunteer ? 'volunteer_attendance_suggestion'
-              : terminalValue ? `terminal_actual_source.${key}` : '';
-            const saved = String(report.actual[key] ?? '');
-            const initial = saved.trim() ? saved : evidence?.value ?? terminalValue ?? (suggestVolunteer ? String(volunteerSuggestion) : '');
-            return <React.Fragment key={key}><label>{labels(key)}
-              {evidence && <input type="hidden" name={sourceField} defaultValue={evidence.source_id} />}
-              {terminalValue && <input type="hidden" name={sourceField} defaultValue={terminalActual?.source_id} />}
-              <input name={`actual.${key}`} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)}
-                defaultValue={initial}
-                aria-describedby={evidence ? `cr-source-${key}` : suggestVolunteer ? 'cr-volunteer-source' : terminalValue ? 'cr-terminal-actual-source' : undefined}
-                onChange={sourceField ? event => {
-                  const source = event.currentTarget.form?.elements.namedItem(sourceField);
-                  if (source instanceof HTMLInputElement) source.value = '';
-                } : undefined} />
-              {evidence && <small id={`cr-source-${key}`}>Suggested from verified {report.form_labels[evidence.kind].toLowerCase()} ({evidence.label}).</small>}
-              {suggestVolunteer && <small id="cr-volunteer-source">Closed volunteer attendance recorded {volunteerSuggestion} present. Edit if your reportable total differs.</small>}
-            </label>
-            {key === 'recommendations' && report.items.map(item => item.impact_review_date &&
-              <ImpactReview key={item.id} item={item} />)}
-            </React.Fragment>;
+          {[true, false].map(target => {
+            const keys = actual.filter(key => targets.includes(key) === target);
+            if (!keys.length) return null;
+            const fields = keys.map(key => {
+              const suggestVolunteer = key === 'reported_volunteers' && volunteerSuggestion != null;
+              const terminalValue = terminalActual?.values[key];
+              const evidence = report.supporting_suggestions?.[key];
+              const option = target ? report.correction?.options[key] : undefined;
+              const sourceField = evidence ? `evidence_source.${key}` : suggestVolunteer ? 'volunteer_attendance_suggestion'
+                : terminalValue ? `terminal_actual_source.${key}` : option?.source_field || '';
+              const saved = String(report.actual[key] ?? '');
+              const initial = saved.trim() ? saved : evidence?.value ?? terminalValue ?? (suggestVolunteer ? String(volunteerSuggestion) : '');
+              const original = String(report.correction?.original[key] ?? '');
+              const offer = option && option.value !== initial && option.value !== original;
+              return <React.Fragment key={key}><div className={target ? 'cr-compare' : undefined}>
+                {target && <div><strong>Returned v{report.replaces_version}</strong><p>{original || 'Blank'}</p></div>}
+                <label>{target ? 'Corrected ' + labels(key).toLowerCase() : labels(key)}
+                {offer && <input type="hidden" name={sourceField} data-correction-source={option.source_id} defaultValue="" />}
+                {evidence && <input type="hidden" name={sourceField} defaultValue={evidence.source_id} />}
+                {terminalValue && <input type="hidden" name={sourceField} defaultValue={terminalActual?.source_id} />}
+                <input name={`actual.${key}`} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)}
+                  defaultValue={initial}
+                  aria-describedby={evidence ? `cr-source-${key}` : suggestVolunteer ? 'cr-volunteer-source' : terminalValue ? 'cr-terminal-actual-source' : undefined}
+                  onChange={sourceField ? event => {
+                    const source = event.currentTarget.form?.elements.namedItem(sourceField);
+                    if (source instanceof HTMLInputElement) source.value = '';
+                  } : undefined} />
+                {evidence && <small id={`cr-source-${key}`}>Suggested from verified {report.form_labels[evidence.kind].toLowerCase()} ({evidence.label}).</small>}
+                {suggestVolunteer && <small id="cr-volunteer-source">Closed volunteer attendance recorded {volunteerSuggestion} present. Edit if your reportable total differs.</small>}
+              </label>
+              {offer &&
+                <div className="cr-evidence-option"><strong>Verified evidence</strong> {option.label}
+                  <p>{option.value}</p>
+                  <button type="button" className="reports-button" onClick={event => {
+                    const input = event.currentTarget.form?.elements.namedItem(`actual.${key}`);
+                    if (!(input instanceof HTMLInputElement)) return;
+                    if (input.value !== original && input.value && !window.confirm('Replace your edited value with the verified result?')) return;
+                    const marker = input.form?.elements.namedItem(sourceField);
+                    if (!(marker instanceof HTMLInputElement)) return;
+                    marker.value = option.source_id;
+                    input.value = option.value;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    input.focus();
+                  }}>Use verified {labels(key).toLowerCase()}</button>
+                </div>}
+              </div>
+              {key === 'reported_volunteers' && volunteerSuggestion == null && report.recorded_present != null && <button type="button" className="reports-button" onClick={event => {
+                const field = event.currentTarget.form?.elements.namedItem('actual.reported_volunteers');
+                if (field instanceof HTMLInputElement) {
+                  if (field.value.trim() && !window.confirm('Replace the current reported volunteer count with the attendance total?')) return;
+                  field.value = String(report.recorded_present);
+                  field.dispatchEvent(new Event('input', { bubbles: true }));
+                  field.focus();
+                }
+              }}>Use attendance total ({report.recorded_present})</button>}
+              {key === 'recommendations' && report.items.map(item => item.impact_review_date &&
+                <ImpactReview key={item.id} item={item} />)}
+              </React.Fragment>;
+            });
+            return <React.Fragment key={String(target)}>{target ? fields : optional('Other actual results', fields)}</React.Fragment>;
           })}
         </fieldset>
-        {volunteerSuggestion == null && report.recorded_present != null && <button type="button" className="reports-button" onClick={event => {
-          const field = event.currentTarget.form?.elements.namedItem('actual.reported_volunteers');
-          if (field instanceof HTMLInputElement) {
-            if (field.value.trim() && !window.confirm('Replace the current reported volunteer count with the attendance total?')) return;
-            field.value = String(report.recorded_present);
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-            field.focus();
-          }
-        }}>Use {report.recorded_present} present records as reported volunteers</button>}
         <button className="reports-button" type="submit">Save results</button>
       </form>
     </section>
-    <section className="reports-panel"><h3>Included activities and indicators</h3>
+    {optional('Included activities and indicators', <section className="reports-panel"><h3>Included activities and indicators</h3>
       {report.items.length ? <ul className="reports-edit-items">{report.items.map(item => {
         const suggestion = report.terminal_items?.[item.id];
         return <li key={item.id}>
@@ -745,7 +779,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
           <button className="reports-button reports-button--quiet" type="submit">Save activity</button>
         </form>
       </li>; })}</ul> : <p className="reports-empty">No activities are included in this report.</p>}
-    </section>
+    </section>)}
     {report.items.length > 0 && <section id="cr-exclusions" className="reports-panel"><h3>Activity exclusions</h3>
       <form method="post" action={report.actions.exclusions}>
         <input type="hidden" name="csrf_token" value={csrf} />

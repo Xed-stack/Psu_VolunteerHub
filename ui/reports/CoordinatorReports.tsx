@@ -222,6 +222,9 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
           const prefix = name.startsWith('evidence_source.') ? 'evidence_source.' : 'terminal_actual_source.';
           if (!name.startsWith(prefix)) continue;
           const current = form.elements.namedItem(name);
+          if (source && current instanceof HTMLInputElement && current.dataset.correctionSource === source) {
+            current.value = source;
+          }
           if (source && (!(current instanceof HTMLInputElement) || current.value !== source)) {
             fields.delete(`actual.${name.slice(prefix.length)}`);
           } else if (current instanceof HTMLInputElement && !source) {
@@ -551,7 +554,10 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
               field?.scrollIntoView({ block: 'center' });
             }}>Edit {item.label.toLowerCase()}</button>)}
           <a className="cr-button" href="#cr-results">Edit results</a>
-          <a className="cr-button" href="#cr-forms">Edit attachments</a>
+          <a className="cr-button" href="#cr-forms" onClick={() => {
+            const details = root.current?.querySelector('#cr-forms')?.closest('details');
+            if (details) details.open = true;
+          }}>Edit attachments</a>
         </div>}
       </section>}
       {status(report)==='returned' && <div className="cr-notice"><p>This returned version is read-only. Open a private correction draft and endorse it after reviewing your changes.</p>{report.revised_draft ? <a className="cr-button cr-primary" href={link(report.revised_draft.id)}>Open correction draft (v{report.revised_draft.version})</a> : report.actions.revise && mutation(report.actions.revise, 'Start correction')}</div>}

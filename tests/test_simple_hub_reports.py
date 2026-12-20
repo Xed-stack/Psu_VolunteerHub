@@ -210,6 +210,23 @@ def test_verified_terminal_pdf_suggests_only_clear_blank_actuals(app):
     assert report.actual['beneficiaries'] == '15'
 
     decision.document = {'milestone_id': milestone.id, 'verified_at': '2026-11-12T08:00:00'}
+    prior = make_report(app, version=3, status='returned', events=[event])
+    prior.frozen = {'actual': {'services': 'Original wording'}}
+    revised = make_report(app, version=4, source=prior, events=[event])
+    correction_url = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={revised.id}'
+    draft = client.get(correction_url).json['selected']
+    assert draft['actual']['services'] == 'Health outreach'
+    assert draft['correction']['original']['services'] == 'Original wording'
+    assert draft['correction']['options']['services']['value'] == 'Reading workshops'
+    correction_data = {'actual.services': 'Reading workshops', 'terminal_actual_source.services': source}
+    correction_save = f'/hub/reports/{revised.id}/results'
+    assert client.post(correction_save, data=correction_data, headers=headers).status_code == 200
+    verified = decision.document
+    decision.document = dict(verified, correction_requested_at='2026-11-13T08:00:00')
+    db.session.commit()
+    assert client.post(correction_save, data=correction_data, headers=headers).status_code == 409
+    assert 'services' not in client.get(correction_url).json['selected']['correction']['options']
+    decision.document = verified
     second = make_event(app, title='Second activity')
     group = make_report(app, version=2, events=[event, second])
     assert reports.terminal_actual_suggestion(group) is None
