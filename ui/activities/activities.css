@@ -54,6 +54,14 @@
 .ac-field-review ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; }
 .ac-field-review button { min-height: 44px; text-align: left; padding: 0; background: transparent; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ac-compare :is(a, summary, button, input, textarea, select):focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.ac-compose-actions .ac-review-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  flex: 1 1 100%;
+}
+.ac-compose-actions .ac-review-check input { flex: none; }
 .ac-compare .ac-compose-form { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 .ac-compare .ac-advanced-body { grid-template-columns: minmax(0, 1fr); }
 .ac-compare .ac-compose-form :is(label, input:not([type=checkbox]), textarea, select) { min-width: 0; max-width: 100%; }

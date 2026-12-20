@@ -933,6 +933,8 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
     suggested: string[];
   }>({ checks: [], fromProposal: [], suggested: [] });
   const { checks, fromProposal } = reviewFields;
+  const next = checks[0];
+  const needsDetails = next && next.field.getAttribute('name') !== 'proposal_reviewed';
   const review = useCallback(() => {
     const form = editor.current?.querySelector('form');
     if (!form) return;
@@ -1089,8 +1091,14 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
       </div>
       <p role="status" className="ac-hint">{backup}</p>
       <ActionForm action={data.action} csrf={csrf} allowDraft label="Save for review"
-        nextStep={checks.length > 0 && <button type="button" className="workflow-next"
-          onClick={() => focusStep(checks[0].field)}>Next: {checks[0].label}</button>} className="activities-reference-form ac-compose-form"
+        nextStep={<>
+          {needsDetails && <button type="button" className="workflow-next"
+            onClick={() => focusStep(next.field)}>Next: {next.label}</button>}
+          <label className="ac-review-check">
+            <input type="checkbox" name="proposal_reviewed" value="yes" required />
+            I checked the posting details against the approved proposal.
+          </label>
+        </>} className="activities-reference-form ac-compose-form"
         onSaved={() => writeTabDraft(saved.recovery_key)}>
         <input type="hidden" name="proposal_id" value={data.proposal_id} />
         <input type="hidden" name="proposal_version" value={data.proposal_version} />
@@ -1165,7 +1173,6 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
           <input type="hidden" name="expected_partner_participants" value="" /></>}
         {data.capture_checks.map(key => <label key={key}><input type="checkbox" name="capture_confirmed" value={key} required />
           I checked {key.replaceAll('_', ' ')} against the approved proposal.</label>)}
-        <label><input type="checkbox" name="proposal_reviewed" value="yes" required /> I checked the posting details against the approved proposal.</label>
         </div></details>
         <details className="ac-advanced"><summary>Additional details · Cover, skills, annual goals and audience</summary>
         <div className="ac-advanced-body">
