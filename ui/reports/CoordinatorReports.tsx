@@ -1,5 +1,5 @@
 import { focusStep } from '../shared/focusStep';
-import { correctionPresets } from './correctionPresets';
+import { correctionPresets, focusCorrection } from './correctionPresets';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SelectEligible } from '../shared/SelectEligible';
 import { Figures } from './Reconciliation';
@@ -279,8 +279,8 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       ? '#cr-activities' : '.cr-detail';
     const firstRequest = requested.find(item => item.field);
     const correction = editable && firstRequest
-      ? root.current?.querySelector<HTMLElement>(`[name="${firstRequest.field}"]`) : null;
-    if (correction) return focusStep(correction);
+      ? root.current?.querySelector<HTMLInputElement>(`[name="${firstRequest.field}"]`) : null;
+    if (correction && firstRequest) return focusCorrection(correction, report.correction?.original[firstRequest.field.slice('actual.'.length)]);
     const section = root.current?.querySelector<HTMLElement>(destination);
     if (!section) return;
     if (editable && report.impact_suggestion?.automatic && !source && !location.hash
@@ -572,8 +572,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
           {requested.filter(item => item.field).map(item =>
             <button type="button" className="cr-button" key={item.field} onClick={() => {
               const field = root.current?.querySelector<HTMLInputElement>(`[name="${item.field}"]`);
-              field?.focus({ preventScroll: true });
-              field?.scrollIntoView({ block: 'center' });
+              if (field) focusCorrection(field, report.correction?.original[item.field.slice('actual.'.length)]);
             }}>Edit {item.label.toLowerCase()}</button>)}
           <a className="cr-button" href="#cr-results">Edit results</a>
           <a className="cr-button" href="#cr-forms" onClick={() => {

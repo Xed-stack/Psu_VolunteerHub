@@ -7,7 +7,7 @@ import { DirectorConsolidation, type ConsolidationUI } from './DirectorConsolida
 import { useInlineNavigation } from '../shared/useInlineNavigation';
 import { CoordinatorReports } from './CoordinatorReports';
 import './coordinator.css';
-import { correctionPresets } from './correctionPresets';
+import { correctionPresets, focusCorrection } from './correctionPresets';
 import { DirectorReportReview } from './DirectorReportReview';
 import { DirectorReportsBoard, type DirectorDirectory } from './DirectorReportsBoard';
 import { additionalActualResults, expectedValue, reasonFieldId, resultRows } from './EndorsementSummary';
@@ -792,9 +792,10 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
             <strong>Suggested from verified terminal report</strong>{' · '}{terminalActual.label}. Review or edit the suggested results.
           </p>}
           {[true, false].map(target => {
-            const keys = orderedActual.filter(key => targets.includes(key) === target);
+            const keys = target ? targets.filter(key => orderedActual.includes(key)) : orderedActual.filter(key => !targets.includes(key));
             if (!keys.length) return null;
-            const fields = keys.map(key => {
+            const fields = keys.map((key, index) => {
+              const nextKey = target && keys[index + 1];
               const suggestVolunteer = key === 'reported_volunteers' && volunteerSuggestion != null;
               const terminalValue = terminalActual?.values[key];
               const evidence = report.supporting_suggestions?.[key];
@@ -878,6 +879,10 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                   }}>Use verified {labels(key).toLowerCase()}</button>}
                 </div>}
               </div>
+              {nextKey && <button type="button" className="reports-button" onClick={event => {
+                const field = event.currentTarget.form?.elements.namedItem(`actual.${nextKey}`);
+                if (field instanceof HTMLInputElement) focusCorrection(field, report.correction?.original[nextKey]);
+              }}>Next request · {labels(nextKey).toLowerCase()}</button>}
               {key === 'reported_volunteers' && volunteerSuggestion == null && report.recorded_present != null && <button type="button" className="reports-button" onClick={event => {
                 const field = event.currentTarget.form?.elements.namedItem('actual.reported_volunteers');
                 if (field instanceof HTMLInputElement) {

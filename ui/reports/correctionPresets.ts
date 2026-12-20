@@ -1,3 +1,12 @@
+import { focusStep } from '../shared/focusStep';
+
+export function focusCorrection(input: HTMLInputElement, original: unknown) {
+  focusStep(input);
+  if (input.value && input.value === String(original ?? '') && window.matchMedia('(min-width: 1024px)').matches) {
+    input.select();
+  }
+}
+
 export const correctionPresets = [
   { label: 'Services delivered', note: 'Specify the services delivered and describe each one.', field: 'actual.services' },
   { label: 'Beneficiary count', note: 'Reconcile the beneficiary count with the verified evaluation.', field: 'actual.beneficiaries' },
