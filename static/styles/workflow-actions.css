@@ -223,3 +223,11 @@ body .ac-form-card .ac-field-review button:focus-visible { outline: 3px solid #0
     justify-content: flex-end;
   }
 }
+
+body .ev-batch.ev-drop {
+  border: 2px dashed #4b6891;
+  background: #f3f6fb;
+  padding: 14px;
+  color: #001a41;
+}
+body .ev-batch.ev-drop:focus-within { border-color: #00408b; }

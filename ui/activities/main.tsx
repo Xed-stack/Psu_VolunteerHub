@@ -1605,6 +1605,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<Record<string, File>>({});
   const [unassigned, setUnassigned] = useState<File[]>([]);
+  const [batchWarning, setBatchWarning] = useState('');
   const batchPicker = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const savingFiles = useRef(false);
@@ -1739,6 +1740,9 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const primary = reviews.find(row => row.kind === 'terminal_report') || reviews[0];
 
   function stageBatch(files: File[]) {
+    if (!files.length || savingFiles.current || saved.length) return;
+    const matched: Record<string, File> = {};
+    const duplicates = new Set<string>();
     const matches = files.map(file => {
       const name = file.name.toLowerCase().replace(/\.[^.]+$/, '').replace(/[^a-z0-9]+/g, ' ');
       const kinds = [...postFileNames].filter(([, pattern]) => pattern.test(name));
@@ -1746,12 +1750,26 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
     });
     const unresolved = files.filter((file, index) => {
       const kind = matches[index];
-      if (!kind || pending[kind] || !missing.some(row => row.kind === kind) ||
-          matches.indexOf(kind) !== matches.lastIndexOf(kind)) return true;
+      if (kind && (pending[kind] || matches.indexOf(kind) !== matches.lastIndexOf(kind) ||
+          !missing.some(row => row.kind === kind))) {
+        duplicates.add(evidenceLabel(kind));
+        return true;
+      }
+      if (!kind) return true;
+      matched[kind] = file;
       choose(kind, file);
       return false;
     });
     setUnassigned(previous => [...previous, ...unresolved]);
+    setBatchWarning(duplicates.size ? 'Multiple files for ' + [...duplicates].join(', ') + '. Choose one per form.' : '');
+    const clearNames = files.every(file =>
+      /\.(pdf|docx)$/i.test(file.name) && file.size > 0 &&
+      /\b(volunteer evaluation|post (activity )?evaluation|client (satisfaction )?survey|terminal report)\b/i
+        .test(file.name.replace(/[^a-z0-9]+/gi, ' ')));
+    if (clearNames && !count && !unassigned.length && !unresolved.length) {
+      void saveFiles(matched);
+    }
+    requestAnimationFrame(() => focusStep(uploadForm.current));
   }
   const canReview = (role === 'director' || role === 'admin') && selected.status !== 'cancelled' && !ended;
   const EvidenceContext = role === 'coordinator' ? 'details' : 'div';
@@ -1790,16 +1808,23 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             <div className="ev-panel-head"><div><h3 id="ev-mov-title" tabIndex={-1}>{role === 'coordinator' ? 'Documents & evidence' : 'Means of Verification (MOVs)'}</h3>
               <p>{role === 'coordinator' ? 'Required evidence completeness is evaluated per requirement, not by raw file count.' : 'Versioned uploads. Form applicability is decided per activity with a reason.'}</p></div>
               <span className="ev-tag">{docs.length} uploaded</span></div>
-            {missing.length > 1 && data.upload_url && !saved.length && <div className="ev-batch">
+            {missing.length > 0 && data.upload_url && !saved.length && <div className="ev-batch ev-drop"
+              onDragOver={event => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = saving ? 'none' : 'copy';
+              }}
+              onDrop={event => {
+                event.preventDefault();
+                stageBatch(Array.from(event.dataTransfer.files));
+              }}>
               <input hidden type="file" multiple ref={batchPicker} accept=".jpg,.jpeg,.png,.webp,.pdf,.docx"
                 aria-label="Post-activity files" onChange={event => {
                   stageBatch(Array.from(event.currentTarget.files || []));
-                  requestAnimationFrame(() => focusStep(uploadForm.current));
                   event.currentTarget.value = '';
                 }} />
               <button type="button" className="ac-button" disabled={saving || missing.every(row => pending[row.kind])}
                 onClick={() => batchPicker.current?.click()}>Choose post-activity files</button>
-              <small>Choose several files together. Check the form matched to each filename before saving.</small>
+              <small>Drop files here or use the button. Clearly named PDF and DOCX forms save automatically. Review each file before verification.</small>
             </div>}
             {!count && !saving && !saved.length && !unassigned.length && reviews.length > 1 &&
               <form className="ev-batch ev-review" method="post" action={primary.verify_url} aria-label="Verify post-activity files">
@@ -1888,10 +1913,11 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             </UploadSection>}
             <div role="status">{saving && pending.terminal_report && pending.terminal_report === firstTerminalFile.current
               ? `Uploading ${pending.terminal_report.name}…` : ''}</div>
-            {canUpload && (count > 0 || unassigned.length > 0 || saving || saved.length > 0) && <form ref={uploadForm} className="ev-batch" method="post" aria-label="Save selected documents"
+            {canUpload && (count > 0 || unassigned.length > 0 || saving || saved.length > 0) && <form ref={uploadForm} className="ev-batch" method="post" tabIndex={-1} aria-label="Save selected documents"
               onSubmit={event => { event.preventDefault(); if (!unassigned.length) void saveFiles(pending); }}
               data-managed-dirty="true" data-inline-dirty={count + unassigned.length > 0} aria-busy={saving}>
-              {unassigned.length > 0 && <p role="status">Choose a missing form for each unmatched file or remove it.</p>}
+              {unassigned.length > 0 && <p role="status">{batchWarning || 'Choose a missing form for each unmatched file or remove it.'}</p>}
+              {saving && <p role="status">Saving files for review…</p>}
               {unassigned.map((file, i) => <div key={i}>
                 <label>{file.name} <select disabled={saving} value="" onChange={event => {
                   choose(event.currentTarget.value, file);
