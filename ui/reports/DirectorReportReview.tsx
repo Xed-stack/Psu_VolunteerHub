@@ -253,14 +253,15 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <p>{returned ? 'These findings belong to the returned frozen version. Corrections are saved in a revised Coordinator draft.' : count ? 'Inspect the recorded findings before including this version in a University Consolidation Package.' : 'No unresolved saved findings are recorded on this version. Current activity checks are shown separately below.'}</p>
             {count > 0 && <><h3>{returned ? 'Findings recorded at return' : 'Recorded unresolved findings'}</h3><ul className="drr-checks">{findings.map((finding, index) => <li className="is-error" key={index}>
               <span aria-hidden="true">ⓘ</span><div>{finding.label}<a href={finding.href}>{finding.link_label}</a></div></li>)}</ul></>}
-            <details key={selected.id} open={!count} className="drr-completed">
+            <details key={selected.id} className="drr-completed">
               <summary>Completed checks ({selected.checks.length})</summary><ul className="drr-checks">{selected.checks.map((check, index) => <li className="is-success" key={index}>
               <span aria-hidden="true">✓</span><div>{check.label}<a href={check.href}>{check.link_label}</a></div></li>)}</ul>
             {!selected.checks.length && <p>No completed checks were saved with this version.</p>}
             </details>
-          </section><section className="drr-subpanel drr-history"><div className="drr-section-head"><h2>Prior decisions</h2><small>Preserved version log</small></div>
+          </section><section className="drr-subpanel drr-history"><details key={selected.id} className="drr-completed">
+            <summary>Prior decisions ({selected.history.length})</summary>
             {selected.history.length ? <ol>{selected.history.map(entry => <li key={entry.id}><div><strong>v{entry.version} · {entry.label}</strong><time>{date(entry.recorded_at, true)}</time></div>
-              <p>{entry.actor} · {entry.reason || entry.note}</p></li>)}</ol> : <p>No prior decisions are recorded.</p>}</section></div>
+              <p>{entry.actor} · {entry.reason || entry.note}</p></li>)}</ol> : <p>No prior decisions are recorded.</p>}</details></section></div>
         </section>
         {returned ? <section className="drr-panel"><div className="drr-section-head"><h2>Saved Director decision (Read-only)</h2><Badge tone="warning">Returned for correction</Badge></div>
           <p>This frozen campus version has been returned for correction. Consolidation and repeat-return actions are closed for this version.</p>
@@ -306,14 +307,19 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <tbody>{selected.activities.map(activity => <tr key={activity.id}>
               <th scope="row" className="drr-ref">{display(activity.reference)}</th><td><strong>{display(activity.title)}</strong><small>{display(activity.unit)}</small></td>
               <td>Frozen recorded presence: {display(activity.recorded_present)}<br />Current roster: {display(activity.current?.roster)}<br />Current presence: {display(activity.current?.present)}</td>
-              <td>{activity.evidence.length ? activity.evidence.map(evidence => <div key={evidence.kind}>{evidence.label}: {display(evidence.name)}{evidence.version != null ? ` · v${evidence.version}` : ''} (Saved reference)</div>) : 'No evidence references recorded in this snapshot.'}
+              <td>{activity.evidence.length ? <details className="drr-files" key={selected.id}
+                open={!activity.current || !!activity.current.evidence_gaps.length || !!activity.current.unrecorded || activity.current.present !== activity.recorded_present}>
+                <summary>Saved files ({activity.evidence.length})</summary>
+                {activity.evidence.map(evidence => <div key={evidence.kind}>{evidence.label}: {display(evidence.name)}{evidence.version != null ? ` · v${evidence.version}` : ''} (Saved reference)</div>)}</details> : 'No evidence references recorded in this snapshot.'}
                 <small>Per-activity applicability reasons were not stored in this snapshot.</small></td>
               <td>{activity.current ? <><Badge tone={activity.current.unrecorded || activity.current.evidence_gaps.length ? 'warning' : 'success'}>{activity.current.unrecorded || activity.current.evidence_gaps.length ? 'Current checks need attention' : 'Current checks satisfied'}</Badge>
                 {activity.current.unrecorded > 0 && <p>{activity.current.unrecorded} attendance outcomes not recorded.</p>}{activity.current.evidence_gaps.map(gap => <p key={gap}>{gap}</p>)}
                 {activity.current.present !== activity.recorded_present && <p>Current presence differs from the saved snapshot. Inspect records before drawing a conclusion.</p>}</> : <Badge>Current record unavailable</Badge>}
                 {activity.attendance_url && <a href={activity.attendance_url}>Open current attendance</a>}{activity.activity_url && <a href={activity.activity_url}>Open current activity record</a>}</td>
             </tr>)}{!selected.activities.length && <tr><td colSpan={5}>No activity-level details were stored in this snapshot.</td></tr>}</tbody></table></div>
-          <details className="drr-forms" id="review-report-forms"><summary>Frozen report form decisions</summary><p>Required / Not applicable decisions below belong to this saved report version.</p>
+          <details className="drr-forms" id="review-report-forms" key={selected.id + '-forms'}
+            open={selected.forms.some(form => form.status === 'required' ? !form.uploaded : form.status !== 'not_applicable' || !form.reason)}>
+            <summary>Frozen report form decisions ({selected.forms.length})</summary><p>Required / Not applicable decisions below belong to this saved report version.</p>
             {selected.forms.length ? <ul>{selected.forms.map(form => <li key={form.kind}><strong>{form.label}</strong>: {form.status === 'not_applicable' ? `Not applicable — ${form.reason || 'Reason not recorded'}` : form.status === 'required' ? `Required — ${form.uploaded ? 'Document recorded' : 'No document recorded'}` : 'Decision not recorded'}</li>)}</ul> : <p>No report-level form decisions were recorded in this version.</p>}</details>
         </section>
         <section className="drr-panel" id="review-results"><div className="drr-section-head"><h2>Results &amp; narrative</h2><Badge>Frozen snapshot · v{selected.version}</Badge></div>

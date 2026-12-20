@@ -687,7 +687,11 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
     for (const [kind, entry] of Object.entries(summaries)) {
       if (!entry.missing) continue;
       const row = formsRef.current?.querySelector<HTMLDetailsElement>(`details[data-kind="${kind}"]`);
-      if (row) row.open = true;
+      if (row) {
+        row.open = true;
+        const group = row.closest('.cr-other');
+        if (group instanceof HTMLDetailsElement) group.open = true;
+      }
     }
   }, [summaries]);
   const defaults = report.expected_defaults || {};
@@ -703,6 +707,8 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
     ? <details className="cr-other"><summary>{label}</summary>{content}</details> : content;
   const labels = (key: string) => key.replaceAll('_', ' ').replace(/\b\w/g, value => value.toUpperCase());
   const paired = report.scope === 'quarterly' && !report.correction;
+  const completeForms = report.form_kinds.filter(kind => summaries[kind] && !summaries[kind].missing).length;
+  const ratingNotes = report.form_kinds.map(kind => ratingNote(report.form_reviews?.[reuse[kind]])).filter(Boolean);
   const expectedInput = (key: string) => <label key={key}>{paired ? 'Expected ' + labels(key).toLowerCase() : labels(key)}
     <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={expectedValue(report, key)} />
     {report.expected[key] == null && defaults[key] && <small>Suggested from the included proposals</small>}
@@ -712,8 +718,12 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
     ? ['recommendations', ...actual.filter(key => key !== 'recommendations')]
     : actual;
   return <div className={followUp ? 'reports-edit-stack cr-quarterly-edit' : 'reports-edit-stack'}>
-    {optional('Supplied forms', <section id="cr-forms" className="reports-panel" tabIndex={-1}><h3>Supplied forms</h3>
-      <p role="status">{report.form_kinds.filter(kind => summaries[kind] && !summaries[kind].missing).length} of {report.form_kinds.length} decisions complete. Expand a form to review its source, decision and reason.</p>
+    <details className="cr-other cr-supplied" key={report.id}>
+      <summary>Supplied forms · <span role="status">{completeForms} of {report.form_kinds.length} decisions complete</span>
+        {ratingNotes.map((note, index) => <small key={index}> {note}</small>)}
+      </summary>
+      <section id="cr-forms" className="reports-panel" tabIndex={-1} aria-label="Supplied forms">
+      <p>Expand a form to review its source, decision and reason.</p>
       <form ref={formsRef} onInput={scheduleForms} onChange={scheduleForms} method="post" action={report.actions.forms!} encType="multipart/form-data">
         <input type="hidden" name="csrf_token" value={csrf} />
         {report.reason_suggestions && Object.keys(report.reason_suggestions).length > 0 &&
@@ -764,7 +774,8 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
         })}
         <button className="reports-button" type="submit">Save form decisions</button>
       </form>
-    </section>)}
+      </section>
+    </details>
     <section id="cr-results" className="reports-panel" tabIndex={-1}><h3>Expected and actual results</h3>
       <p>Complete expected and actual beneficiaries, beneficiary groups, volunteers, services, and outcomes before endorsing a quarterly report. Enter N/A where a measure does not apply. Attendance records presence; it does not measure impact, satisfaction, or service hours.</p>
       <form method="post" action={report.actions.results}>

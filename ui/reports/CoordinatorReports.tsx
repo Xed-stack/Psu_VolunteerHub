@@ -80,6 +80,14 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   const existingAnnual = type === 'annual' && annual[0];
   const existingQuarter = type === 'quarterly' && quarterly.find(row => row.quarter === (quarter || 4));
   const checks = report?.readiness_checks || [];
+  function checkList(complete: boolean) {
+    const entries = checks.filter(check => check.ok === complete);
+    return entries.length ? <ul className="cr-checks">{entries.map((check,index) =>
+      <li key={index} className={complete ? 'is-ok' : 'is-warning'}>
+        <span>{check.label}</span>
+        <a href={check.section === 'activities' ? '#cr-requirements' : '#cr-' + check.section}>Open {check.section}</a>
+      </li>)}</ul> : null;
+  }
   const requirements = report?.requirements || [];
   const editable = report?.status === 'Draft';
   const requested = correctionPresets.filter(item => report?.return_reason?.includes(item.note));
@@ -546,9 +554,12 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       ['Deadline status', data.deadline.configured ? `${data.deadline.overdue ? 'Overdue · ' : ''}${data.deadline.label}` : 'Not configured', data.deadline.reference || `No dated reference recorded for ${year} ${period}`],
     ].map(([title,value,note], index) => <section key={title}><h2>{title}<span className={`cr-badge ${index === 1 || index === 3 && data.deadline.configured ? 'is-ok' : ''}`}>{['Draft', 'Endorsed', `${year} annual`, data.deadline.configured ? data.deadline.overdue ? 'Overdue' : 'Configured' : 'Not configured'][index]}</span></h2><strong>{value}</strong><p>{note}</p></section>)}</div>
     <section><h2>Selected period: {period} {year} campus accomplishment report</h2><p>Matches the selected quarter and year. A draft is not an official accomplishment.</p>{table(quarter ? selectedRows : annual, 'Selected period reports')}<div className="cr-table-note"><span>Drafts stay campus-private until endorsed.</span><span>Version-freezing applies at endorsement.</span></div></section>
+    <details key={report ? `other-reports-${report.id}` : 'directory'} className="cr-history" open={!report}>
+      <summary>Earlier quarters, annual and project reports</summary>
     <section><h2>Earlier quarterly accomplishment reports — {year}</h2><p>Quarters earlier than the selected quarter in the selected year.</p>{table(quarterly.filter(row => !!row.quarter && row.quarter < (quarter || 5)), 'Earlier quarterly reports')}</section>
     <section><h2>Annual accomplishment reports</h2><p>Distinct from quarterly accomplishment reports.</p>{table(annual, 'Annual reports')}</section>
     <section><h2>Project accomplishment reports</h2><p>Standalone reports for multi-session extension projects and partner engagements.</p>{table(projects, 'Project reports')}</section>
+    </details>
     <details className="cr-history"><summary>Superseded report versions (history · {history.length})</summary>{table(history, 'Historical reports')}</details>
     {report ? <section className="cr-detail" key={report.id} aria-label="Selected campus report"><header><a href={backUrl}>× Close report details</a> <code>{report.reference} · v{report.version}</code> <span className={`cr-badge ${released(report) ? 'is-ok' : status(report)==='returned' ? 'is-error' : ''}`}>{report.status}</span>
       <h2>{report.title}</h2><p>{report.quarter ? `Q${report.quarter}` : report.scope === 'project' ? 'Project' : 'Annual'} {report.year} · {report.campus} · {included.length} included{report.replaces_version ? ` · Replaces v${report.replaces_version}` : ''}</p><span className="cr-badge">List filter preserved: {year} · {period}</span><p className="cr-record-deadline">Report deadline: {report.deadline.label}{report.deadline.reference ? ` · ${report.deadline.reference}` : ''}</p></header>
@@ -576,7 +587,11 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         <p>These checks reflect the last save. Review suggested values and any edits below before endorsing.</p>
         {report.scope === 'quarterly' && <p role="status">{next ? `Missing in this draft: ${next}.`
           : (hasSuggestedResults || hasSuggestedItems || dirty) && 'Required fields filled. Review suggestions and edits before saving.'}</p>}
-        <ul className="cr-checks">{checks.map((check,index) => <li key={index} className={check.ok ? 'is-ok' : 'is-warning'}><span>{check.ok ? '✓' : '○'} {check.label}</span><a href={check.section === 'activities' ? '#cr-requirements' : `#cr-${check.section}`}>Open {check.section}</a></li>)}</ul>
+        {checkList(false)}
+        {checks.some(check => check.ok) && <details className="cr-other">
+          <summary>Completed checks ({checks.filter(check => check.ok).length})</summary>
+          {checkList(true)}
+        </details>}
         <div id="cr-requirements" className="cr-requirements" tabIndex={-1}>
           <Requirements rows={requirements} />
           <a href="#cr-included">Review included activities</a>

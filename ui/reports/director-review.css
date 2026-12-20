@@ -135,3 +135,13 @@
 .drr-completed summary { padding-block: 12px; box-sizing: border-box; }
 .drr .drr-advance { display: flex; align-items: center; gap: 8px; }
 .drr .drr-advance input { width: 18px; height: 18px; flex: none; }
+
+.drr-files summary {
+  min-height: 44px;
+  padding: 10px 0;
+  box-sizing: border-box;
+  color: #00408b;
+  font-weight: 600;
+  cursor: pointer;
+}
+.drr-files summary:focus-visible { outline: 3px solid #00408b; outline-offset: 2px; }
