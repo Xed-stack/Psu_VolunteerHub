@@ -140,7 +140,8 @@
 .ch-card h3 { margin: 0 0 8px; color: #001a41; font: 600 16px/24px Inter, sans-serif; }
 .ch-empty strong { display: block; color: #111c2c; font: 600 14px/20px Inter, sans-serif; }
 .ch-empty p { margin: 4px 0 8px; }
-.ch-empty a { display: inline-flex; align-items: center; min-height: 44px; color: #00408b; font: 600 13px/20px Inter, sans-serif; }
+.ch-empty a { display: inline-flex; align-items: center; min-height: 44px; font: 600 13px/20px Inter, sans-serif; }
+.ch-empty > a, .ch-empty p a { color: #00408b; }
 .ch-mono { font-family: 'JetBrains Mono', Consolas, monospace; }
 .ch-table tfoot th, .ch-table tfoot td { background: #edf0ff; font-weight: 600; }
 
