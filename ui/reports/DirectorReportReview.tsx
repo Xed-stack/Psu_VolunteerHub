@@ -222,13 +222,23 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <p>Campus version endorsed by {selected.endorsed_by || 'Not recorded'} · {date(selected.endorsed_on)}
               {selected.deadline.label && <> · {selected.deadline.label}{selected.deadline.reference ? ` (${selected.deadline.reference})` : ''}</>}</p>
             <div className="drr-actions drr-report-links">
-              {!returned && selected.can_consolidate && !saving && <a className="drr-button" href={consolidation.toString()}>Continue to consolidation</a>}
+              {!returned && selected.can_consolidate && !saving && <a className="drr-button drr-compact-link" href={consolidation.toString()}>Continue to consolidation</a>}
               {!returned && <button className={selected.can_consolidate ? 'drr-button is-quiet' : 'drr-button'} type="button" disabled={saving}
                 onClick={() => focusStep(document.getElementById('director-actions'), 'start')}>{selected.can_consolidate ? 'Review correction options' : 'Review next actions'}</button>}
               {data.analytics_url && <a className="drr-button is-quiet" href={data.analytics_url} aria-disabled={saving || undefined}>
                 Open {selected.quarter ? `Q${selected.quarter} ` : ''}{selected.year} analytics
               </a>}
             </div></header>
+          <div className={returned ? undefined : 'drr-workbench'}>
+          <div className="drr-facts">
+          {selected.revision && <section className="drr-subpanel" aria-labelledby="revision-heading">
+            <h2 id="revision-heading">Changes since v{selected.revision.version} ({selected.revision.rows.length})</h2>
+            {selected.revision.rows.length ? <ul style={{overflowWrap:'anywhere'}}>{selected.revision.rows.map(row =>
+              <li key={row.label}><strong>{row.label}</strong>
+                <div className="drr-change"><span>Previous: {row.before}</span><strong>Now: {row.after}</strong></div>
+              </li>)}</ul> : <p>No changes found in the compared fields.</p>}
+            <small>Compares saved results, activities, form decisions and evidence labels. File contents are excluded.</small>
+          </section>}
           <section className="drr-overview" aria-label="Report summary">
             {count > 0 && <a href="#review-findings">{findings[0].label}{count > 1 ? ` (+${count - 1} more)` : ''}</a>}
             {selected.coverage && <div>
@@ -240,17 +250,9 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
               <p>Activities {display(selected.results.overall_count)} · Recorded presences {display(selected.results.attendance_verified)} · Beneficiary encounters {display(selected.results.beneficiary_encounters)}</p>
             </div>
           </section>
-          <p className="drr-lock"><span aria-hidden="true">▣</span> This campus version is frozen. Review findings identify corrections for a new version; they do not alter this saved report or its frozen evidence.</p>
-          {selected.revision && <section className="drr-subpanel" aria-labelledby="revision-heading">
-            <h2 id="revision-heading">Changes since v{selected.revision.version} ({selected.revision.rows.length})</h2>
-            {selected.revision.rows.length ? <ul style={{overflowWrap:'anywhere'}}>{selected.revision.rows.map(row =>
-              <li key={row.label}><strong>{row.label}</strong>
-                <div className="drr-change"><span>Previous: {row.before}</span><strong>Now: {row.after}</strong></div>
-              </li>)}</ul> : <p>No changes found in the compared fields.</p>}
-            <small>Compares saved results, activities, form decisions and evidence labels. File contents are excluded.</small>
-          </section>}
+          <p className="drr-lock"><span aria-hidden="true">▣</span> Corrections create a new version. This report and its evidence stay frozen.</p>
           <div className="drr-review-grid"><section className="drr-subpanel"><div className="drr-section-head"><h2 id="review-findings" tabIndex={-1}>Review findings</h2><Badge tone={count ? 'error' : 'success'}>{findingsLabel}</Badge></div>
-            <p>{returned ? 'These findings belong to the returned frozen version. Corrections are saved in a revised Coordinator draft.' : count ? 'Inspect the recorded findings before including this version in a University Consolidation Package.' : 'No unresolved saved findings are recorded on this version. Current activity checks are shown separately below.'}</p>
+            <p>{returned ? 'These findings belong to the returned frozen version. Corrections are saved in a revised Coordinator draft.' : count ? 'Inspect the recorded findings before including this version in a University Consolidation Package.' : 'No saved findings. Current activity checks appear under Evidence.'}</p>
             {count > 0 && <><h3>{returned ? 'Findings recorded at return' : 'Recorded unresolved findings'}</h3><ul className="drr-checks">{findings.map((finding, index) => <li className="is-error" key={index}>
               <span aria-hidden="true">ⓘ</span><div>{finding.label}<a href={finding.href}>{finding.link_label}</a></div></li>)}</ul></>}
             <details key={selected.id} className="drr-completed">
@@ -262,15 +264,15 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <summary>Prior decisions ({selected.history.length})</summary>
             {selected.history.length ? <ol>{selected.history.map(entry => <li key={entry.id}><div><strong>v{entry.version} · {entry.label}</strong><time>{date(entry.recorded_at, true)}</time></div>
               <p>{entry.actor} · {entry.reason || entry.note}</p></li>)}</ol> : <p>No prior decisions are recorded.</p>}</details></section></div>
-        </section>
+          </div>
         {returned ? <section className="drr-panel"><div className="drr-section-head"><h2>Saved Director decision (Read-only)</h2><Badge tone="warning">Returned for correction</Badge></div>
           <p>This frozen campus version has been returned for correction. Consolidation and repeat-return actions are closed for this version.</p>
           <div className="drr-saved-grid"><div><small>Decision metadata</small><p>{selected.decision?.actor || 'Not recorded'}<br />{date(selected.decision?.recorded_at || null, true)}</p></div>
             <div><small>Saved return reason</small><p>{display(selected.return_reason)}</p></div></div></section>
-        : <section className="drr-panel"><h2 id="director-actions">Director actions</h2>
+        : <section className="drr-review-actions"><h2 id="director-actions">Director actions</h2>
           <Badge tone={selected.can_consolidate ? 'success' : 'error'}>{selected.can_consolidate ? 'Ready for consolidation' : 'Not ready for consolidation'}</Badge>
-          <div className="drr-decision-grid"><section className="drr-subpanel drr-continue"><h3>A. Continue to consolidation</h3>
-            <p>{selected.can_consolidate ? 'Choose which campus reports to include on the next screen. Opening the package leaves this report unchanged.' : selected.consolidation_note || 'Inspect the saved findings before including this version. Corrections belong in a revised campus draft.'}</p>
+          <div className="drr-decision-grid"><section className="drr-subpanel drr-continue"><h3>A. Consolidation</h3>
+            <p>{selected.can_consolidate ? 'Select campuses on the next screen.' : selected.consolidation_note || 'Inspect the saved findings before including this version. Corrections belong in a revised campus draft.'}</p>
             {selected.can_consolidate && !saving ? <a className="drr-button" href={consolidation.toString()}>Continue to consolidation</a> : <button className="drr-button" disabled>Continue to consolidation</button>}</section>
             <section className="drr-subpanel"><h3 id="drr-return-title">B. Return for correction</h3>
               {selected.return_url ? <><p>Add a remark or write your own. Returning the report notifies the Coordinator and keeps this version frozen.</p>
@@ -301,6 +303,8 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
                   </label>}
                   <div className="drr-form-footer"><small id="drr-reason-help">Required: 3–2,000 characters</small><button className="drr-button is-return" disabled={saving || !csrf} type="submit">{saving ? 'Returning report…' : 'Return for correction'}</button></div>
                 </form></> : <p>This version is read-only. Return is available to the Director for current campus-endorsed versions.</p>}</section></div></section>}
+          </div>
+        </section>
         <section className="drr-panel" id="review-evidence"><h2>Evidence &amp; activities (Frozen report snapshot)</h2>
           <p>Frozen activity references and evidence versions are preserved below. Current checks are separate context. A roster may include absent volunteers; uploaded files are not automatically verified.</p>
           <Badge tone={count ? 'error' : 'success'}>{findingsLabel}</Badge>

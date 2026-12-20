@@ -146,3 +146,27 @@
   cursor: pointer;
 }
 .drr-files summary:focus-visible { outline: 3px solid #00408b; outline-offset: 2px; }
+
+.drr-facts, .drr-review-actions { min-width: 0; overflow-wrap: anywhere; }
+.drr-review-actions { margin-top: 16px; }
+.drr #director-actions { scroll-margin-top: 96px; }
+@media (min-width: 1152px) {
+  .drr .drr-report-links .drr-compact-link { display: none; }
+  .drr-workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(440px, 1fr);
+    gap: 16px;
+    align-items: start;
+    margin-top: 16px;
+  }
+  .drr-workbench :is(.drr-review-grid, .drr-decision-grid) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .drr-workbench .drr-subpanel { padding: 12px; }
+  .drr-workbench .drr-review-actions, .drr-workbench .drr-overview { margin-top: 0; }
+  .drr-workbench .drr-review-actions > h2 { display: inline; margin-right: 8px; }
+  .drr-workbench .drr-decision-grid { border: 0; padding-top: 0; }
+  .drr-workbench .drr-continue h3 { margin: 0; }
+  .drr-workbench .drr-topics .drr-button { padding-inline: 8px; }
+}
