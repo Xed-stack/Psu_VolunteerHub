@@ -7,6 +7,7 @@ from xml.sax.saxutils import escape
 import pytest
 from sqlalchemy import create_engine, inspect
 from app.models import db
+from app.models.simple_hub import DepartmentProposal, ProposalCall
 from app.models.workspace import ActivityProposal, FormDraft, PartnerAgency, PartnerAgreement
 from app.models.event import Event, SdgGoal
 from app.services.activity_workflow import local_now
@@ -72,6 +73,29 @@ def seed_draft(client,actors,record=None):
         proposal_record=[json.dumps(record or complete_record())])
     draft.payload=payload;db.session.commit()
     return draft
+
+
+def seed_linked_draft(client, actors):
+    draft = seed_draft(client, actors)
+    call = ProposalCall(reference='CALL-POST', campus_id=draft.campus_id, year=local_now().year,
+                        public_token='posting-test')
+    db.session.add(call)
+    db.session.flush()
+    proposal = DepartmentProposal(reference='DP-POST', call_id=call.id, campus_id=call.campus_id,
+        department_name='Extension Office', proponent='Test author', contact='123', email='author@example.org',
+        document=draft.payload['_proposal'], receipt_token='posting-receipt', status='confirmed')
+    db.session.add(proposal)
+    db.session.flush()
+    draft.payload = dict(draft.payload, _hub_proposal_id=proposal.id, _hub_proposal_version=proposal.version)
+    db.session.commit()
+    return draft
+
+
+def test_unlinked_draft_cannot_publish(client, actors):
+    draft = seed_draft(client, actors)
+    response = client.post('/workspace/create/4', data={'proposal_reviewed':'yes','capture_confirmed':list(TABLES)})
+    assert response.status_code == 200 and b'confirmed proposal' in response.data
+    assert db.session.get(FormDraft, draft.id) and not ActivityProposal.query.count()
 
 
 def test_template_capture_values_tables_and_checkbox_states():
@@ -171,7 +195,7 @@ def test_large_record_autosave_is_activity_scoped(client,actors):
 
 
 def test_publish_review_record_visibility_and_historical_fallback(client,actors):
-    seed_draft(client,actors)
+    seed_linked_draft(client,actors)
     assert client.post('/workspace/create/4').status_code==200
     assert not ActivityProposal.query.count()
     assert client.post('/workspace/create/4',data={'save_step':'2'}).status_code==302
@@ -257,11 +281,11 @@ def test_legacy_draft_remains_legacy_until_explicit_upgrade(client,actors):
 
 def test_publication_failure_rolls_back_activity_and_keeps_draft(client,actors,monkeypatch):
     from sqlalchemy.exc import SQLAlchemyError
-    import app.routes.workspace as workspace
-    seed_draft(client,actors)
+    from app.services import hub_activity
+    seed_linked_draft(client,actors)
     before=Event.query.count()
-    def fail(event):raise SQLAlchemyError('Simulated transaction failure')
-    monkeypatch.setattr(workspace,'notify_audience',fail)
+    def fail(event, payload, proposal):raise SQLAlchemyError('Simulated transaction failure')
+    monkeypatch.setattr(hub_activity,'create_link',fail)
     response=client.post('/workspace/create/4',data={'proposal_reviewed':'yes','capture_confirmed':list(TABLES)})
     assert response.status_code==200 and b'saved draft is retained' in response.data
     assert Event.query.count()==before and not ActivityProposal.query.count()
@@ -282,7 +306,7 @@ def test_draft_discard_cleans_only_its_private_files(client,actors):
 @pytest.mark.parametrize('status',['existing','renewal','new'])
 def test_full_partnership_publication_documents_and_snapshot(client,actors,status):
     from datetime import datetime
-    draft=seed_draft(client,actors)
+    draft=seed_linked_draft(client,actors)
     agency=PartnerAgency(name='Campus partner',contact_name='Contact',campus_id=1)
     db.session.add(agency);db.session.flush()
     content=complete_record();content.update(partnership_status=status,agency_id=str(agency.id),

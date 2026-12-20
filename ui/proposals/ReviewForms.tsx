@@ -111,7 +111,7 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
             placeholder="Optional notes saved with these findings…" />
         </label>
       </fieldset>
-      <p className="cd-note">Campus ownership and completeness support unit verification. Acceptance alone does not verify the unit.</p>
+      <p className="cd-note">Accepting the proposal verifies the implementing unit automatically. If any answer is No, return the proposal for correction or reject it.</p>
       {acceptInto && <p className="cd-note">Draft destination for {acceptInto.call} is {acceptInto.draft}. Endorsement is a separate step.</p>}
       <div className="pc-actions cd-decision-actions workflow-actions">
         {acceptInto && <button type="submit" formAction={acceptInto.url} data-advance={nextReview ? 'true' : undefined}

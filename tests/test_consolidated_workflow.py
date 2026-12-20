@@ -177,7 +177,7 @@ def test_unconfigured_reference_and_missing_commitment_are_explicit(app):
 
 
 def test_proposal_return_reject_and_findings(app):
-    proposal = make_proposal(app, receipt='return-case')
+    proposal = make_proposal(app, receipt='return-case', uncatalogued=True)
     client = login(app.test_client(), app, 'coordinator_a')
     missing_choice = client.post(f'/hub/proposals/{proposal.id}/return', data={
         'note': 'Fix the budget', 'return_deadline': future_deadline().isoformat()})
@@ -193,10 +193,11 @@ def test_proposal_return_reject_and_findings(app):
     assert proposal.return_deadline.date() == future_deadline()
     assert proposal.review_findings['complete'] is False
     assert proposal.uncatalogued is True and proposal.unit_verified is False
-    page = client.get(f'/hub/proposals/{proposal.id}').get_data(as_text=True)
-    assert 'Uncatalogued, unverified' in page and 'Coordinator Findings' in page
-
-    accepted = client.post(f'/hub/proposals/{proposal.id}/accept')
+    selected = client.get(f'/api/v1/workspaces/proposals?tab=submissions&record={proposal.id}&year=2026').json['selected']
+    assert selected['findings']['complete'] is False and not selected['unit_verified']
+    assert client.post(f'/hub/proposals/{proposal.id}/accept').status_code == 400
+    accepted = client.post(f'/hub/proposals/{proposal.id}/accept', data={
+        'finding_campus_owned': 'yes', 'finding_complete': 'yes', 'finding_aligned': 'yes'})
     assert accepted.status_code == 302 and proposal.status == 'accepted'
     rejected = make_proposal(app, receipt='reject-case')
     assert client.post(f'/hub/proposals/{rejected.id}/reject',
@@ -345,9 +346,9 @@ def test_activity_prefill_clearance_calendar_and_publication_gate(app, tmp_path)
     assert saved.status_code == 302
     assert link.participant_clearance == ['CLEAR-1', 'CLEAR-2']
     assert link.report_due_date is None
-    page = client.get(f'/hub/activities/{link.id}').get_data(as_text=True)
-    assert 'Reporting deadline not configured' in page
-    assert 'University calendar not configured' in page
+    redirect = client.get(f'/hub/activities/{link.id}')
+    assert redirect.status_code == 302 and f'record={event.id}' in redirect.location
+    assert not hub_calendar.is_configured() and link.report_due_date is None
 
     calendar_file = tmp_path / 'calendar.json'
     calendar_file.write_text(json.dumps([(event.end_date.date() + timedelta(days=1)).isoformat()]),
