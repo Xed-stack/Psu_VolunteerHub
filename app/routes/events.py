@@ -475,6 +475,7 @@ def volunteer_dash():
     previous_year, previous_month = (year - 1, 12) if month == 1 else (year, month - 1)
     next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
     return render_template('workspace/volunteer.html', upcoming=upcoming, updates=updates,
+                           next_withdrawal=_cancellation_state(upcoming[0], now) if upcoming else None,
                            recommendations=recommendations,
                            calendar_year=year, calendar_month=month,
                            calendar_month_name=datetime(year, month, 1).strftime('%B %Y'),

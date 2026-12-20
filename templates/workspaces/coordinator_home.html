@@ -9,7 +9,16 @@
   <header class="ch-pagehead">
     <div><p class="ch-eyebrow">{{ campus_name }} · {{ period }}</p>
       <h1>Coordinator overview</h1>
-      <p class="ch-lede">How {{ campus_name }} is performing in {{ period }} and which records need attention.</p>
+      {% if home.queue %}
+        {% set first = home.queue[0] %}
+        {% if first.create_url or first.revise_url %}
+          <button class="btn btn--primary workflow-primary" type="submit" form="first-campus-task">{{ first.label }} · {{ year if first.create_url else first.reference }}</button>
+        {% else %}
+          <a class="workflow-primary" href="{{ first.url }}">{{ first.label }} · {{ first.reference }}</a>
+        {% endif %}
+      {% else %}
+        <p class="ch-lede">How {{ campus_name }} is performing in {{ period }} and which records need attention.</p>
+      {% endif %}
     </div>
     <form class="ch-filter" method="get" aria-label="Overview reporting period">
       <label>Year<select name="year">{% for value in ([year-1, year, year+1]) %}<option value="{{ value }}"{% if value == year %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
@@ -39,14 +48,14 @@
         <td><strong>{{ item.task }}</strong><span class="ch-row-meta">{{ item.note }}</span></td>
         <td><span class="ch-badge {{ 'badge-warning' if item.status in ['Ended incomplete', 'Returned by Director', 'Returned for correction'] else 'badge-info' }}">{{ item.status }}</span></td>
         <td class="actions">{% if item.create_url %}
-          <form method="post" action="{{ item.create_url }}" data-no-draft>
+          <form method="post" action="{{ item.create_url }}" data-no-draft{% if loop.first %} id="first-campus-task"{% endif %}>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="year" value="{{ year }}">
             <input type="hidden" name="quarter" value="{{ item.quarter }}">
             <button type="submit" class="{{ 'co-home-primary' if loop.first else '' }}">{{ item.label }}</button>
           </form>
         {% elif item.revise_url %}
-          <form method="post" action="{{ item.revise_url }}" data-no-draft>
+          <form method="post" action="{{ item.revise_url }}" data-no-draft{% if loop.first %} id="first-campus-task"{% endif %}>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="{{ 'co-home-primary' if loop.first else '' }}" aria-label="{{ item.label }} for {{ item.title }}">{{ item.label }}</button>
           </form>

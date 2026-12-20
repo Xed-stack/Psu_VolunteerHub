@@ -118,6 +118,8 @@
 .ch-table th { padding: 8px 12px; text-align: left; background: #edf0ff; color: #424752; font: 600 12px/16px Inter, sans-serif; white-space: nowrap; }
 .ch-table td { padding: 8px 12px; border-top: 1px solid #dee2f0; vertical-align: top; }
 .ch-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ch-pagehead .ch-actions a, .ch-pagehead .workflow-primary { white-space: normal; overflow-wrap: anywhere; }
+.ch-pagehead .workflow-primary:focus-visible, .ch-pagehead .ch-actions a:focus-visible { outline: 3px solid #00408b; outline-offset: 3px; }
 
 @media (max-width: 719px) {
   .compact-home-page .role-content, .compact-proposals-page .role-content { padding: 16px; }

@@ -11,8 +11,12 @@
   {% if first %}
   <div><p>Next activity · {{ first.status|title }}</p><h2>{{ first.event.title }}</h2>
     <p>{{ first.event.date.strftime('%a, %d %b %Y · %I:%M %p') }} Philippine time · {{ first.event.location or 'Location not recorded' }}</p>
+    {% if next_withdrawal.can_request %}
+      <p>Withdraw before {{ next_withdrawal.deadline.strftime('%d %b %Y · %I:%M %p') }} Philippine time</p>
+    {% else %}<p>{{ next_withdrawal.message }}</p>{% endif %}
   </div>
   <a class="btn btn--primary" href="{{ url_for('workspace.registration',registration_id=first.id,return_to=request.full_path.rstrip('?')) }}">View registration</a>
+  {% if first.status == 'confirmed' %}<a class="btn btn--outline" href="{{ url_for('events.registration_calendar', registration_id=first.id) }}" download>Download calendar file (.ics)</a>{% endif %}
   {% else %}
   <div><h2>No upcoming activities</h2><p>Find an activity that fits your interests and schedule.</p></div>
   {% endif %}

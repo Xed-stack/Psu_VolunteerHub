@@ -72,6 +72,8 @@ def test_schedule_warning_and_private_calendar(client, actors):
         html = client.get(path).text
         assert 'Schedule conflict' in html and 'Garden, cleanup' in html
     url = f'/registrations/{row.id}/calendar.ics'
+    home = client.get('/volunteer_dash')
+    assert 'Withdraw before' in home.text and url in home.text
     assert url in client.get('/workspace/registrations').text
     assert url in client.get(f'/workspace/registrations/{row.id}').text
     result = client.get(url)

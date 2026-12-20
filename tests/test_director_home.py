@@ -1,7 +1,7 @@
 from tests.test_consolidated_reports import app, login
 
 from app.models import db
-from app.models.simple_hub import CallMemorandum, ConsolidatedReport, HubReport
+from app.models.simple_hub import CallMemorandum, ConsolidatedReport, HubReport, ProposalCall, ProposalMasterlist
 
 
 def test_next_call_shortcut_requires_publication_and_an_unused_year(app):
@@ -32,6 +32,11 @@ def report(campus, reference, quarter=4, status='endorsed'):
 
 
 def test_director_filters_scope_queue_and_coverage_without_private_drafts(app):
+    call = ProposalCall(reference='CALL-B', year=2026, campus_id=app.extra['campus_b'], public_token='call-b')
+    db.session.add(call)
+    db.session.flush()
+    db.session.add(ProposalMasterlist(reference='ML-B', version=1, campus_id=call.campus_id,
+                                     call_id=call.id, status='endorsed'))
     report(app.extra['campus_a'], 'PUBLIC-A')
     report(app.extra['campus_b'], 'PUBLIC-B')
     report(app.extra['campus_a'], 'OTHER-PERIOD', quarter=3)
@@ -40,12 +45,14 @@ def test_director_filters_scope_queue_and_coverage_without_private_drafts(app):
     client = login(app.test_client(), app, 'director')
     html = client.get('/workspaces/home?year=2026&quarter=4').get_data(as_text=True)
     assert 'PUBLIC-A' in html and 'PUBLIC-B' in html
+    assert 'Review masterlist ·' in html and 'Review campus report /' in html
     assert 'OTHER-PERIOD' not in html and 'CAMPUS-PRIVATE-DRAFT' not in html
     assert 'Endorsed 2</span>' in html
     selected = client.get(f"/workspaces/home?year=2026&quarter=4&campus_id={app.extra['campus_a']}")
     assert selected.status_code == 200
     html = selected.get_data(as_text=True)
     assert 'PUBLIC-A' in html and 'PUBLIC-B' not in html
+    assert 'Review masterlist ·' not in html and 'ML-B' not in html
     assert 'out of 1 in scope' in html
     assert 'Endorsed 1</span>' in html
     assert 'View summary:' in html

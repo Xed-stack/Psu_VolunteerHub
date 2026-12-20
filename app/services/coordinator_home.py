@@ -176,6 +176,10 @@ def overview(campus_id, year, quarter):
             and event.id not in hub_reports.excluded_ids(r)]
         sources.append(dict(title=event.title, reference=hub_tracking.reference_for_activity(event.id),
             url=activity_url(event, 'documents'), reports=included_in))
+    priority = {'Attendance open': 0, 'Correction requested': 1, 'Returned by Director': 1,
+                'Returned for correction': 1, 'Correction draft': 1, 'Replacement uploaded': 1,
+                'Opening soon': 2, 'Coordinator review': 3}
+    queue.sort(key=lambda item: priority.get(item['status'], 4))
     return dict(next_activity=next_activity, queue=queue, sources=sources, incomplete=incomplete,
                 endorsed_quarters=len({r.quarter for r in endorsed}),
                 historical=[r for r in endorsed if quarter and r.quarter != quarter],

@@ -8,7 +8,18 @@
   <header class="ch-pagehead">
     <div><p class="ch-eyebrow">{{ campus_name }} · {{ period }}</p>
       <h1>Extension Services Director overview</h1>
-      {% if home.queue %}<a class="workflow-primary" href="{{ home.queue[0].url }}">{{ home.queue[0].label }} / {{ home.queue[0].reference }}</a>
+      {% if home.queue %}
+        {% set masterlists = home.queue|selectattr('status', 'equalto', 'Awaiting approval')|list %}
+        {% set reports = home.queue|selectattr('status', 'equalto', 'Endorsed by campus')|list %}
+        <div class="ch-actions">
+          <a class="workflow-primary" href="{{ home.queue[0].url }}">{{ home.queue[0].label }} / {{ home.queue[0].reference }}</a>
+          {% if masterlists and masterlists[0] != home.queue[0] %}
+            <a class="secondary" href="{{ masterlists[0].url }}">Review masterlist · {{ masterlists[0].campus }} ({{ masterlists|length }} pending)</a>
+          {% endif %}
+          {% if reports and reports[0] != home.queue[0] %}
+            <a class="secondary" href="{{ reports[0].url }}">Review report · {{ reports[0].campus }} ({{ reports|length }} pending)</a>
+          {% endif %}
+        </div>
       {% else %}<p class="ch-lede">Director actions, followed by {{ period }} reporting coverage and {{ 'campus' if campus_id else 'university' }} summary.</p>{% endif %}
     </div>
     <form class="ch-filter" method="get" aria-label="Director overview filters">

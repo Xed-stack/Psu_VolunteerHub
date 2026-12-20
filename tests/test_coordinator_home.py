@@ -70,7 +70,9 @@ def test_home_create_quarterly_draft_once(app):
     client = login(app.test_client(), app, 'coordinator_a')
     assert b'Create Q4 draft' not in client.get('/workspaces/home?year=2026&quarter=3').data
     home = '/workspaces/home?year=2026&quarter=0'
-    assert b'Create Q4 draft' in client.get(home).data
+    html = client.get(home).text
+    assert 'Create Q4 draft' in html
+    assert 'form="first-campus-task"' in html and html.count('id="first-campus-task"') == 1
     with app.test_request_context():
         action = url_for('hub_reports.quarterly_new')
     for _ in range(2):
