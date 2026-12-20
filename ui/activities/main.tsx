@@ -275,6 +275,11 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   const page = query ? Math.min(Math.max(1, searchPage), pages)
     : Math.min(Math.max(1, Number(filters.page) || 1), pages);
   const visible = filteredItems.slice((page - 1) * COORDINATOR_PAGE_SIZE, page * COORDINATOR_PAGE_SIZE);
+  const currentIndex = filteredItems.findIndex(item => item.id === payload.selected?.id);
+  const pending = (item: Item) => item.id !== payload.selected?.id && item.readiness?.needs_action &&
+    !item.readiness.cancelled && !item.readiness.ready;
+  const nextActivity = payload.selected?.readiness?.ready && searchInput === debouncedSearch
+    ? filteredItems.slice(currentIndex + 1).find(pending) || filteredItems.find(pending) : undefined;
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
   const schedule = [['all', 'All schedules'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['past', 'Ended']];
   const start = payload.start;
@@ -378,6 +383,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
     {payload.selected ? <div className="ac-inline-detail" ref={detailPanel}>
       <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'coordinator'}
+        nextActivity={nextActivity && { title: nextActivity.title, href: recordUrl(nextActivity.id, nextActivity.readiness?.section) }}
         detailUrl={detailUrl} backUrl={tabUrl(filters.tab)} page={Number(filters.detailPage)} />
     </div> : filteredItems.length > 0 && <div className="ac-detail-placeholder" role="status">
       <span className="ac-placeholder-icon" aria-hidden="true">calendar_month</span>
@@ -1479,7 +1485,8 @@ function timeLeft(ms: number) {
   return [days && days + 'd', hours && hours + 'h', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
 }
 
-function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl, page }: {
+function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl, page, nextActivity }: {
+  nextActivity?: { title: string; href: string };
   selected: Selected; detail: string; csrf: string; role: string;
   detailUrl: (detail: string, page?: number) => string; backUrl: string; page: number;
 }) {
@@ -1512,6 +1519,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   const [savedAction, setSavedAction] = useState<ActivitySaveKind | null>(() => role === 'coordinator' ? takeActivitySave(selected.id) : null);
   const advanceAfterSave = useRef(savedAction === 'attendance' && detail === 'attendance');
   const firstGap = readiness?.evidence_gaps[0];
+  const reportLink = useRef<HTMLAnchorElement>(null);
   function focusEvidence() {
     const review = document.querySelector<HTMLElement>('form.ev-batch');
     if (review) return focusStep(review);
@@ -1540,10 +1548,15 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       return () => cancelAnimationFrame(frame);
     }
     if (detail !== 'documents' || new URLSearchParams(location.search).has('evidence')) return;
+    if (readiness?.ready && reportLink.current && !selected.detail_data.evidence_decisions?.some(row =>
+      row.document && (!row.document.verified_at || row.document.correction_requested_at))) {
+      const frame = requestAnimationFrame(() => focusStep(reportLink.current));
+      return () => cancelAnimationFrame(frame);
+    }
     if (!firstGap && !document.querySelector('.ev-drop button:enabled, .ev-review, .ev-mov-form input[name=verify_proposal]')) return;
     const frame = requestAnimationFrame(focusEvidence);
     return () => cancelAnimationFrame(frame);
-  }, [detail, selected.id, selected.detail_data, firstGap]);
+  }, [detail, selected.id, selected.detail_data, firstGap, readiness?.ready]);
   const nextIncomplete = readiness?.needs_action && !cancelled ? ({ summary: draft ? 'Publication' : 'Preparation', participants: 'Publication', attendance: 'Attendance', documents: 'Evidence & results', results: 'Report readiness' } as Record<string, string>)[readiness.section] : null;
   const metrics = [
     { label: 'Advance registrations', value: stats.registered, note: 'Separate from recorded presence' },
@@ -1587,8 +1600,12 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
         readiness.section !== 'participants' && !readiness.report_url &&
         <a className={readiness.needs_action ? 'ac-button ac-button--quiet' : 'ac-button'}
           href={detailUrl('participants')}>Manage registrations</a>}
-      {!cancelled && readiness.report_url ? <a className="ac-button" href={readiness.report_url}>{readiness.report_label}</a>
+      {!cancelled && readiness.report_url ? <a ref={reportLink} className="ac-button" href={readiness.report_url}>{readiness.report_label}</a>
         : !cancelled && detail !== readiness.section && <a className="ac-button" href={detailUrl(readiness.section)}>{readiness.action}</a>}
+      {!cancelled && readiness.ready && nextActivity &&
+        <a className="ac-button ac-button--quiet av-next-pending" href={nextActivity.href}>
+          Next pending activity · {nextActivity.title}
+        </a>}
       {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={focusEvidence}>Complete evidence</button>}
       {draft && !cancelled && workflow && detail === 'summary' && <div className="av-preview-action">
         <a href={`#publication-checks-${selected.id}`}>Review publication checks</a>

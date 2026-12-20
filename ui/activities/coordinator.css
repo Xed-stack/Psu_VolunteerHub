@@ -315,3 +315,10 @@
 .ev-mov-form[data-evidence-kind]:focus { outline: 2px solid currentColor; outline-offset: 2px; }
 .ac-refined .ac-record-links { display: flex; flex-wrap: wrap; column-gap: 16px; }
 .ac-refined .ac-record-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+.av-next-action .av-next-pending {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
