@@ -109,3 +109,11 @@
   .cr-quarterly-edit #cr-indicators .reports-edit-items > li { min-width: 0; }
   .cr-quarterly-edit #cr-indicators .reports-check { min-height: 44px; }
 }
+
+.cr-follow-up {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cr-follow-up:empty { display: none; }

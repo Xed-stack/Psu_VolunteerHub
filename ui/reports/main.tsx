@@ -33,6 +33,7 @@ export type ReportSelection = Report & {
   requirements?: ActivityRequirement[];
   expected_defaults?: Record<string, string>; recorded_present?: number | null;
   reported_volunteer_suggestion?: number | null;
+  impact_suggestion?: { base: string; value: string | null; count: number; automatic: boolean };
   correction?: { original: Record<string, string | number>; options: Record<string, { value: string; label: string; source_id: string; source_field: string }> };
   supporting_suggestions?: Record<string, { value: string; source_id: string; label: string; kind: string }>;
   terminal_items?: Record<number, { source_id: string; label: string; role?: 'conducted' | 'participated'; encounters?: number }>;
@@ -581,6 +582,44 @@ function ReportDetail({ report, csrf }: { report: ReportSelection; csrf: string 
   </section>;
 }
 
+function FollowUp({ suggestion }: { suggestion: NonNullable<ReportSelection['impact_suggestion']> }) {
+  const { base, value, count } = suggestion;
+  const [current, setCurrent] = useState(suggestion.automatic ? value : base);
+  const container = React.useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const form = container.current?.closest('form');
+    const field = form?.elements.namedItem('actual.recommendations');
+    if (!form || !(field instanceof HTMLInputElement)) return;
+    const sync = () => {
+      const marker = form.elements.namedItem('impact_follow_up');
+      if (marker instanceof HTMLInputElement) marker.disabled = !value || field.value !== value;
+      setCurrent(field.value);
+    };
+    sync();
+    field.addEventListener('input', sync);
+    form.addEventListener('draft:restored', sync);
+    return () => {
+      field.removeEventListener('input', sync);
+      form.removeEventListener('draft:restored', sync);
+    };
+  }, [value]);
+  const added = current === value;
+  return <div ref={container} className="cr-follow-up">
+    <input type="hidden" name="impact_follow_up" value="1" disabled={!added} />
+    {!value ? <small>Five-year follow-ups exceed the 2,000-character limit. Add a shorter recommendation manually.</small>
+      : (added || current === base) && <>
+        <small>{count === 1 ? 'One five-year follow-up' : count + ' five-year follow-ups'} {added ? 'included' : 'available'}.</small>
+        <button type="button" className="reports-button cr-impact-review" onClick={event => {
+          const field = event.currentTarget.form?.elements.namedItem('actual.recommendations');
+          if (!(field instanceof HTMLInputElement) || field.value !== current) return;
+          field.value = added ? base : value;
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          field.focus();
+        }}>{added ? 'Remove' : 'Add'} {count === 1 ? 'follow-up' : 'follow-ups'}</button>
+      </>}
+  </div>;
+}
+
 function ImpactReview({ item }: { item: ReportSelection['items'][number] }) {
   return <button type="button" className="reports-button cr-impact-review" onClick={event => {
     const form = event.currentTarget.form;
@@ -751,7 +790,8 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
               const sourceField = evidence ? `evidence_source.${key}` : suggestVolunteer ? 'volunteer_attendance_suggestion'
                 : terminalValue ? `terminal_actual_source.${key}` : option?.source_field || '';
               const saved = String(report.actual[key] ?? '');
-              const initial = saved.trim() ? saved : evidence?.value ?? terminalValue ?? (suggestVolunteer ? String(volunteerSuggestion) : '');
+              const follow = key === 'recommendations' && report.impact_suggestion;
+              const initial = follow && follow.automatic ? follow.value! : saved.trim() ? saved : evidence?.value ?? terminalValue ?? (suggestVolunteer ? String(volunteerSuggestion) : '');
               const original = String(report.correction?.original[key] ?? '');
               const offer = option && option.value !== initial && option.value !== original;
               const planned = paired && resultRows.find(row => row[2] === key)?.[1];
@@ -767,7 +807,10 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                   aria-describedby={evidence ? `cr-source-${key}` : suggestVolunteer ? 'cr-volunteer-source' : terminalValue ? 'cr-terminal-actual-source' : undefined}
                   onChange={sourceField ? event => {
                     const source = event.currentTarget.form?.elements.namedItem(sourceField);
-                    if (source instanceof HTMLInputElement) source.value = '';
+                    if (source instanceof HTMLInputElement) {
+                      const restored = follow && (event.currentTarget.value === follow.value || event.currentTarget.value === follow.base);
+                      source.value = restored && terminalValue ? terminalActual?.source_id || '' : '';
+                    }
                   } : undefined} />
                 {evidence && <small id={`cr-source-${key}`}>Suggested from verified {report.form_labels[evidence.kind].toLowerCase()} ({evidence.label}).</small>}
                 {suggestVolunteer && <small id="cr-volunteer-source">Closed volunteer attendance recorded {volunteerSuggestion} present. Edit if your reportable total differs.</small>}
@@ -797,7 +840,8 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                   field.focus();
                 }
               }}>Use attendance total ({report.recorded_present})</button>}
-              {key === 'recommendations' && report.items.map(item => item.impact_review_date &&
+              {follow && <FollowUp suggestion={follow} />}
+              {key === 'recommendations' && !paired && report.items.map(item => item.impact_review_date &&
                 <ImpactReview key={item.id} item={item} />)}
               </React.Fragment>;
             });

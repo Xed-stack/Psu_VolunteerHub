@@ -129,6 +129,7 @@ export function EndorsementSummary({ report, edits }: { report: ReportSelection;
   }
   function actualValue(key: string) {
     if (current?.results) return textField(current.results, `actual.${key}`);
+    if (key === 'recommendations' && report.impact_suggestion?.automatic) return report.impact_suggestion.value || '';
     return report.actual[key]?.trim()
       || report.supporting_suggestions?.[key]?.value
       || report.terminal_actual_suggestion?.values[key]

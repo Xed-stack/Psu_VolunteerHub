@@ -55,6 +55,29 @@ def impact_review_date(event):
     return end.replace(year=year).isoformat()
 
 
+def impact_suggestion(report, base):
+    """Keep existing recommendations and append complete five-year reminders only."""
+    excluded = excluded_ids(report)
+    notes = []
+    for item in sorted(report.items, key=lambda row: row.activity_id):
+        if item.activity_id in excluded or not item.event:
+            continue
+        due = impact_review_date(item.event)
+        if due:
+            note = f'Assess the impact of {item.event.title} on {due}.'
+            if note not in base and note not in notes:
+                notes.append(note)
+    if not notes:
+        return None
+    prefix = base.rstrip()
+    if prefix:
+        prefix += ' ' if prefix.endswith(('.', '!', '?')) else '. '
+    value = prefix + ' '.join(notes)
+    # Browser maxlength counts UTF-16 code units.
+    return dict(base=base, value=value if len(value.encode('utf-16-le')) <= 4000 else None,
+                count=len(notes))
+
+
 def working_days_after(start, days=5, holidays=()):
     """Count weekdays after the end date, excluding supplied university holidays."""
     if not isinstance(start, date) or days < 1:

@@ -246,6 +246,8 @@ def workspace_reports():
                     selected_row['reported_volunteer_suggestion'] = hub_reports.reported_volunteer_suggestion(selected, now)
                 unfilled = {key for key in hub_reports.TERMINAL_ACTUAL_LABELS.values()
                             if actual.get(key) is None or not str(actual[key]).strip()}
+                if 'recommendations' in actual:
+                    unfilled.discard('recommendations')
                 parsed = {}
                 selected_row['terminal_items'] = hub_reports.terminal_item_suggestions(selected, files, parsed)
                 previous = db.session.get(HubReport, selected.replaces_id) if selected.replaces_id else None
@@ -285,6 +287,14 @@ def workspace_reports():
                 if 'reported_volunteers' in supporting:
                     selected_row.pop('reported_volunteer_suggestion', None)
                 selected_row['supporting_suggestions'] = supporting
+                if not selected.replaces_id:
+                    base = str(actual.get('recommendations') or '')
+                    if 'recommendations' not in actual:
+                        base = (terminal or {}).get('values', {}).get('recommendations', '')
+                    follow_up = hub_reports.impact_suggestion(selected, base)
+                    if follow_up:
+                        selected_row['impact_suggestion'] = dict(follow_up,
+                            automatic='recommendations' not in actual and bool(follow_up['value']))
         selected_row.update(
             expected=selected.expected or {}, actual=selected.actual or {},
             form_statuses={kind: {key: value[key] for key in ('status', 'reason') if key in value}

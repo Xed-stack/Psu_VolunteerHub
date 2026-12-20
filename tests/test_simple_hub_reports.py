@@ -163,7 +163,7 @@ def test_verified_terminal_pdf_suggests_only_clear_blank_actuals(app):
     pdf = Canvas(str(path))
     for index, line in enumerate([
         'Actual Beneficiaries: 12', 'Actual Beneficiary Groups: Readers',
-        'Actual Services: Reading workshops', 'Actual Outcomes: Increased access',
+        'Actual Services: Reading workshops', 'Actual Outcomes: Increased access', 'Recommendations: Repeat',
         'Actual Outcomes: Improved reading', 'Campus role: Participated', 'Beneficiary encounters: 0',
     ]):
         pdf.drawString(50, 790 - index * 22, line)
@@ -184,7 +184,7 @@ def test_verified_terminal_pdf_suggests_only_clear_blank_actuals(app):
     source = f'milestone-{milestone.id}'
     parsed = reports.terminal_actual_suggestion(report)
     assert parsed['values'] == {
-        'beneficiaries': '12', 'beneficiary_groups': 'Readers', 'services': 'Reading workshops',
+        'beneficiaries': '12', 'beneficiary_groups': 'Readers', 'services': 'Reading workshops', 'recommendations': 'Repeat',
     }
     client = login(app.test_client(), app, 'coordinator_a')
     url = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={report.id}'
@@ -193,14 +193,25 @@ def test_verified_terminal_pdf_suggests_only_clear_blank_actuals(app):
         'source_id': source, 'label': 'Quarter activity · terminal.pdf', 'role': 'participated', 'encounters': 0}}
     assert selected['terminal_actual_suggestion'] == {
         'source_id': source, 'label': 'Quarter activity · terminal.pdf',
-        'values': {'beneficiaries': '12', 'beneficiary_groups': 'Readers'},
+        'values': {'beneficiaries': '12', 'beneficiary_groups': 'Readers', 'recommendations': 'Repeat'},
     }
     assert selected['actual']['services'] == 'Coordinator’s saved text'
 
     save_url = f'/hub/reports/{report.id}/results'
-    data = {'actual.beneficiaries': '12', 'terminal_actual_source.beneficiaries': source}
+    follow = selected['impact_suggestion']
+    assert follow['automatic'] and follow['value'].startswith('Repeat. Assess the impact of Quarter activity on ')
+    data = {'actual.beneficiaries': '12', 'terminal_actual_source.beneficiaries': source,
+            'actual.recommendations': follow['value'], 'terminal_actual_source.recommendations': source,
+            'impact_follow_up': '1'}
+    assert client.post(save_url, data={**data, 'actual.recommendations': 'Wrong date'}).status_code == 409
     headers = {'Accept': 'application/json'}
     assert client.post(save_url, data=data, headers=headers).status_code == 200
+    assert report.actual['recommendations'] == follow['value']
+    assert 'impact_suggestion' not in client.get(url).json['selected']
+    assert client.post(save_url, data={'actual.recommendations': ''}, headers=headers).status_code == 200
+    cleared = client.get(url).json['selected']
+    assert not cleared['impact_suggestion']['automatic']
+    assert 'recommendations' not in cleared['terminal_actual_suggestion']['values']
     decision.document = dict(decision.document, correction_requested_at='2026-11-13T08:00:00')
     db.session.commit()
     assert client.post(save_url, data=data, headers=headers).status_code == 409
@@ -216,6 +227,7 @@ def test_verified_terminal_pdf_suggests_only_clear_blank_actuals(app):
     correction_url = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={revised.id}'
     draft = client.get(correction_url).json['selected']
     assert draft['actual']['services'] == 'Health outreach'
+    assert 'impact_suggestion' not in draft
     assert draft['correction']['original']['services'] == 'Original wording'
     assert draft['correction']['options']['services']['value'] == 'Reading workshops'
     correction_data = {'actual.services': 'Reading workshops', 'terminal_actual_source.services': source}

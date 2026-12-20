@@ -85,7 +85,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   const requested = correctionPresets.filter(item => report?.return_reason?.includes(item.note));
   const frozen = report && ['endorsed', 'submitted', 'superseded'].includes(status(report));
   const included = report?.items.filter(item => !report.exclusions.some(row => row.activity_id === item.activity_id)) || [];
-  const hasSuggestedResults = report?.reported_volunteer_suggestion != null || !!report?.terminal_actual_suggestion
+  const hasSuggestedResults = report?.impact_suggestion?.automatic || report?.reported_volunteer_suggestion != null || !!report?.terminal_actual_suggestion
     || Object.keys(report?.supporting_suggestions ?? {}).length > 0
     || (report && resultRows.some(([, key]) => report.expected[key] == null && report.expected_defaults?.[key]));
   const hasSuggestedItems = included.some(item => report?.terminal_items?.[item.id]);
@@ -243,6 +243,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
               input.dispatchEvent(new Event('change', {bubbles:true}));
           }
         }
+        form.dispatchEvent(new Event('draft:restored'));
         form.dataset.inlineDirty = String(formSignature(form) !== originals.current.get(form));
         if (form.action.endsWith('/include-activities')) form.querySelector('input[name=activity_id]')?.dispatchEvent(new Event('input', {bubbles:true}));
       }
@@ -270,12 +271,21 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       ? '#cr-activities' : '.cr-detail';
     const correction = editable && requested.length === 1 && requested[0].field
       ? root.current?.querySelector<HTMLElement>(`[name="${requested[0].field}"]`) : null;
-    const section = correction || root.current?.querySelector<HTMLElement>(destination);
-    if (section) {
-      if (!correction) section.tabIndex = -1;
-      section.focus({preventScroll: true});
-      section.scrollIntoView({block: correction ? 'center' : 'start'});
+    if (correction) return focusStep(correction);
+    const section = root.current?.querySelector<HTMLElement>(destination);
+    if (!section) return;
+    if (editable && report.impact_suggestion?.automatic && !source && !location.hash
+        && window.matchMedia('(min-width: 1024px)').matches) {
+      // Let form decisions and recovered edits settle before choosing the review field.
+      const frame = requestAnimationFrame(() => {
+        const review = section.querySelector<HTMLInputElement>('#cr-recommendations');
+        if (review && review.value === report.impact_suggestion?.value && !nextRequirement())
+          focusStep(review);
+        else focusStep(section, 'start');
+      });
+      return () => cancelAnimationFrame(frame);
     }
+    focusStep(section, 'start');
   }, [report?.id, filters.record]);
 
   useLayoutEffect(() => {

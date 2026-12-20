@@ -225,6 +225,19 @@ def test_rating_review_flags_ambiguous_rows_and_conflicting_scores(tmp_path):
     assert details == dict(score=41, rating='90%', responses=17)
 
 
+def test_follow_up_preserves_text_and_groups_included_activities():
+    def item(key, title):
+        event = SimpleNamespace(title=title, end_date=None, date=datetime(2028, 2, key))
+        return SimpleNamespace(activity_id=key, event=event)
+
+    report = SimpleNamespace(items=[item(2, 'Reading'), item(1, 'Garden'), item(3, 'Cleanup')],
+                             exclusions=[{'activity_id': 3}])
+    expected = 'Repeat. Assess the impact of Garden on 2033-02-01. Assess the impact of Reading on 2033-02-02.'
+    assert reports.impact_suggestion(report, 'Repeat') == dict(base='Repeat', value=expected, count=2)
+    assert reports.impact_suggestion(report, expected) is None
+    assert reports.impact_suggestion(report, 'x' * 1999)['value'] is None
+
+
 def test_five_year_follow_up_and_retired_evidence(app):
     leap = SimpleNamespace(date=datetime(2028, 2, 25), end_date=datetime(2028, 2, 29))
     assert reports.impact_review_date(leap) == '2033-02-28'

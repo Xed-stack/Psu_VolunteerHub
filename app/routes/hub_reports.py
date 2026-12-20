@@ -775,9 +775,19 @@ def _apply_save_results(report, form):
     terminal_sources = {key: form.get(f'terminal_actual_source.{key}')
                         for key in reports.TERMINAL_ACTUAL_LABELS.values()
                         if form.get(f'terminal_actual_source.{key}')}
+    terminal = reports.terminal_actual_suggestion(report) if terminal_sources else None
+    verified = dict(terminal['values']) if terminal else {}
+    if form.get('impact_follow_up') and not report.replaces_id and report.scope == 'quarterly':
+        base = str((report.actual or {}).get('recommendations') or '')
+        if 'recommendations' in terminal_sources:
+            base = verified.get('recommendations', '')
+        suggestion = reports.impact_suggestion(report, base)
+        if not suggestion or actual['recommendations'] != suggestion['value']:
+            abort(409, description='Review the five-year follow-ups for the included activities before saving.')
+        if 'recommendations' in verified:
+            verified['recommendations'] = suggestion['value']
     if terminal_sources:
-        terminal = reports.terminal_actual_suggestion(report)
-        if not terminal or any(source != terminal['source_id'] or actual[key] != terminal['values'].get(key)
+        if not terminal or any(source != terminal['source_id'] or actual[key] != verified.get(key)
                                for key, source in terminal_sources.items()):
             abort(409, description='The verified terminal report or the included activities changed. Review the suggestions before saving results.')
     report.expected = expected
