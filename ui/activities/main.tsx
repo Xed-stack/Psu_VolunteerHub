@@ -96,6 +96,7 @@ function frequent<T extends string | number>(items: T[]) {
 }
 
 type Compose = {
+  pristine: boolean;
   templates: RecurringTemplate[];
   recovery_key: string;
   proposal_id: number; proposal_reference: string; proposal_version: number; proposal_title: string;
@@ -879,13 +880,42 @@ function ApprovedProposal({ data, children }: { data: Compose; children: React.R
   </aside>;
 }
 
+const inheritedLabels: Record<string, string> = {
+  location: 'venue', category: 'category', slots: 'volunteer slots',
+  participant_type: 'participant type', sdg_ids: 'SDGs',
+};
+
 function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf: string; backUrl: string }) {
   const [recovered] = useState(() => readTabDraft(saved.recovery_key));
   const [backup, setBackup] = useState(recovered ? 'Restored posting details from this tab. Reselect unsaved files and check the proposal again.' : '');
   const { slots: estimatedSlots, ...suggestions } = saved.suggestions ?? {};
+  const series = (title: string) => title.toLowerCase().replace(/\b(?:19|20)\d{2}\b/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const values = { ...suggestions, ...saved.values, ...recovered };
+  const title = series(values.title?.[0] || saved.proposal_title);
+  const matches = saved.templates.filter(item => title && series(item.title) === title);
+  const match = matches.length === 1 ? saved.templates.indexOf(matches[0]) : -1;
+  const [initial] = useState(() => {
+    const fields: Record<string, string[]> = {};
+    const prior = matches[0];
+    if (saved.pristine && !recovered && matches.length === 1 && title.length >= 4) {
+      const copy = (name: string, value: string | number | null) => {
+        if (value && !values[name]?.some(Boolean) && !saved.approved_values[name]?.some(Boolean))
+          fields[name] = [String(value)];
+      };
+      copy('location', prior.location);
+      copy('category', prior.category);
+      copy('slots', prior.slots);
+      copy('participant_type', prior.participant_type);
+      if (!values.sdg_ids?.length && !saved.approved_values.sdg_ids?.length && prior.sdg_ids.length)
+        fields.sdg_ids = prior.sdg_ids.map(String);
+    }
+    return { fields, source: recovered?._template?.[0] || prior?.title };
+  });
+  const inherited = useRef(new Set(recovered?._template?.slice(1).filter(key => Object.keys(inheritedLabels).includes(key))
+    ?? Object.keys(initial.fields)));
   const data = {
     ...saved,
-    values: { ...suggestions, ...saved.values, ...recovered },
+    values: { ...values, ...initial.fields },
     partnership: recovered ? {
       partnership_status: recovered['pr.partnership_status']?.[0],
       agency_id: recovered['pr.agency_id']?.[0],
@@ -901,6 +931,7 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
       const values = fields[field.name] ??= [];
       if (!(field instanceof HTMLInputElement && field.type === 'checkbox' && !field.checked)) values.push(field.value);
     }
+    if (inherited.current.size) fields._template = [initial.source, ...inherited.current];
     const stored = writeTabDraft(saved.recovery_key, fields);
     const unsaved = Array.from(form.querySelectorAll<HTMLInputElement>('input[type=file]')).some(field => field.files?.length)
       || Boolean(form.querySelector('[name=proposal_reviewed]:checked, [name=capture_confirmed]:checked'));
@@ -911,10 +942,8 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
   }
   const [partnership, setPartnership] = useState(data.partnership.partnership_status || '');
   const value = (name: string) => data.values[name]?.[0] || '';
-  const series = (title: string) => title.toLowerCase().replace(/\b(?:19|20)\d{2}\b/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const title = series(value('title') || saved.proposal_title);
-  const match = saved.templates.findIndex(item => title && series(item.title) === title);
   const [templateIndex, setTemplateIndex] = useState(match);
+  const fillButton = useRef<HTMLButtonElement>(null);
   const [templateNotice, setTemplateNotice] = useState('');
   const template = saved.templates[templateIndex];
   const venues = frequent(saved.templates.map(item => item.location).filter(Boolean));
@@ -1000,6 +1029,28 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
     setReviewFields({ checks: pending, fromProposal: matching, suggested });
   }, [composeStart, composeEnd, data.approved_values, saved.suggestions]);
   useEffect(review, [review, partnership, agency]);
+  const inheritedHint = (name: string) => inherited.current.has(name) &&
+    <small className="ac-inherited">From past activity</small>;
+  function undoTemplate() {
+    const form = editor.current?.querySelector('form');
+    if (!form) return;
+    for (const name of inherited.current) {
+      if (name === 'sdg_ids') {
+        form.querySelectorAll<HTMLInputElement>('[name="sdg_ids"]').forEach(input => { input.checked = false; });
+      } else {
+        const field = form.elements.namedItem(name);
+        if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.value = '';
+      }
+    }
+    inherited.current.clear();
+    setTemplateNotice('Autofill undone. Your edits are preserved.');
+    finishTemplate(form);
+    requestAnimationFrame(() => fillButton.current?.focus());
+  }
+  function finishTemplate(form: HTMLFormElement) {
+    form.querySelectorAll<HTMLInputElement>('[name="proposal_reviewed"], [name="capture_confirmed"]').forEach(input => { input.checked = false; });
+    requestAnimationFrame(() => { review(); backupPosting(form); });
+  }
   function applyTemplate() {
     const form = editor.current?.querySelector('form');
     if (!form || !template) return;
@@ -1028,9 +1079,8 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
       setTemplateNotice('No matching empty fields. Your entries are unchanged.');
       return;
     }
-    form.querySelectorAll<HTMLInputElement>('[name="proposal_reviewed"], [name="capture_confirmed"]').forEach(input => { input.checked = false; });
     setTemplateNotice('Review the copied ' + filled.join(', ') + '.');
-    requestAnimationFrame(() => { review(); backupPosting(form); });
+    finishTemplate(form);
   }
   function checkboxGroup(name: string, title: string, options: Option[], checked = data.values[name] || []) {
     return options.length > 0 && <fieldset><legend>{title}</legend>{options.map(option =>
@@ -1047,7 +1097,7 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
     </ol>
     <div className="ac-compare">
     <ApprovedProposal data={data}>
-      {saved.templates.length > 0 && <details className="ac-recurring" open={match >= 0}>
+      {saved.templates.length > 0 && <details className="ac-recurring" open={matches.length > 0 || !!recovered?._template}>
         <summary>Reuse a past activity</summary>
         <label>Campus activity
           <select value={templateIndex} onChange={event => {
@@ -1058,19 +1108,29 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
             {saved.templates.map((item, index) => <option key={index} value={index}>{item.date} · {item.title}</option>)}
           </select>
         </label>
-        {template && <>
-        <p>{[template.location, template.category, template.participant_type,
+        {template && <p>{[template.location, template.category, template.participant_type,
           template.slots && `${template.slots} slots`,
           ...data.sdgs.filter(goal => template.sdg_ids.includes(goal.id)).map(goal => goal.label.split(' · ')[0]),
-          preferred?.label].filter(Boolean).join(' · ')}</p>
-        <button type="button" onClick={applyTemplate}>Fill empty fields</button>
-        <p role="status">{templateNotice || 'Keep current entries. Check capacity and partnership status for this activity.'}</p>
-        </>}
+          preferred?.label].filter(Boolean).join(' · ')}</p>}
+        {inherited.current.size > 0 && <div className="ac-inherited-summary">
+          <p>Filled from {initial.source}: {[...inherited.current].map(key => inheritedLabels[key]).join(', ')}.</p>
+          {inherited.current.has('slots') && estimatedSlots?.[0] && estimatedSlots[0] !== value('slots') &&
+            <p>The proposal estimates {estimatedSlots[0]} volunteers. Check the {value('slots')} available slots.</p>}
+          <button type="button" onClick={undoTemplate}>Undo autofill</button>
+        </div>}
+        {template && (!inherited.current.size || templateIndex !== match || (participating && preferred && !agency)) &&
+          <button ref={fillButton} type="button" onClick={applyTemplate}>Fill empty fields</button>}
+        <p role="status">{templateNotice || (matches.length > 1 && !template
+          ? 'Several past activities match. Choose one to fill empty fields.'
+          : 'Check capacity and partnership status for this activity.')}</p>
       </details>}
     </ApprovedProposal>
     <section ref={editor} data-posting-key={saved.recovery_key} className="ac-compose-card ac-form-card" onChange={event => {
       const field = event.target;
-      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) touched.current.add(field.name);
+      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
+        touched.current.add(field.name);
+        inherited.current.delete(field.name);
+      }
       review();
       queueMicrotask(() => {
         const form = editor.current?.querySelector('form');
@@ -1113,37 +1173,38 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
             ref={input => { input?.setCustomValidity(composeEnd && composeEnd <= composeStart ? 'End must follow start.' : ''); }}
             onChange={event => setComposeEnd(event.currentTarget.value)} /></label>
         </fieldset>
-        <label>Location (optional)<input name="location" list="ac-venues" placeholder="Enter venue if known" defaultValue={value('location')} />
+        <label>Location (optional){inheritedHint('location')}<input name="location" list="ac-venues" placeholder="Enter venue if known" defaultValue={value('location')} />
           <datalist id="ac-venues">{venues.map(venue => <option key={venue} value={venue} />)}</datalist></label>
         <label>Conducting department<select name="conducting_department" defaultValue={
           value('conducting_department') || (data.departments.includes(data.unit) ? data.unit : '')}>
           <option value="">No department selected</option>
           {data.departments.map(item => <option key={item}>{item}</option>)}
         </select></label>
-        <label>Category<select name="category" required defaultValue={value('category')}>
+        <label>Category{inheritedHint('category')}<select name="category" required defaultValue={value('category')}>
           <option value="">Choose a category</option>
           {data.categories.map(category => <option key={category}>{category}</option>)}
         </select></label>
         <details className="ac-advanced" open><summary>Registration and activity settings</summary><div className="ac-advanced-body">
         {data.sdgs.length > 0 && <details className="ac-goals" open={!data.values.sdg_ids?.length}>
-          <summary>Sustainable Development Goals · {selectedGoals.length ? selectedGoals.join(', ') : 'Select goals'}</summary>
+          <summary>Sustainable Development Goals · {selectedGoals.length ? selectedGoals.join(', ') : 'Select goals'}{inheritedHint('sdg_ids')}</summary>
           {checkboxGroup('sdg_ids', 'Sustainable Development Goals', data.sdgs)}
         </details>}
         <h2>Registration settings</h2>
-        <label>Volunteer slots<input name="slots" type="number" min={1} max={data.max_slots} required defaultValue={value('slots')} /></label>
-        {estimatedSlots && checks.some(({ field }) => field instanceof HTMLInputElement && field.name === 'slots' && !field.value) &&
+        <label>Volunteer slots{inheritedHint('slots')}<input name="slots" type="number" min={1} max={data.max_slots} required defaultValue={value('slots')} /></label>
+        {estimatedSlots && (inherited.current.has('slots') || checks.some(({ field }) => field instanceof HTMLInputElement && field.name === 'slots' && !field.value)) &&
           <button type="button" className="ac-secondary" onClick={event => {
             const field = event.currentTarget.form?.elements.namedItem('slots') as HTMLInputElement;
-            if (field.value) return focusStep(field);
+            if (field.value && !inherited.current.has('slots')) return focusStep(field);
+            inherited.current.delete('slots');
+            touched.current.add('slots');
             field.value = estimatedSlots[0];
             field.dispatchEvent(new Event('input', { bubbles: true }));
-            review();
-            backupPosting(field.form!);
+            finishTemplate(field.form!);
             focusStep(field);
           }}>Use volunteer estimate ({estimatedSlots[0]}) for slots</button>}
         <label>Total participant target<input name="target_participants" type="number" min={1} defaultValue={value('target_participants')} /></label>
         <label>Withdrawal closes (days before start)<input name="cancellation_days" type="number" min={0} max={365} required defaultValue={value('cancellation_days') || '2'} /></label>
-        <label>Participant type<select name="participant_type" defaultValue={value('participant_type')}>
+        <label>Participant type{inheritedHint('participant_type')}<select name="participant_type" defaultValue={value('participant_type')}>
           <option value="">Choose a type</option>{['Volunteer', 'Mixed', 'External'].map(item => <option key={item}>{item}</option>)}
         </select></label>
         <h2>Partners and agreements</h2>

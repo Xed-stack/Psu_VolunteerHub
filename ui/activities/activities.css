@@ -493,6 +493,20 @@
   border-bottom: 1px solid #bdcbdc;
   margin-bottom: 8px;
 }
+.ac-inherited-summary {
+  background: #fff6db;
+  border-left: 4px solid #b47d00;
+  padding: 8px 12px;
+  margin-block: 8px;
+}
+.ac-source .ac-inherited-summary p { color: #493408; margin: 0 0 6px; }
+.ac-compose-form .ac-inherited {
+  background: #fff6db;
+  color: #493408;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
 .ac-recurring label { display: grid; gap: 4px; color: var(--navy); font-weight: 600; }
 .ac-recurring select {
   width: 100%;

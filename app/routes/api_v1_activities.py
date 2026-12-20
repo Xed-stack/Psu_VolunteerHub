@@ -602,6 +602,7 @@ def workspace_activities():
                                 if key in POSTING_CAPTURE_KEYS and value.get('state') == 'Needs Review'],
                 cover=(payload.get('_files', {}).get('cover_image') or {}).get('name'),
                 categories=categories, max_slots=max_slots,
+                pristine=bool(pristine),
                 templates=recurring_templates(campus_id, now, categories, max_slots, agencies),
                 departments=departments,
                 sdgs=[dict(id=row.id, label=f'SDG {row.number} · {row.name}')

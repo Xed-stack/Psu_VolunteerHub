@@ -438,7 +438,9 @@ def test_recurring_templates_are_campus_scoped_and_exclude_private_records(app):
     db.session.commit()
     client = login(app.test_client(), app, 'coordinator_a')
     path = f'/api/v1/workspaces/activities?year=2025&compose={proposal.id}'
-    rows = client.get(path).json['start']['form']['templates']
+    form = client.get(path).json['start']['form']
+    assert form['pristine'] is True
+    rows = form['templates']
     assert not {row['title'] for row in rows} & {'Other', 'Cancelled', 'Draft', 'Future'}
     prior = next(row for row in rows if row['title'] == 'Prior')
     assert prior == dict(title='Prior', date='2022-02-01', location='Library', slots=10,
