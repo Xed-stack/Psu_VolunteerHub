@@ -57,7 +57,7 @@ def test_schedule_filter_applies_before_paging_and_preserves_join_choice(client,
     assert 'Schedule conflict' not in public.text and 'data-save-preferences' not in public.text
 
 
-def test_schedule_comparison(client, actors):
+def test_schedule_comparison_and_upcoming_registration_actions(client, actors):
     sign_in(client, actors, 'volunteer')
     first = upcoming()
     first.title = 'Itinerary first'
@@ -69,6 +69,19 @@ def test_schedule_comparison(client, actors):
     listing = client.get('/opportunities?search=Itinerary').text
     assert first.end_date.strftime('%b %d, %Y at %I:%M %p') in listing
     assert '1 slot remaining' in listing and 'Not specified' in listing
+    early = Registration(event=first, user_id=actors['volunteer'], status='confirmed')
+    late = Registration(event=later, user_id=actors['volunteer'], status='pending')
+    db.session.add_all([early, late])
+    db.session.commit()
+    for view in ('all', 'upcoming'):
+        html = client.get('/workspace/registrations?view=' + view).text
+        assert html.index(f'id="registration-{early.id}"') < html.index(f'id="registration-{late.id}"')
+        assert f'/registrations/{early.id}/calendar.ics' in html
+        assert f'/registrations/{late.id}/calendar.ics' not in html
+        assert f'/registrations/{late.id}/cancel' in html
+    first.cancellation_deadline = local_now() - timedelta(hours=1)
+    db.session.commit()
+    assert f'/registrations/{early.id}/cancel' not in client.get('/workspace/registrations').text
 
 
 def test_schedule_warning_and_private_calendar(client, actors):

@@ -120,3 +120,17 @@ body.role-page--volunteer .role-topbar { background: white; border-bottom: 1px s
 body.role-page--volunteer .role-topbar__title :is(strong,span) { color: var(--v-ink); }
 body.role-page--volunteer .info-tip summary span { font-size: 0; }
 body.role-page--volunteer .info-tip summary span::after { content: 'i'; font: bold 18px Georgia, serif; }
+
+.v-record .v-registration-actions {
+  display: grid;
+  justify-items: start;
+  max-width: 100%;
+}
+.v-registration-actions a {
+  position: relative;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.v-registration-actions a:focus-visible { outline: 3px solid #00408b; outline-offset: 2px; }

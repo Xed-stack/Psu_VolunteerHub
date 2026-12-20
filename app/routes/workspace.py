@@ -9,7 +9,7 @@ from datetime import date, datetime
 from pathlib import Path
 from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, lazyload
 from werkzeug.datastructures import MultiDict
@@ -1975,9 +1975,10 @@ def registrations():
                           joinedload(Registration.attendance_record))
     view = request.args.get('view', 'all')
     now = local_now()
+    upcoming = ((Event.lifecycle_status == 'approved') & (Event.date > now)
+                & Registration.status.in_(('pending', 'confirmed')))
     if view == 'upcoming':
-        query = query.filter(Event.lifecycle_status == 'approved', Event.date > now,
-                             Registration.status.in_(('pending', 'confirmed')))
+        query = query.filter(upcoming)
     elif view == 'past':
         query = query.filter(Event.end_date <= now, Event.lifecycle_status == 'approved',
                              Registration.status != 'cancelled')
@@ -2022,11 +2023,16 @@ def registrations():
                                  ~verified_completion)
         else:
             query = query.filter(Registration.status == status)
+    if view in ('all', 'upcoming'):
+        query = query.order_by(case((upcoming, 0), else_=1), case((upcoming, Event.date)))
     query = query.order_by(Registration.registered_at.desc(), Registration.id.desc())
     pagination = db.paginate(query.statement, per_page=15, max_per_page=15, error_out=False)
     categories = [r[0] for r in db.session.query(Event.category).join(Registration).filter(
         Registration.user_id == current_user.id,Event.category.isnot(None)).distinct().order_by(Event.category)]
+    from app.routes.events import _cancellation_state
+    withdrawals = {reg.id: _cancellation_state(reg, now) for reg in pagination.items}
     return render_template('workspace/registrations.html', pagination=pagination, view=view,
+                           withdrawals=withdrawals,
                            has_records=has_records, now=now,
                            categories=categories,campuses=Campus.query.order_by(Campus.name).all())
 
