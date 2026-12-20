@@ -64,9 +64,9 @@
         {% block header_context %}<div class="role-topbar__title"><strong>{% block header_title %}{{ ui_page_title }}{% endblock %}</strong><span>{% block header_subtitle %}{{ 'University Office' if current_user.role in ['director','admin'] else current_user.campus.name if current_user.campus else 'Campus Not Assigned' }}{% endblock %}</span></div>{% endblock %}
         <div class="role-topbar__actions">
           <div id="form-jumps" role="group" aria-label="Form navigation" hidden>
-            <button type="button" data-jump="next">Next field</button>
-            <button type="button" data-jump="draft">Go to draft</button>
-            <button type="button" data-jump="action">Go to action</button>
+            <button type="button" data-jump="next" aria-keyshortcuts="Alt+Shift+N">Next field <kbd>Alt+Shift+N</kbd></button>
+            <button type="button" data-jump="draft" aria-keyshortcuts="Alt+Shift+D">Go to draft <kbd>Alt+Shift+D</kbd></button>
+            <button type="button" data-jump="action" aria-keyshortcuts="Alt+Shift+A">Go to action <kbd>Alt+Shift+A</kbd></button>
           </div>
           <a
             class="icon-button notification-bell"

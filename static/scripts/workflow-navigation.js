@@ -100,6 +100,16 @@
   main.addEventListener('input', event => clearError(event.target));
   main.addEventListener('reset', event => [...event.target.elements].forEach(clearError));
   for (const button of buttons) button.addEventListener('click', () => jump(button));
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.repeat || event.isComposing || !desktop.matches ||
+        !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||
+        document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])') ||
+        event.target.closest('[contenteditable="true"]')) return;
+    const button = buttons.find(el => el.getAttribute('aria-keyshortcuts') === 'Alt+Shift+' + event.key.toUpperCase());
+    if (!button || !targets()[button.dataset.jump]) return;
+    event.preventDefault();
+    jump(button);
+  });
   for (const type of ['input', 'change', 'reset', 'toggle']) main.addEventListener(type, schedule, true);
   desktop.addEventListener('change', schedule);
   new MutationObserver(schedule).observe(main, {

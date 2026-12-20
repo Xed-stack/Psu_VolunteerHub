@@ -23,6 +23,7 @@
     line-height: 1.3;
     cursor: pointer;
   }
+  #form-jumps kbd { font: inherit; font-size: 12px; font-weight: 400; }
   #form-jumps button:hover { background: #edf5ff; }
   #main-content .workflow-jump-target:focus,
   #form-jumps button:focus-visible,
