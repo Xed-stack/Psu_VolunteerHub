@@ -80,15 +80,19 @@
           <p class="journey-meta">{{ event.campus.name if event.campus else 'Campus not specified' }} · {{ event.category or 'Community' }}</p>
           <h2><a href="{{ url_for('events.opportunity_detail', event_id=event.id, **dict(listing_query,return_to=back_to_row)) }}">{{ highlight(event.title, search_query) }}</a></h2>
           <p>{{ event.description|truncate(160) }}</p>
-          <ul class="meta-list">
-            <li><strong>Starts</strong> {{ event.date.strftime("%b %d, %Y at %I:%M %p") }} · Philippine time{% if volunteer and state.code == 'available' %} · Join before this time{% endif %}</li>
+          <ul class="meta-list{{ ' activity-times' if volunteer }}">
+            <li><strong>Starts</strong> {{ event.date.strftime("%b %d, %Y at %I:%M %p") }}{% if not volunteer %} · Philippine time{% endif %}</li>
+            {% if volunteer %}
+            <li><strong>Ends</strong> {% if event.end_date and event.end_date > event.date %}{{ event.end_date.strftime('%I:%M %p' if event.end_date.date() == event.date.date() else '%b %d, %Y at %I:%M %p') }}{% else %}Not specified{% endif %}</li>
+            <li>Philippine time{% if state.code == 'available' %} · Join before the start{% endif %}</li>
+            {% endif %}
             {% if volunteer and event.viewer_schedule_conflict %}
             <li class="schedule-conflict"><strong>Schedule conflict</strong> with a confirmed activity</li>
             {% endif %}
             <li><strong>Location</strong> {{ event.location or 'Location not provided' }}</li>
           </ul>
         </div>
-        <div class="journey-activity-row__action"><p class="opportunity-status opportunity-status--{{ state.code }}">{{ {'available':'Open for Joining','registered':'Registered','full':'Full','closed':'Registration Closed'}.get(state.code,state.label) }}</p><p>{% if event.slots > 0 %}{{ state.remaining }} slots remaining{% else %}No capacity limit{% endif %}</p>
+        <div class="journey-activity-row__action"><p class="opportunity-status opportunity-status--{{ state.code }}">{{ {'available':'Open for Joining','registered':'Registered','full':'Full','closed':'Registration Closed'}.get(state.code,state.label) }}</p><p>{% if event.slots > 0 %}{{ state.remaining }} {{ 'slot' if state.remaining == 1 else 'slots' }} remaining{% else %}No capacity limit{% endif %}</p>
           {% if current_user.is_authenticated and current_user.role == 'volunteer' and state.code == 'available' %}
           <a class="workflow-primary" aria-label="Review and join {{ event.title }}"
              href="{{ url_for('events.register_for_event', event_id=event.id, **dict(listing_query,return_to=back_to_row)) }}">Review and join</a>

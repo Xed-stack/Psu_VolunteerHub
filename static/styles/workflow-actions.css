@@ -325,3 +325,24 @@ body .ev-batch.ev-drop:focus-within { border-color: #00408b; }
   }
   .dm-review .dm-evidence-actions p { margin: 0; }
 }
+
+@media (min-width: 1152px) {
+  .role-page--volunteer .journey-activity-row__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(265px, 40%);
+    align-content: start;
+    column-gap: 18px;
+    overflow-wrap: anywhere;
+  }
+  .role-page--volunteer .journey-activity-row__body > :not(.activity-times) { grid-column: 1; }
+  .role-page--volunteer .journey-activity-row .activity-times {
+    grid-area: 1 / 2 / 5 / 3;
+    margin: 0;
+    align-content: start;
+    font-variant-numeric: tabular-nums;
+  }
+  .role-page--volunteer .journey-activity-row__action {
+    width: 155px;
+    gap: 4px;
+  }
+}

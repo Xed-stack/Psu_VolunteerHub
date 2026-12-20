@@ -57,6 +57,20 @@ def test_schedule_filter_applies_before_paging_and_preserves_join_choice(client,
     assert 'Schedule conflict' not in public.text and 'data-save-preferences' not in public.text
 
 
+def test_schedule_comparison(client, actors):
+    sign_in(client, actors, 'volunteer')
+    first = upcoming()
+    first.title = 'Itinerary first'
+    first.end_date = first.date + timedelta(days=1)
+    later = Event(title='Itinerary later', date=first.date + timedelta(days=3),
+                  description='Community', campus_id=first.campus_id, slots=1, lifecycle_status='approved')
+    db.session.add(later)
+    db.session.commit()
+    listing = client.get('/opportunities?search=Itinerary').text
+    assert first.end_date.strftime('%b %d, %Y at %I:%M %p') in listing
+    assert '1 slot remaining' in listing and 'Not specified' in listing
+
+
 def test_schedule_warning_and_private_calendar(client, actors):
     sign_in(client, actors, 'volunteer')
     event = upcoming()
