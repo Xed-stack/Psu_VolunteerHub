@@ -4,7 +4,7 @@ import './director-review.css';
 import { correctionPresets } from './correctionPresets';
 import { readTabDraft, writeTabDraft } from '../shared/tabDraft';
 
-type Finding = { label: string; href: string; link_label: string };
+type Finding = { remark?: string; label: string; href: string; link_label: string };
 type Decision = { id: number; version: number; action: string; label: string; actor: string;
   reason: string | null; note: string; recorded_at: string | null };
 type Activity = { id: number; reference: string | null; title: string | null; unit: string | null;
@@ -47,6 +47,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
   const [saving, setSaving] = useState(false);
   const [returnedNow, setReturnedNow] = useState(false);
   const [queueError, setQueueError] = useState(false);
+  const [advance, setAdvance] = useState(true);
   const input = useRef<HTMLTextAreaElement>(null);
   const announcement = useRef<HTMLDivElement>(null);
   const inFlight = useRef(false);
@@ -57,10 +58,14 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
   const [backupFailed, setBackupFailed] = useState(false);
   useEffect(() => {
     const saved = noteKey && readTabDraft(noteKey)?.note?.[0];
-    setReason(saved || '');
+    const remarks = selected?.findings.flatMap(item => item.remark ? [item.remark] : []) || [];
+    const suggestion = noteKey && remarks.join('\n');
+    const prefill = suggestion.length <= 2000 ? suggestion : '';
+    setReason(saved || prefill);
     if (saved) focusStep(input.current);
     setBackupFailed(false);
-    setNoteStatus(saved ? 'Restored an unsent note from this tab.' : '');
+    setNoteStatus(saved ? 'Restored an unsent note from this tab.'
+      : prefill ? 'Suggested from recorded findings. Review or edit before returning.' : '');
   }, [noteKey]);
   function editReason(value: string) {
     setReason(value);
@@ -152,6 +157,14 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
         const fresh = await queued.json();
         if (!queued.ok || !Array.isArray(fresh.queue)) throw new Error();
         setData(fresh);
+        if (advance && next && location.href === retained.href) {
+          const pending = (fresh as Payload).queue.filter(row => row.id !== selected.id);
+          const destination = pending.find(row => row.id === next.id) || pending[0];
+          if (destination) {
+            inFlight.current = false;
+            location.assign(recordUrl(destination.id));
+          }
+        }
       } catch { setQueueError(true); }
     } catch (failure) {
       setError(failure instanceof Error && failure.message && !(failure instanceof DOMException) && !(failure instanceof SyntaxError)
@@ -163,7 +176,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
   }
 
   const position = data?.queue.findIndex(row => row.id === selected?.id) ?? -1;
-  const next = position >= 0 ? data?.queue[position + 1]
+  const next = position >= 0 ? data?.queue[position + 1] || data?.queue.find(row => row.id !== selected?.id)
     : returned && selected ? data?.queue.find(row => row.id !== selected.id) : undefined;
   const state = selected?.status === 'endorsed' ? 'Campus-endorsed · Awaiting Director review'
     : returned ? 'Returned for correction' : selected?.status === 'superseded' ? 'Superseded · Historical version' : 'Onward submission recorded';
@@ -240,9 +253,11 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             <p>{returned ? 'These findings belong to the returned frozen version. Corrections are saved in a revised Coordinator draft.' : count ? 'Inspect the recorded findings before including this version in a University Consolidation Package.' : 'No unresolved saved findings are recorded on this version. Current activity checks are shown separately below.'}</p>
             {count > 0 && <><h3>{returned ? 'Findings recorded at return' : 'Recorded unresolved findings'}</h3><ul className="drr-checks">{findings.map((finding, index) => <li className="is-error" key={index}>
               <span aria-hidden="true">ⓘ</span><div>{finding.label}<a href={finding.href}>{finding.link_label}</a></div></li>)}</ul></>}
-            <h3>Completed checks</h3><ul className="drr-checks">{selected.checks.map((check, index) => <li className="is-success" key={index}>
+            <details key={selected.id} open={!count} className="drr-completed">
+              <summary>Completed checks ({selected.checks.length})</summary><ul className="drr-checks">{selected.checks.map((check, index) => <li className="is-success" key={index}>
               <span aria-hidden="true">✓</span><div>{check.label}<a href={check.href}>{check.link_label}</a></div></li>)}</ul>
             {!selected.checks.length && <p>No completed checks were saved with this version.</p>}
+            </details>
           </section><section className="drr-subpanel drr-history"><div className="drr-section-head"><h2>Prior decisions</h2><small>Preserved version log</small></div>
             {selected.history.length ? <ol>{selected.history.map(entry => <li key={entry.id}><div><strong>v{entry.version} · {entry.label}</strong><time>{date(entry.recorded_at, true)}</time></div>
               <p>{entry.actor} · {entry.reason || entry.note}</p></li>)}</ol> : <p>No prior decisions are recorded.</p>}</section></div>
@@ -276,6 +291,11 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
                     placeholder="State which activity, attendance count, or applicable evidence requirement must be corrected (3–2,000 characters)…" />
                   <small role="status">{noteStatus}</small>
                   {fieldError && <p id="drr-reason-error" className="drr-field-error">{fieldError}</p>}
+                  {next && <label className="drr-advance">
+                    <input type="checkbox" checked={advance} disabled={saving}
+                      onChange={event => setAdvance(event.currentTarget.checked)} />
+                    Open {next.reference} after returning this report
+                  </label>}
                   <div className="drr-form-footer"><small id="drr-reason-help">Required: 3–2,000 characters</small><button className="drr-button is-return" disabled={saving || !csrf} type="submit">{saving ? 'Returning report…' : 'Return for correction'}</button></div>
                 </form></> : <p>This version is read-only. Return is available to the Director for current campus-endorsed versions.</p>}</section></div></section>}
         <section className="drr-panel" id="review-evidence"><h2>Evidence &amp; activities (Frozen report snapshot)</h2>

@@ -49,6 +49,8 @@ def test_review_marks_only_saved_evidence_findings_and_respects_na(app):
     client = login(app.test_client(), app, 'director')
     selected = review(client, report).json['selected']
     assert len(selected['findings']) == 2
+    assert selected['findings'][0]['remark'].startswith('Complete the missing')
+    assert selected['findings'][1]['remark'].startswith('Attach the required')
     assert not selected['can_consolidate']
     assert selected['forms'][1]['reason'] == 'Internal briefing'
     assert all('Internal briefing' not in row['label'] for row in selected['findings'])

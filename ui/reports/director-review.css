@@ -125,3 +125,13 @@
 .drr .drr-overview a { grid-column: 1 / -1; color: #93201a; font-weight: 600; }
 .drr .drr-change strong { background: #fff3ce; color: #493408; padding-inline: 6px; }
 .drr #review-findings { scroll-margin-top: 96px; }
+
+.drr-completed summary, .drr .drr-advance {
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.drr-completed summary { padding-block: 12px; box-sizing: border-box; }
+.drr .drr-advance { display: flex; align-items: center; gap: 8px; }
+.drr .drr-advance input { width: 18px; height: 18px; flex: none; }
