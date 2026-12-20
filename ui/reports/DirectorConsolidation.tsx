@@ -40,7 +40,7 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
   const [quarter,setQuarter] = useState(String(meta.quarter));
   const [busy,setBusy] = useState('');
   const [feedback,setFeedback] = useState<Feedback | null>(null);
-  const [retry,setRetry] = useState<{action: string; form: FormData; label: string; element?: HTMLFormElement} | null>(null);
+  const [retry,setRetry] = useState<{action: string; form: FormData; label: string; element?: HTMLFormElement; download: boolean} | null>(null);
   const [formDirty,setFormDirty] = useState(false);
   const [sourcePage,setSourcePage] = useState(()=>Math.max(1,parseInt(params.get('source_page')||'1',10)||1));
   const notice = useRef<HTMLDivElement>(null);
@@ -118,7 +118,7 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
     if(!response.ok || !body.consolidation_ui) throw new Error(body.error || 'Unable to refresh the saved package.');
     return body as Workspace;
   }
-  async function mutate(action:string, form:FormData, label:string, element?:HTMLFormElement) {
+  async function mutate(action:string, form:FormData, label:string, element?:HTMLFormElement, download = false) {
     if(inFlight.current || !csrf) return;
     const signature=formSignature(form);
     const saved=requestKeys.current.get(action);
@@ -143,9 +143,16 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       setFeedback({tone:'success',title:`Saved ${body.reference} · v${body.version}`,message:action===data.consolidation_save_url
         ? 'The saved source versions and university totals have been refreshed. External endorsement has not been recorded.'
         : 'External endorsement recorded. This saved version is now locked; later changes require a revised package.'});
+      const endorsed = fresh.selected_consolidation;
+      if (download && endorsed?.status === 'endorsed' && endorsed.id === body.package_id && endorsed.zip_url) {
+        const link = document.createElement('a');
+        link.href = endorsed.zip_url;
+        link.download = '';
+        link.click();
+      }
     } catch(failure) {
       setFeedback({tone:'error',title:'Unable to confirm the package action',message:`${failure instanceof Error && !(failure instanceof DOMException) && !(failure instanceof SyntaxError) ? failure.message : 'Connection interrupted.'} Your selection and entered values have been retained. Retry checks the saved request before repeating it.`});
-      setRetry({action,form,label,element});
+      setRetry({action,form,label,element,download});
       // Refresh eligibility without discarding the attempted selection or entered forms.
       try {setData(await load(pack?.id));} catch { /* The retained values remain usable for Retry. */ }
     } finally {inFlight.current=false;setBusy('');requestAnimationFrame(()=>notice.current?.focus());}
@@ -183,7 +190,7 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       })}</ol></section>
     {(feedback || sourceDirty || revise) && <div className={`uc-banner is-${feedback?.tone||'warning'}`} ref={notice} tabIndex={-1} role={feedback?.tone==='error'?'alert':'status'}>
       <div><strong>{feedback?.title || (revise?'Preparing a revised package draft':'Unsaved source changes')}</strong><p>{feedback?.message||'The current selection differs from the last saved package. Saved totals remain unchanged until Save package succeeds.'}</p></div>
-      {retry && !busy && <button className="uc-button is-danger" onClick={()=>void mutate(retry.action,retry.form,retry.label,retry.element)}>Retry action</button>}</div>}
+      {retry && !busy && <button className="uc-button is-danger" onClick={()=>void mutate(retry.action,retry.form,retry.label,retry.element,retry.download)}>Retry action</button>}</div>}
     <section className="uc-panel" id="uc-sources" tabIndex={-1}><h2>{locked?'Campus coverage & frozen source versions':'Campus coverage & source selection'}</h2>
       <p>{locked?'Exact source versions saved in this package. Current campus report revisions do not replace these frozen sources.':'Only current eligible campus-endorsed report versions are selectable. Campus-private drafts, returned versions and superseded versions are excluded. New packages start with eligible reports selected. Review all pages and clear any reports to exclude.'}</p>
       <Badge>{locked?`${pack?.sources.length||0} saved sources`:`${selection.filter(id=>meta.candidates.some(row=>row.id===id)).length} of ${meta.candidates.length} eligible selected`}</Badge>
@@ -234,10 +241,15 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
       </div>
       {!locked && <a className="uc-button is-quiet" href="#uc-sources">Review sources</a>}
       {isDirector && !locked && !historical && (!pack || sourceDirty || revise) && <button className="uc-button" disabled={!canSave||!csrf} onClick={save}>{busy==='Saving package'?'Saving package…':revise?'Save revised draft':'Save package'}</button>}
-      {pack?.zip_url && <a className="uc-button" href={pack.zip_url}>{sourceDirty || revise ? `Download saved v${pack.version} (ZIP)` : 'Download package (ZIP)'}</a>}
+      {pack?.zip_url && <a className={pack.status === 'draft' ? 'uc-button is-quiet' : 'uc-button'} href={pack.zip_url}>{sourceDirty || revise ? `Download saved v${pack.version} (ZIP)` : 'Download package (ZIP)'}</a>}
       {pack?.status === 'draft' && isDirector && !historical && !revise && <>
         <p id="uc-confirm-description">{sourceDirty ? 'Save changes before recording endorsement.' :
           `Record only after external endorsement. This locks v${pack.version}.`}</p>
+        {pack.zip_url && <button type="button" className="uc-button" aria-describedby="uc-confirm-description"
+          disabled={!canEndorse || !csrf || !pack.endorse_url}
+          onClick={() => {
+            if (canEndorse && pack.endorse_url) void mutate(pack.endorse_url, new FormData(), 'Recording external endorsement', undefined, true);
+          }}>Record endorsement &amp; download ZIP</button>}
         <button type="button" className="uc-button is-quiet" aria-describedby="uc-confirm-description" disabled={!canEndorse || !csrf || !pack.endorse_url}
             onClick={() => {
               if (canEndorse && pack.endorse_url) void mutate(pack.endorse_url, new FormData(), 'Recording external endorsement');

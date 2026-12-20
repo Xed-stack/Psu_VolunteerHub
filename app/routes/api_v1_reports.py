@@ -73,11 +73,24 @@ def report_review():
         selected = review.describe(db.session.get(HubReport, queue[0]['id']), can_return=current_user.role == 'director')
     analytics_url = (url_for('workspaces.reports', tab='analytics', year=selected['year'],
                      quarter=selected['quarter'] or 0, campus_id=campus_id) if selected else None)
+    if selected and selected['scope'] == 'quarterly' and selected['quarter']:
+        campuses = Campus.query.order_by(Campus.name).all()
+        received = _reporting_campuses(selected['year'], selected['quarter'])
+        missing = [row.name for row in campuses if row.id not in received]
+        selected['coverage'] = dict(total=len(campuses), received=len(campuses) - len(missing),
+                                    missing=missing)
     response = jsonify(selected=selected, queue=queue, year=year, quarter=quarter, reviewer_id=current_user.id,
                        campus_id=campus_id, analytics_url=analytics_url)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Vary'] = 'Cookie'
     return response
+
+
+def _reporting_campuses(year, quarter):
+    query = HubReport.query.filter(HubReport.status.in_(('endorsed', 'submitted')), HubReport.year == year)
+    if quarter:
+        query = query.filter(HubReport.quarter == quarter)
+    return {row[0] for row in query.with_entities(HubReport.campus_id).distinct()}
 
 
 def _error(message, status):
@@ -546,15 +559,8 @@ def workspace_analytics():
     if campus:
         draft_query = draft_query.filter_by(campus_id=campus)
     draft_reports = draft_query.count()
-    endorsed_scope = HubReport.query.filter(
-        HubReport.status.in_(('endorsed', 'submitted')), HubReport.year == year)
-    if quarter:
-        endorsed_scope = endorsed_scope.filter(HubReport.quarter == quarter)
-    if campus:
-        endorsed_scope = endorsed_scope.filter(HubReport.campus_id == campus)
     scope_campus_ids = {campus} if campus else {row.id for row in campuses}
-    in_scope_ids = {row[0] for row in endorsed_scope.with_entities(
-        HubReport.campus_id).distinct().all()}
+    in_scope_ids = _reporting_campuses(year, quarter)
     endorsed_campuses = len(scope_campus_ids & in_scope_ids)
     overview = dict(
         processing_time=(round(statistics.median(decisions), 1) if decisions else None),

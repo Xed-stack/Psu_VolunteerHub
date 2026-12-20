@@ -149,6 +149,10 @@ def test_queue_filters_and_package_inclusion_are_real_and_read_only(app):
     db.session.commit()
     client = login(app.test_client(), app, 'director')
     assert {r['id'] for r in review(client).json['queue']} == {one.id, two.id}
+    coverage = review(client, one, campus_id=one.campus_id).json['selected']['coverage']
+    assert coverage['received'] == 2
+    assert len(coverage['missing']) == coverage['total'] - 2
+    assert review(client, earlier).json['selected']['coverage']['received'] == 1
     assert [r['id'] for r in review(client, campus_id=app.extra['campus_a']).json['queue']] == [one.id]
     pack.status = 'endorsed'
     db.session.commit()
