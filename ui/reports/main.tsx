@@ -667,7 +667,11 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
     <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={expectedValue(report, key)} />
     {report.expected[key] == null && defaults[key] && <small>Suggested from the included proposals</small>}
   </label>;
-  return <div className="reports-edit-stack">
+  const followUp = paired && report.items.some(item => item.impact_review_date);
+  const orderedActual = followUp
+    ? ['recommendations', ...actual.filter(key => key !== 'recommendations')]
+    : actual;
+  return <div className={followUp ? 'reports-edit-stack cr-quarterly-edit' : 'reports-edit-stack'}>
     {optional('Supplied forms', <section id="cr-forms" className="reports-panel" tabIndex={-1}><h3>Supplied forms</h3>
       <p role="status">{report.form_kinds.filter(kind => summaries[kind] && !summaries[kind].missing).length} of {report.form_kinds.length} decisions complete. Expand a form to review its source, decision and reason.</p>
       <form ref={formsRef} onInput={scheduleForms} onChange={scheduleForms} method="post" action={report.actions.forms!} encType="multipart/form-data">
@@ -737,7 +741,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
             <strong>Suggested from verified terminal report</strong>{' · '}{terminalActual.label}. Review or edit the suggested results.
           </p>}
           {[true, false].map(target => {
-            const keys = actual.filter(key => targets.includes(key) === target);
+            const keys = orderedActual.filter(key => targets.includes(key) === target);
             if (!keys.length) return null;
             const fields = keys.map(key => {
               const suggestVolunteer = key === 'reported_volunteers' && volunteerSuggestion != null;
@@ -758,7 +762,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                 {offer && <input type="hidden" name={sourceField} data-correction-source={option.source_id} defaultValue="" />}
                 {evidence && <input type="hidden" name={sourceField} defaultValue={evidence.source_id} />}
                 {terminalValue && <input type="hidden" name={sourceField} defaultValue={terminalActual?.source_id} />}
-                <input name={`actual.${key}`} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)}
+                <input name={`actual.${key}`} id={followUp && key === 'recommendations' ? 'cr-recommendations' : undefined} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)}
                   defaultValue={initial}
                   aria-describedby={evidence ? `cr-source-${key}` : suggestVolunteer ? 'cr-volunteer-source' : terminalValue ? 'cr-terminal-actual-source' : undefined}
                   onChange={sourceField ? event => {
@@ -803,7 +807,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
         <button className="reports-button" type="submit">Save results</button>
       </form>
     </section>
-    {optional('Included activities and indicators', <section className="reports-panel"><h3>Included activities and indicators</h3>
+    {optional('Included activities and indicators', <section id="cr-indicators" className="reports-panel" tabIndex={-1}><h3>Included activities and indicators</h3>
       {report.items.length ? <ul className="reports-edit-items">{report.items.map(item => {
         const suggestion = report.terminal_items?.[item.id];
         return <li key={item.id}>
@@ -818,13 +822,13 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
           <label>Primary category<input name="category" maxLength={50} defaultValue={item.category} /></label>
           <label className="reports-check"><input id={`cr-classification-${item.id}`} type="checkbox" name="conducted" defaultChecked={item.conducted || suggestion?.role === 'conducted'} /> Conducted</label>
           <label className="reports-check"><input type="checkbox" name="participated" defaultChecked={item.participated || suggestion?.role === 'participated'} /> Participated</label>
+          <label>Beneficiary encounters<input id={`cr-encounters-${item.id}`} type="number" name={`item.${item.id}.beneficiary_encounters`}
+            min="0" step="1" inputMode="numeric" autoComplete="off" defaultValue={item.beneficiary_encounters ?? suggestion?.encounters ?? ''} /></label>
           {report.category_groups.map(group => <fieldset key={group.code}><legend>Group {group.code} · {group.label}</legend>
             {group.items.map(category => <label className="reports-check" key={category.code}>
               <input type="checkbox" name={`item.${item.id}.codes`} value={category.code}
                 defaultChecked={item.category_codes.includes(category.code)} /> {category.code} · {category.label}
             </label>)}</fieldset>)}
-          <label>Beneficiary encounters<input id={`cr-encounters-${item.id}`} type="number" name={`item.${item.id}.beneficiary_encounters`}
-            min="0" step="1" inputMode="numeric" autoComplete="off" defaultValue={item.beneficiary_encounters ?? suggestion?.encounters ?? ''} /></label>
           <label className="reports-check"><input type="checkbox" name={`item.${item.id}.distinct_person`}
             defaultChecked={item.distinct_person_supported} /> Distinct person supported</label>
           <button className="reports-button reports-button--quiet" type="submit">Save activity</button>

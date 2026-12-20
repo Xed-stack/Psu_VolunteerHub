@@ -570,6 +570,8 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
           <Requirements rows={requirements} />
           <a href="#cr-included">Review included activities</a>
           {report.include_url && <a href="#cr-activities">Add activities ({report.eligible_activities.length})</a>}
+          {report.scope === 'quarterly' && !report.correction && report.items.some(item => item.impact_review_date) &&
+            <a href="#cr-recommendations">Review recommendations</a>}
           <a href="#cr-preview">Review totals</a>
         </div>
       </section>}

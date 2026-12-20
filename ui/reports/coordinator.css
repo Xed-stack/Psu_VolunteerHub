@@ -34,7 +34,7 @@
 .cr-impact-review { max-width: 100%; overflow-wrap: anywhere; }
 .cr-workspace .cr-table { overflow-x: auto; box-sizing: border-box; }
 
-.cr-detail, #cr-forms, #cr-results, #cr-activities { scroll-margin-top: 90px; }
+.cr-detail, #cr-forms, #cr-results, #cr-indicators, #cr-activities { scroll-margin-top: 90px; }
 .cr-endorse-actions{display:flex;flex-wrap:wrap;gap:8px}
 .cr-endorse-actions button{min-height:44px}
 .cr-terminal-suggestion{overflow-wrap:anywhere}
@@ -97,4 +97,15 @@
   .cr-paired, .cr-file-review { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cr-preparation .reports-panel .cr-form-row fieldset { grid-template-columns: minmax(175px, 1fr) minmax(0, 2fr); }
   .cr-form-row fieldset > :is(p, div) { grid-column: 1 / -1; }
+}
+
+@media (min-width: 1024px) {
+  .cr-preparation .cr-quarterly-edit {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+  .cr-quarterly-edit > :not(#cr-results, #cr-indicators) { grid-column: 1 / -1; }
+  .cr-quarterly-edit #cr-indicators .reports-edit-items > li { min-width: 0; }
+  .cr-quarterly-edit #cr-indicators .reports-check { min-height: 44px; }
 }
