@@ -117,3 +117,5 @@
   gap: 8px;
 }
 .cr-follow-up:empty { display: none; }
+.cr-compare .cr-evidence-option { min-width: 0; overflow-wrap: anywhere; }
+.cr-compare .cr-evidence-option a { text-decoration: underline; }

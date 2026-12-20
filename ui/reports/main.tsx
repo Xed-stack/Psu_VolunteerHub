@@ -794,17 +794,25 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
               const initial = follow && follow.automatic ? follow.value! : saved.trim() ? saved : evidence?.value ?? terminalValue ?? (suggestVolunteer ? String(volunteerSuggestion) : '');
               const original = String(report.correction?.original[key] ?? '');
               const offer = option && option.value !== initial && option.value !== original;
+              const request = requested.find(item => item.field === `actual.${key}`);
+              const source = option && report.form_reviews?.[option.source_id];
+              const description = evidence ? `cr-source-${key}` : suggestVolunteer ? 'cr-volunteer-source'
+                : terminalValue ? 'cr-terminal-actual-source' : undefined;
               const planned = paired && resultRows.find(row => row[2] === key)?.[1];
               return <React.Fragment key={key}><div className={target ? 'cr-compare' : planned ? 'cr-paired' : undefined}>
                 {planned && expectedInput(planned)}
+                {request && <div id={`cr-request-${key}`} className="cr-evidence-option">
+                  <strong>Director’s request</strong>
+                  <p>{requested.length === 1 ? report.return_reason : request.note}</p>
+                </div>}
                 {target && <div><strong>Returned v{report.replaces_version}</strong><p>{original || 'Blank'}</p></div>}
                 <label>{target ? 'Corrected ' + labels(key).toLowerCase() : planned ? 'Actual ' + labels(planned).toLowerCase() : labels(key)}
-                {offer && <input type="hidden" name={sourceField} data-correction-source={option.source_id} defaultValue="" />}
+                {offer && !terminalValue && !evidence && !suggestVolunteer && <input type="hidden" name={sourceField} data-correction-source={option.source_id} defaultValue="" />}
                 {evidence && <input type="hidden" name={sourceField} defaultValue={evidence.source_id} />}
                 {terminalValue && <input type="hidden" name={sourceField} defaultValue={terminalActual?.source_id} />}
                 <input name={`actual.${key}`} id={followUp && key === 'recommendations' ? 'cr-recommendations' : undefined} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)}
                   defaultValue={initial}
-                  aria-describedby={evidence ? `cr-source-${key}` : suggestVolunteer ? 'cr-volunteer-source' : terminalValue ? 'cr-terminal-actual-source' : undefined}
+                  aria-describedby={[request && `cr-request-${key}`, description].filter(Boolean).join(' ') || undefined}
                   onChange={sourceField ? event => {
                     const source = event.currentTarget.form?.elements.namedItem(sourceField);
                     if (source instanceof HTMLInputElement) {
@@ -815,10 +823,11 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                 {evidence && <small id={`cr-source-${key}`}>Suggested from verified {report.form_labels[evidence.kind].toLowerCase()} ({evidence.label}).</small>}
                 {suggestVolunteer && <small id="cr-volunteer-source">Closed volunteer attendance recorded {volunteerSuggestion} present. Edit if your reportable total differs.</small>}
               </label>
-              {offer &&
-                <div className="cr-evidence-option"><strong>Verified evidence</strong> {option.label}
-                  <p>{option.value}</p>
-                  <button type="button" className="reports-button" onClick={event => {
+              {option &&
+                <div className="cr-evidence-option"><strong>Verified evidence</strong>{' '}
+                  {source ? <a href={source.url} target="_blank" rel="noopener noreferrer">{option.label}</a> : option.label}
+                  <p>{option.value === original ? 'Matches the returned value. Enter any additional detail requested.' : option.value}</p>
+                  {offer && <button type="button" className="reports-button" onClick={event => {
                     const input = event.currentTarget.form?.elements.namedItem(`actual.${key}`);
                     if (!(input instanceof HTMLInputElement)) return;
                     if (input.value !== original && input.value && !window.confirm('Replace your edited value with the verified result?')) return;
@@ -828,7 +837,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                     input.value = option.value;
                     input.dispatchEvent(new Event('input', { bubbles: true }));
                     input.focus();
-                  }}>Use verified {labels(key).toLowerCase()}</button>
+                  }}>Use verified {labels(key).toLowerCase()}</button>}
                 </div>}
               </div>
               {key === 'reported_volunteers' && volunteerSuggestion == null && report.recorded_present != null && <button type="button" className="reports-button" onClick={event => {

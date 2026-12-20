@@ -269,8 +269,9 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     const source = Number(new URLSearchParams(location.search).get('activity'));
     const destination = report.eligible_activities?.some(row => row.id === source)
       ? '#cr-activities' : '.cr-detail';
-    const correction = editable && requested.length === 1 && requested[0].field
-      ? root.current?.querySelector<HTMLElement>(`[name="${requested[0].field}"]`) : null;
+    const firstRequest = requested.find(item => item.field);
+    const correction = editable && firstRequest
+      ? root.current?.querySelector<HTMLElement>(`[name="${firstRequest.field}"]`) : null;
     if (correction) return focusStep(correction);
     const section = root.current?.querySelector<HTMLElement>(destination);
     if (!section) return;
