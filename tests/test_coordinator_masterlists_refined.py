@@ -183,3 +183,24 @@ def test_stale_save_and_release_from_revised_list(app):
     assert b.status == 'accepted' and a.status == 'endorsed'
     assert len(original.items) == 2 and len(revised.items) == 1
     assert create_draft(client, [b], b.call_id).id != revised.id
+
+
+def test_director_sees_each_published_list_and_distinct_units(app):
+    a, b, c, d = [make_proposal(app, status='accepted', receipt=f'counts-{i}') for i in range(4)]
+    client = login(app.test_client(), app, 'coordinator_a')
+    first, second, private = [create_draft(client, group, a.call_id) for group in ([a, b], [c], [d])]
+    for batch in [first, second]:
+        assert client.post(f'/hub/masterlists/{batch.id}/endorse').status_code == 302
+    director = login(app.test_client(), app, 'director')
+    query = '/api/v1/workspaces/proposals?year=2026&tab='
+    data = director.get(query + 'call&record=' + str(app.extra['memo_id'])).json
+    assert data['masterlist_total'] == 2 and data['masterlist_counts']['draft'] == 0
+    assert data['submission_total'] == data['selected']['submission_summary']['total'] == 3
+    coverage = {row['reference']: row for row in data['rows'][0]['coverage']}
+    assert set(coverage) == {first.reference, second.reference}
+    assert coverage[first.reference]['units_verified'] == coverage[first.reference]['units_total'] == 1
+    assert coverage[first.reference]['revisions'] == 2
+    assert director.post(f'/hub/masterlists/{first.id}/return', data={'note': 'Correct list'}).status_code == 302
+    for tab in ('call', 'submissions', 'masterlist'):
+        data = director.get(query + tab).json
+        assert data['submission_total'] == data['masterlist_total'] == 1

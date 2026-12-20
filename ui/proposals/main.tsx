@@ -12,7 +12,7 @@ import './proposals.css';
 
 type CampusCoverage = {
   campus: string; reference: string; version: number; status: string;
-  commitment: number | null; units_verified: number; revisions: number;
+  commitment: number | null; units_verified: number; units_total: number; revisions: number;
   covered: number; total: number; url: string;
 };
 
@@ -557,8 +557,8 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
       <div className="pc-metric"><span className="pc-metric-top"><span>Target vs. commitments</span><span className="pc-badge pc-badge--gold">{data.year} annual</span></span>
         <strong className="pc-target-value">{call?.university_target ?? 'Not recorded'} / {commitments.length ? commitments.reduce((sum, value) => sum + value, 0) : 'Not recorded'}</strong><span className="pc-metric-src">University target vs. summed campus commitments</span></div>
       <div className="pc-metric"><span className="pc-metric-top"><span>Masterlist coverage</span><span className="pc-badge pc-badge--info">Live records</span></span>
-        <strong>{counts.confirmed ?? 0} / {counts.endorsed ?? 0} / {counts.returned ?? 0}</strong>
-        <span className="pc-metric-src">{counts.confirmed ?? 0} confirmed · {counts.endorsed ?? 0} endorsed · {counts.returned ?? 0} returned</span></div>
+        <strong>{counts.endorsed ?? 0} awaiting review</strong>
+        <span className="pc-metric-src">{counts.confirmed ?? 0} confirmed</span></div>
     </div>
     <section className="pc-card" aria-labelledby="pc-call-title">
       <div className="pc-card-head"><div><h2 id="pc-call-title">University annual call</h2>
@@ -638,10 +638,10 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           <tbody>{coverage.length ? coverage.map(row => <tr key={row.url}><th scope="row">{row.campus}</th>
             <td className="pc-mono">{row.reference} v{row.version}</td>
             <td>{row.commitment ?? 'Not recorded'}</td>
-            <td>{row.units_verified} / {row.revisions} units</td>
+            <td>{row.units_verified} / {row.units_total} units</td>
             <td><span className={`pc-badge pc-badge--${row.status === 'confirmed' ? 'success' : 'info'}`}>{row.status === 'confirmed' ? 'Institutional approval confirmed' : 'Endorsed'}</span></td>
             <td>{row.covered} / {row.total} covered</td>
-            <td><a className="pc-button pc-button--secondary" href={row.url} aria-label={`Review masterlist for ${row.campus}`}>Review masterlist</a></td>
+            <td><a className="pc-button pc-button--secondary" href={row.url} aria-label={`Review masterlist ${row.reference} v${row.version} for ${row.campus}`}>Review masterlist</a></td>
           </tr>) : <tr><td colSpan={7}>No endorsed campus masterlists for this annual call.</td></tr>}</tbody>
         </table>
       </div>
