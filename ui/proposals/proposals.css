@@ -526,7 +526,7 @@
 .proposals-coordinator-board .pc-row-title { display: block; font-weight: 600; color: var(--pr-navy); }
 .proposals-coordinator-board .pc-row-meta { display: block; margin-top: 2px; color: var(--pr-muted); font-size: 11px; }
 .proposals-coordinator-board .pc-table-wrap th.actions, .proposals-coordinator-board .pc-table-wrap td.actions { text-align: right; }
-.proposals-coordinator-board .pc-table-wrap td.actions .pc-row-action { display: flex; justify-content: flex-end; margin: 0; }
+.proposals-coordinator-board .pc-table-wrap td.actions .pc-row-action { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin: 0; }
 .proposals-coordinator-board .pc-table-wrap tfoot td {
   display: flex; justify-content: space-between; gap: 12px;
   border: 0; background: transparent; color: var(--pr-muted); font-size: 12px;

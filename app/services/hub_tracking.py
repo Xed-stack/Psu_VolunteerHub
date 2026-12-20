@@ -253,6 +253,11 @@ def active_memberships(proposal_ids, exclude=None, lock=False):
     return dict(query.all())
 
 
+def has_negative_findings(proposal):
+    findings = proposal.review_findings or {}
+    return any(findings.get(key) is False for key in ('campus_owned', 'complete', 'aligned'))
+
+
 def masterlist_readiness(masterlist):
     """Saved membership checks shared by the Coordinator UI and endorsement."""
     items = list(masterlist.items)
@@ -266,6 +271,8 @@ def masterlist_readiness(masterlist):
     checks = [dict(key='membership', label='At least one eligible revision included', ok=bool(items)),
               dict(key='scope', label='Included revisions belong to this campus and call', ok=scope_ok),
               dict(key='revisions', label='Exact revisions remain valid for endorsement', ok=revisions_ok)]
+    if any(item.proposal and has_negative_findings(item.proposal) for item in items):
+        checks.append(dict(key='findings', label='Resolve negative findings in Submissions before endorsement', ok=False))
     if masterlist.status in ('draft', 'endorsed') and active_memberships([item.proposal_id for item in items], masterlist.id):
         checks.append(dict(key='duplicate', label='A revision belongs to another active masterlist', ok=False))
     return dict(checks=checks, can_endorse=masterlist.status == 'draft' and all(row['ok'] for row in checks))

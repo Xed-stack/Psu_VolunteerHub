@@ -137,6 +137,8 @@ def _current_revisions(proposals):
     """A superseded revision cannot be selected for a masterlist."""
     if not proposals:
         return []
+    if any(tracking.has_negative_findings(proposal) for proposal in proposals):
+        abort(409, description='Resolve negative findings in Submissions before including a proposal.')
     receipts = {proposal.receipt_token for proposal in proposals}
     latest = dict(db.session.query(DepartmentProposal.receipt_token,
         db.func.max(DepartmentProposal.version)).filter(
@@ -707,6 +709,11 @@ def proposal_accept(proposal_id):
         abort(409, description='Wait for the department to submit the replacement PDF, then review the new revision.')
     if proposal.status not in ('submitted', 'returned'):
         abort(409, description='Only submitted or returned proposals can be accepted.')
+    keys = ('campus_owned', 'complete', 'aligned')
+    if (any(request.form.get('finding_' + key) == 'no' for key in keys) or
+            (tracking.has_negative_findings(proposal) and
+             not all(request.form.get('finding_' + key) == 'yes' for key in keys))):
+        abort(400, description='Resolve each No finding before accepting, or return the proposal for correction.')
     _record_findings(proposal, request.form)
     proposal.status = 'accepted'
     proposal.unit_verified = bool(_verified_unit(proposal))
@@ -729,20 +736,25 @@ def proposal_include(proposal_id):
     tracking.reserve_sqlite_writer()
     proposal = _reviewed_proposal(proposal_id)
     db.session.refresh(proposal, with_for_update=True)
-    return _include_accepted(proposal)
+    return _include_accepted(proposal, request.form.get('draft_id'))
 
 
 def _include_accepted(proposal, target=None):
     if proposal.status != 'accepted':
         abort(409, description='Only accepted proposals can be included in a masterlist.')
+    if tracking.has_negative_findings(proposal):
+        abort(409, description='Resolve negative findings before including this proposal.')
     existing = tracking.active_memberships([proposal.id], lock=True).get(proposal.id)
     drafts = ProposalMasterlist.query.filter_by(
-        call_id=proposal.call_id, campus_id=proposal.campus_id, status='draft').order_by(
-        (ProposalMasterlist.id == existing).desc(), ProposalMasterlist.id.desc()).with_for_update().limit(2).all()
-    masterlist = drafts[0] if drafts else None
-    if target is not None and (len(drafts) > 1 or existing or
-                               target != (str(masterlist.id) if masterlist else 'new')):
-        abort(409, description='The masterlist changed. Refresh the proposal and choose the draft again.')
+        call_id=proposal.call_id, campus_id=proposal.campus_id, status='draft').with_for_update().all()
+    if target is None and len(drafts) > 1 and not existing:
+        abort(409, description='Choose the destination draft in Submissions.')
+    if target is None:
+        masterlist = next((row for row in drafts if not existing or row.id == existing), None)
+    else:
+        masterlist = next((row for row in drafts if str(row.id) == target), None)
+        if existing or (not masterlist and (target != 'new' or drafts)):
+            abort(409, description='The masterlist changed. Refresh the proposal and choose the draft again.')
     if existing and (not masterlist or masterlist.id != existing):
         abort(409, description='This proposal already belongs to an active masterlist.')
     if masterlist is None:
@@ -789,9 +801,12 @@ def proposal_findings(proposal_id):
     proposal = _reviewed_proposal(proposal_id)
     if proposal.status not in ('submitted', 'returned', 'accepted'):
         abort(409, description='Record findings while the proposal is under Coordinator review.')
+    if proposal.status == 'accepted' and any(request.form.get('finding_' + key) == 'no'
+            for key in ('campus_owned', 'complete', 'aligned')):
+        abort(400, description='An accepted proposal cannot have a No finding.')
     _record_findings(proposal, request.form)
     db.session.commit()
-    return _proposal_review_result(proposal, 'Coordinator findings saved. Uncatalogued units remain unverified.')
+    return _proposal_review_result(proposal, 'Coordinator findings saved.')
 
 
 @hub_bp.route('/proposals/<int:proposal_id>/return', methods=['POST'])
@@ -872,8 +887,8 @@ def masterlists():
             DepartmentProposal.id.in_(ids), DepartmentProposal.call_id == call.id,
             DepartmentProposal.status == 'accepted',
             DepartmentProposal.campus_id == campus_id).order_by(DepartmentProposal.id).with_for_update().all())
-        if not accepted:
-            abort(400, description='Select at least one accepted proposal.')
+        if not accepted or len(accepted) != len(request.form.getlist('proposal_id')):
+            abort(400, description='Select only current accepted proposals from this campus call. No draft was created.')
         if tracking.active_memberships(ids, lock=True):
             abort(409, description='A selected revision already belongs to an active masterlist. Open that list or refresh the selection.')
         masterlist = ProposalMasterlist(reference=_reference(ProposalMasterlist, 'ML', tracking.cycle_for(call)),
@@ -917,7 +932,7 @@ def masterlist_items(masterlist_id):
                        DepartmentProposal.status == 'endorsed'))).order_by(DepartmentProposal.id).with_for_update().all()) if ids else []
     if tracking.active_memberships(ids, masterlist.id, lock=True):
         abort(409, description='A selected revision already belongs to another active masterlist.')
-    if len(accepted) != len(ids):
+    if len(accepted) != len(request.form.getlist('proposal_id')):
         abort(400, description='Select only current accepted revisions or revisions already carried in this draft.')
     if not accepted:
         abort(400, description='Keep at least one accepted revision in the masterlist.')

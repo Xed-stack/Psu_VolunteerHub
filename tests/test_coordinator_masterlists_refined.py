@@ -53,7 +53,7 @@ def test_membership_save_and_endorsement_use_saved_eligible_revisions(app):
     draft = create_draft(client, proposals[:1], app.extra['call_id'])
     selected = detail(client, draft.id)
     assert selected['readiness']['can_endorse']
-    assert selected['unit_coverage'] == '0 / 1 units verified'  # Unit verification is not an invented gate.
+    assert selected['unit_coverage'] == '1 / 1 units verified'
     assert selected['updated_by'] == 'coordinator_a'
     assert selected['history'][0]['actor_label'] == 'coordinator_a'
     assert all(row.get('document_url') for row in selected['membership_options'])
@@ -118,3 +118,44 @@ def test_superseded_draft_blocks_endorsement_and_points_to_current_submission(ap
     assert f'record={newer.id}' in blocked['url']
     assert client.post(f'/hub/masterlists/{draft.id}/endorse', headers=JSON).status_code == 409
     assert draft.status == 'draft'
+
+
+def test_negative_findings_cannot_pass_acceptance_or_endorsement(app):
+    proposal = make_proposal(app, receipt='negative')
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/hub/proposals/{proposal.id}/accept'
+    for key in ('campus_owned', 'complete', 'aligned'):
+        findings = dict(finding_campus_owned='yes', finding_complete='yes', finding_aligned='yes')
+        findings['finding_' + key] = 'no'
+        for path in (url, url + '?include_in=new'):
+            assert client.post(path, data=findings, headers=JSON).status_code == 400
+    assert proposal.status == 'submitted' and not ProposalMasterlist.query.count()
+    assert client.post(url).status_code == 302
+    draft = create_draft(client, [proposal], proposal.call_id)
+    proposal.review_findings = {'complete': False}
+    db.session.commit()
+    assert not detail(client, draft.id)['readiness']['can_endorse']
+    assert client.post(f'/hub/masterlists/{draft.id}/endorse', headers=JSON).status_code == 409
+
+
+def test_multiple_drafts_require_destination_and_creation_is_atomic(app):
+    a, b, c = [make_proposal(app, status='accepted', receipt=f'choice-{i}') for i in range(3)]
+    pending = make_proposal(app, receipt='pending')
+    client = login(app.test_client(), app, 'coordinator_a')
+    for invalid in (pending.id, 'invalid', a.id):
+        response = client.post('/hub/masterlists', data={
+            'call_id': a.call_id, 'proposal_id': [a.id, invalid]}, headers=JSON)
+        assert response.status_code == 400 and not ProposalMasterlist.query.count()
+    first = create_draft(client, [a], a.call_id)
+    second = create_draft(client, [b], b.call_id)
+    data = client.get(f'/api/v1/workspaces/proposals?tab=submissions&year=2026&record={c.id}').json
+    choices = data['selected']['draft_choices']
+    assert [row['id'] for row in choices] == [first.id, second.id]
+    assert next(row for row in data['rows'] if row['id'] == c.id)['draft_choices'] == choices
+    url = data['selected']['include_action']
+    for payload in ({}, {'draft_id': 'new'}, {'draft_id': ''}, {'draft_id': '99999'}):
+        assert client.post(url, data=payload, headers=JSON).status_code == 409
+    assert ProposalMasterlistItem.query.count() == 2
+    assert client.post(url, data={'draft_id': first.id}, headers=JSON).json['masterlist_id'] == first.id
+    assert {item.proposal_id for item in first.items} == {a.id, c.id}
+    assert [item.proposal_id for item in second.items] == [b.id]

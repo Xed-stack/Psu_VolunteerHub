@@ -295,6 +295,14 @@ def workspace_proposals():
             }.get(status, status.replace('_', ' ').title())
 
         memberships = tracking.active_memberships([row.id for row in proposals])
+        destinations = {}
+        if current_user.role == 'coordinator':
+            drafts = ProposalMasterlist.query.filter(
+                ProposalMasterlist.call_id.in_({row.call_id for row in proposals}),
+                ProposalMasterlist.campus_id == campus_id, ProposalMasterlist.status == 'draft')
+            for draft in drafts.order_by(ProposalMasterlist.id):
+                destinations.setdefault(draft.call_id, []).append(dict(
+                    id=draft.id, label=f'{draft.reference} · v{draft.version}'))
 
         def _next_action(row, status):
             if status == 'draft':
@@ -312,7 +320,7 @@ def workspace_proposals():
             unit=row.department_name, unit_verified=_unit_verified(row),
             campus=campus_names.get(row.campus_id, 'Unassigned'),
             status=row.status.replace('_', ' ').title(), review_state=_review_state(row.status),
-            next_action=_next_action(row, row.status),
+            next_action=_next_action(row, row.status), draft_choices=destinations.get(row.call_id, []),
             include=(url_for('hub.proposal_include', proposal_id=row.id)
                      if current_user.role == 'coordinator' and row.status == 'accepted'
                      and row.id not in memberships and tracking.newer_proposal_revision(row) is None else None),
@@ -391,6 +399,7 @@ def workspace_proposals():
                 return_deadline=(tracking.correction_deadline(proposal).isoformat() if proposal.return_deadline else None),
                 requires_new_pdf=bool(proposal.requires_new_pdf),
                 review=review, accept_into=accept_into,
+                draft_choices=destinations.get(proposal.call_id, []),
                 include_action=(url_for('hub.proposal_include', proposal_id=proposal.id)
                     if current_user.role == 'coordinator' and proposal.status == 'accepted'
                     and proposal.id not in memberships and newer is None else None),

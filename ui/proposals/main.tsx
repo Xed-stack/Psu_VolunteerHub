@@ -106,6 +106,7 @@ export type ProposalWorkspace = {
     review?: ReviewActions; findings?: ReviewFindings | null;
     accept_into?: DraftTarget | null;
     include_action?: string | null;
+    draft_choices?: DraftChoice[];
     newer_revision_url?: string | null;
     decision_note?: string | null; rejection_reason?: string | null;
     document?: { file_url?: string; view_url: string; download_url: string } | null;
@@ -907,6 +908,23 @@ function CoordinatorCallBoard({ data, csrf, tabUrl, reload, refreshing }: {
   </div>;
 }
 
+type DraftChoice = { id: number; label: string };
+
+function IncludeProposal({ action, csrf, choices = [] }: {
+  action: string; csrf: string; choices?: DraftChoice[];
+}) {
+  return <form className="pc-row-action" method="post" action={action}>
+    <input type="hidden" name="csrf_token" value={csrf} />
+    {choices.length > 1 ? <label>Destination draft
+      <select className="pc-select" name="draft_id" required defaultValue="">
+        <option value="" disabled>Choose a draft</option>
+        {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+      </select>
+    </label> : <input type="hidden" name="draft_id" value={choices[0]?.id ?? 'new'} />}
+    <button className="pc-button pc-button--quiet" type="submit">Include in masterlist</button>
+  </form>;
+}
+
 function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }: {
   data: ProposalWorkspace; tabUrl: (tab: ProposalWorkspace['tab']) => string; csrf: string;
   reload: () => void; refreshing: boolean;
@@ -1036,10 +1054,7 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
               <td><span className={`pc-badge pc-badge--${tone}`}>{state}</span></td>
               <td>{item.correction_deadline ? new Date(item.correction_deadline).toLocaleDateString() : '—'}</td>
               <td className="actions">{item.include
-                ? <form className="pc-row-action" method="post" action={item.include}>
-                    <input type="hidden" name="csrf_token" value={csrf} />
-                    <button className="pc-button pc-button--quiet" type="submit">{item.next_action || 'Include in masterlist'}</button>
-                  </form>
+                ? <IncludeProposal action={item.include} csrf={csrf} choices={item.draft_choices} />
                 : <a className="pc-button pc-button--quiet" href={href}>{item.next_action || 'Open record'}</a>}</td>
             </tr>;
           }) : <tr><td colSpan={6}><div className="pc-empty">{data.rows.length ? <>No submissions match this filter or search. <a href={(() => { const next = new URL(tabUrl('submissions')); next.searchParams.delete('q'); next.searchParams.delete('filter'); return next.toString(); })()}>Clear filter and search</a></>
@@ -1210,8 +1225,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
                 {([['campus_owned', 'Campus-owned submission'], ['complete', 'Complete submission'], ['aligned', 'Aligned with annual call']] as const).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{selected.findings![key] === true ? 'Yes' : selected.findings![key] === false ? 'No' : 'Not recorded'}</dd></div>)}
                 <div><dt>Review notes</dt><dd>{selected.findings.notes || 'Not recorded'}</dd></div>
               </dl> : <p>No review findings recorded.</p>}</div>}
-          {!selected.newer_revision_url && selected.include_action && <PostAction action={selected.include_action} csrf={csrf}
-            label="Include in masterlist" />}
+          {!selected.newer_revision_url && selected.include_action && <IncludeProposal action={selected.include_action} csrf={csrf} choices={selected.draft_choices} />}
           {selected.prepare_activity && <div className="pc-actions">
             {selected.activity_url ? <a className="pc-button" href={selected.activity_url}>Open linked activity draft</a>
               : <ActionForm action={selected.prepare_activity} csrf={csrf} label="Prepare Activity from this proposal" className="proposal-action-form">
