@@ -171,6 +171,12 @@
 .ac-board.ac-refined .ev-mov-forms{display:grid;gap:8px;border:0;border-radius:0}
 .ac-board.ac-refined .ev-mov-form{padding:12px;border:1px solid #8a5100;border-radius:6px;background:#ffeee0;grid-template-columns:minmax(0,1fr) auto;align-items:start}
 .ac-board.ac-refined .ev-mov-form.is-satisfied{border-color:#156d2f;background:#edffed}
+@media (min-width: 1024px) {
+  .ac-board.ac-refined .ev-mov-form.is-satisfied { padding-block: 5px; align-items: center; }
+  .ac-board.ac-refined .ev-mov-form.is-satisfied .ev-mov-copy {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  }
+}
 .ac-board.ac-refined .ev-mov-form.is-uploaded{border-color:#c2c6d4;background:#edf0ff}
 .ac-board.ac-refined .ev-mov-copy{min-width:0;overflow-wrap:anywhere;display:grid;gap:2px}
 .ac-board.ac-refined .ev-mov-copy strong{font:500 14px/20px Inter,sans-serif}

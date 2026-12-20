@@ -1519,7 +1519,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
     const reuse = document.querySelector<HTMLInputElement>('.ev-mov-form input[name=verify_proposal]')?.form?.querySelector('button');
     if (reuse) return focusStep(reuse);
     const batch = document.querySelector<HTMLButtonElement>('.ev-drop button:enabled');
-    if (batch && row && postFileNames.has(row.dataset.evidenceKind || '')) return focusStep(batch);
+    if (batch && (!row || postFileNames.has(row.dataset.evidenceKind || ''))) return focusStep(batch);
     const upload = row?.querySelector<HTMLDetailsElement>('.ev-upload-choice');
     if (upload) upload.open = true;
     const target = upload?.querySelector('summary') || row?.querySelector('button') || row || document.getElementById('ev-mov-title');
@@ -1540,7 +1540,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       return () => cancelAnimationFrame(frame);
     }
     if (detail !== 'documents' || new URLSearchParams(location.search).has('evidence')) return;
-    if (!firstGap && !document.querySelector('.ev-review, .ev-mov-form input[name=verify_proposal]')) return;
+    if (!firstGap && !document.querySelector('.ev-drop button:enabled, .ev-review, .ev-mov-form input[name=verify_proposal]')) return;
     const frame = requestAnimationFrame(focusEvidence);
     return () => cancelAnimationFrame(frame);
   }, [detail, selected.id, selected.detail_data, firstGap]);
@@ -1804,6 +1804,16 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const previewUploadId = useRef<number | null>(null);
   const firstTerminalFile = useRef<File | null>(null);
   const uploadForm = useRef<HTMLFormElement>(null);
+  const hasStagedFiles = count + unassigned.length > 0;
+  const wasStaged = useRef(false);
+  useEffect(() => {
+    const cleared = wasStaged.current && !hasStagedFiles;
+    wasStaged.current = hasStagedFiles;
+    if (cleared && !saving && !saved.length) {
+      const picker = batchPicker.current?.parentElement?.querySelector<HTMLButtonElement>('button:enabled');
+      focusStep(picker);
+    }
+  }, [hasStagedFiles, saving, saved.length]);
   const previewKey = `activity-upload-preview-${selected.id}`;
   function reloadDocuments() {
     if (uploadForm.current) {
@@ -1895,6 +1905,12 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
   const ended = data.documents_locked ?? Boolean(selected.readiness?.ended);
   const canEdit = role === 'coordinator' && selected.status !== 'cancelled' && !ended;
   const canUpload = role === 'coordinator' && selected.status !== 'cancelled';
+  const decisions = [...(data.evidence_decisions || [])];
+  if (canUpload && selected.status === 'approved') {
+    const complete = (row: typeof decisions[number]) =>
+      Number(row.status === 'not_applicable' || (!!row.document?.verified_at && !row.document.correction_requested_at));
+    decisions.sort((a, b) => complete(a) - complete(b));
+  }
   const postRows = canUpload && selected.status === 'approved'
     ? (data.evidence_decisions || []).filter(row => postFileNames.has(row.kind) && row.status === 'required') : [];
   const missing = postRows.filter(row => !row.document && !(row.kind === 'terminal_report' && firstTerminalUploaded));
@@ -1980,6 +1996,9 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                 event.preventDefault();
                 stageBatch(Array.from(event.dataTransfer.files));
               }}>
+              <strong aria-live="polite">{missing.every(row => pending[row.kind])
+                ? 'All missing files selected'
+                : 'Still needed: ' + missing.filter(row => !pending[row.kind]).map(row => evidenceLabel(row.kind)).join(', ')}</strong>
               <input hidden type="file" multiple ref={batchPicker} accept=".jpg,.jpeg,.png,.webp,.pdf,.docx"
                 aria-label="Post-activity files" onChange={event => {
                   stageBatch(Array.from(event.currentTarget.files || []));
@@ -1989,6 +2008,39 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                 onClick={() => batchPicker.current?.click()}>Choose post-activity files</button>
               <small>Drop files here or use the button. Clearly named PDF and DOCX forms save automatically. Review each file before verification.</small>
             </div>}
+            {canUpload && (count > 0 || unassigned.length > 0 || saving || saved.length > 0) && <form ref={uploadForm} className="ev-batch" method="post" tabIndex={-1} aria-label="Save selected documents"
+              onSubmit={event => { event.preventDefault(); if (!unassigned.length) void saveFiles(pending); }}
+              data-managed-dirty="true" data-inline-dirty={count + unassigned.length > 0} aria-busy={saving}>
+              {unassigned.length > 0 && <p role="status">{batchWarning || 'Choose a missing form for each unmatched file or remove it.'}</p>}
+              {saving && <p role="status">Saving files for review…</p>}
+              {unassigned.map((file, i) => <div key={i}>
+                <label>{file.name} <select disabled={saving} value="" onChange={event => {
+                  choose(event.currentTarget.value, file);
+                  setUnassigned(previous => previous.filter(item => item !== file));
+                }}>
+                  <option value="" disabled>Choose form</option>
+                  {missing.filter(row => !pending[row.kind]).map(row =>
+                    <option key={row.kind} value={row.kind}>{evidenceLabel(row.kind)}</option>)}
+                </select></label>
+                <button type="button" className="ev-small-button" disabled={saving} aria-label={'Remove ' + file.name}
+                  onClick={() => setUnassigned(previous => previous.filter(item => item !== file))}>Remove</button>
+              </div>)}
+              <div role="status">{saved.map((name, i) => <p key={i}>Saved {name}</p>)}</div>
+              {Object.entries(pending).map(([kind, file]) => <div key={kind}>
+                <span>{kind === 'photo' ? 'Photo' : evidenceLabel(kind)} · {file.name}</span>
+                {missing.some(row => row.kind === kind) && <button type="button" className="ev-small-button" disabled={saving}
+                  aria-label={'Change form for ' + file.name} onClick={() => {
+                    choose(kind);
+                    setUnassigned(previous => [...previous, file]);
+                  }}>Change form</button>}
+                <button type="button" className="ev-small-button" disabled={saving} onClick={() => choose(kind)}
+                  aria-label={`Remove ${file.name}`}>Remove</button>
+                {errors[kind] && <p role="alert">{errors[kind]}</p>}
+              </div>)}
+              {count > 0 ? <button type="submit" className="ac-button" disabled={saving || !!unassigned.length}>
+                {saving ? 'Saving…' : count === 1 ? 'Save file' : `Save selected files (${count})`}</button>
+                : !saving && !unassigned.length && <button type="button" className="ac-button" onClick={reloadDocuments}>Refresh documents</button>}
+            </form>}
             {!count && !saving && !saved.length && !unassigned.length && reviews.length > 1 &&
               <form className="ev-batch ev-review" method="post" action={primary.verify_url} aria-label="Verify post-activity files">
                 <input type="hidden" name="csrf_token" value={csrf} />
@@ -2005,7 +2057,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                 </button>
                 {primary.draft_option && <button type="submit" className="ev-small-button ev-alternative">Verify files only</button>}</div>
               </form>}
-            <div className="ev-mov-forms">{(data.evidence_decisions || []).map(row => {
+            <div className="ev-mov-forms">{decisions.map(row => {
               const title = evidenceLabel(row.kind);
               const uploaded = Boolean(row.document);
               const freshTerminal = row.kind === 'terminal_report' && firstTerminalUploaded;
@@ -2076,39 +2128,6 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
             </UploadSection>}
             <div role="status">{saving && pending.terminal_report && pending.terminal_report === firstTerminalFile.current
               ? `Uploading ${pending.terminal_report.name}…` : ''}</div>
-            {canUpload && (count > 0 || unassigned.length > 0 || saving || saved.length > 0) && <form ref={uploadForm} className="ev-batch" method="post" tabIndex={-1} aria-label="Save selected documents"
-              onSubmit={event => { event.preventDefault(); if (!unassigned.length) void saveFiles(pending); }}
-              data-managed-dirty="true" data-inline-dirty={count + unassigned.length > 0} aria-busy={saving}>
-              {unassigned.length > 0 && <p role="status">{batchWarning || 'Choose a missing form for each unmatched file or remove it.'}</p>}
-              {saving && <p role="status">Saving files for review…</p>}
-              {unassigned.map((file, i) => <div key={i}>
-                <label>{file.name} <select disabled={saving} value="" onChange={event => {
-                  choose(event.currentTarget.value, file);
-                  setUnassigned(previous => previous.filter(item => item !== file));
-                }}>
-                  <option value="" disabled>Choose form</option>
-                  {missing.filter(row => !pending[row.kind]).map(row =>
-                    <option key={row.kind} value={row.kind}>{evidenceLabel(row.kind)}</option>)}
-                </select></label>
-                <button type="button" className="ev-small-button" disabled={saving} aria-label={'Remove ' + file.name}
-                  onClick={() => setUnassigned(previous => previous.filter(item => item !== file))}>Remove</button>
-              </div>)}
-              <div role="status">{saved.map((name, i) => <p key={i}>Saved {name}</p>)}</div>
-              {Object.entries(pending).map(([kind, file]) => <div key={kind}>
-                <span>{kind === 'photo' ? 'Photo' : evidenceLabel(kind)} · {file.name}</span>
-                {missing.some(row => row.kind === kind) && <button type="button" className="ev-small-button" disabled={saving}
-                  aria-label={'Change form for ' + file.name} onClick={() => {
-                    choose(kind);
-                    setUnassigned(previous => [...previous, file]);
-                  }}>Change form</button>}
-                <button type="button" className="ev-small-button" disabled={saving} onClick={() => choose(kind)}
-                  aria-label={`Remove ${file.name}`}>Remove</button>
-                {errors[kind] && <p role="alert">{errors[kind]}</p>}
-              </div>)}
-              {count > 0 ? <button type="submit" className="ac-button" disabled={saving || !!unassigned.length}>
-                {saving ? 'Saving…' : count === 1 ? 'Save file' : `Save selected files (${count})`}</button>
-                : !saving && !unassigned.length && <button type="button" className="ac-button" onClick={reloadDocuments}>Refresh documents</button>}
-            </form>}
             <p className="ev-mov-foot">Attendance ({summary?.present || 0}) and participants ({summary?.registered || 0}) remain separate from evidence uploads.</p>
           </section>
           {docs.length > 1 && <details className="ev-versions"><summary>Previous versions ({docs.length - 1})</summary>
