@@ -910,6 +910,10 @@ def masterlists():
     return redirect(url_for('workspaces.annual', tab='masterlist', year=request.args.get('year')))
 
 
+def _membership_snapshot(masterlist):
+    return ','.join(sorted(f'{item.proposal_id}:{item.proposal_version}' for item in masterlist.items))
+
+
 @hub_bp.route('/masterlists/<int:masterlist_id>/items', methods=['POST'])
 @login_required
 @role_required('coordinator')
@@ -936,11 +940,23 @@ def masterlist_items(masterlist_id):
         abort(400, description='Select only current accepted revisions or revisions already carried in this draft.')
     if not accepted:
         abort(400, description='Keep at least one accepted revision in the masterlist.')
+    if request.form.get('expected_membership') != _membership_snapshot(masterlist):
+        abort(409, description='The draft changed. Refresh and review the saved proposals before saving again.')
     keep = {row.id: row for row in accepted}
     current = {item.proposal_id for item in masterlist.items}
     removed = 0
+    other_lists = tracking.active_memberships(current - keep.keys(), masterlist.id, lock=True)
     for item in list(masterlist.items):
         if item.proposal_id not in keep:
+            proposal = item.proposal
+            if (masterlist.replaces_id and item.proposal_id not in other_lists and proposal
+                    and proposal.status == 'endorsed' and proposal.version == item.proposal_version
+                    and proposal.call_id == masterlist.call_id and proposal.campus_id == masterlist.campus_id
+                    and not tracking.newer_proposal_revision(proposal)):
+                proposal.status = 'accepted'
+                tracking.record_action(proposal.reference, proposal.version, 'accepted',
+                    f'Released from revised masterlist {masterlist.reference} v{masterlist.version}',
+                    actor_id=current_user.id)
             db.session.delete(item)
             removed += 1
     added = 0
@@ -985,8 +1001,7 @@ def masterlist_endorse(masterlist_id):
     if masterlist.status != 'draft':
         abort(409, description='Only a draft masterlist can be endorsed.')
     expected_membership = request.form.get('expected_membership')
-    if expected_membership is not None and expected_membership != ','.join(sorted(
-            f'{item.proposal_id}:{item.proposal_version}' for item in masterlist.items)):
+    if expected_membership is not None and expected_membership != _membership_snapshot(masterlist):
         abort(409, description='Saved membership changed. Refresh and review this version before endorsement.')
     correction_response = request.form.get('correction_response', '').strip()
     if masterlist.replaces_id and not 3 <= len(correction_response) <= 2000:

@@ -193,7 +193,7 @@ def test_revised_membership_keeps_carried_and_replaces_with_latest_accepted(app)
     assert {row['id'] for row in options} == {old_id}
     assert next(row for row in options if row['id'] == old_id)['selectable']
     save = f'/hub/masterlists/{revised.id}/items'
-    assert coordinator.post(save, data={'proposal_id': old_id}).status_code == 302
+    assert coordinator.post(save, data={'proposal_id': old_id, 'expected_membership': f'{old_id}:1'}).status_code == 302
     assert coordinator.post(save, data={'proposal_id': [old_id, other_id]}).status_code == 400
     assert coordinator.post(save, data={'proposal_id': []}).status_code == 400
     new_id = make_proposal(app, call_id, status='submitted', version=2,
@@ -208,7 +208,7 @@ def test_revised_membership_keeps_carried_and_replaces_with_latest_accepted(app)
     db.session.commit()
     options = coordinator.get(query).json['selected']['membership_options']
     assert {row['id'] for row in options} == {old_id, new_id}
-    assert coordinator.post(save, data={'proposal_id': new_id}).status_code == 302
+    assert coordinator.post(save, data={'proposal_id': new_id, 'expected_membership': f'{old_id}:1'}).status_code == 302
     db.session.expire_all()
     assert {item.proposal_id for item in original.items} == {old_id}
     assert {item.proposal_id for item in revised.items} == {new_id}

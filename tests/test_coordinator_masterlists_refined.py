@@ -60,7 +60,8 @@ def test_membership_save_and_endorsement_use_saved_eligible_revisions(app):
     save = f'/hub/masterlists/{draft.id}/items'
     assert client.post(save, data={}, headers=JSON).status_code == 400
     assert len(draft.items) == 1
-    assert client.post(save, data={'proposal_id': [row.id for row in proposals]}, headers=JSON).status_code == 200
+    assert client.post(save, data={'proposal_id': [row.id for row in proposals],
+        'expected_membership': f'{proposals[0].id}:1'}, headers=JSON).status_code == 200
     endorse = f'/hub/masterlists/{draft.id}/endorse'
     stale = client.post(endorse, data={'expected_membership': f'{proposals[0].id}:1'}, headers=JSON)
     assert stale.status_code == 409 and draft.status == 'draft'
@@ -159,3 +160,26 @@ def test_multiple_drafts_require_destination_and_creation_is_atomic(app):
     assert client.post(url, data={'draft_id': first.id}, headers=JSON).json['masterlist_id'] == first.id
     assert {item.proposal_id for item in first.items} == {a.id, c.id}
     assert [item.proposal_id for item in second.items] == [b.id]
+
+
+def test_stale_save_and_release_from_revised_list(app):
+    a, b = [make_proposal(app, status='accepted', receipt=f'release-{i}') for i in range(2)]
+    client = login(app.test_client(), app, 'coordinator_a')
+    original = create_draft(client, [a], a.call_id)
+    path = f'/hub/masterlists/{original.id}'
+    assert client.post(f'/hub/proposals/{b.id}/include').status_code == 302
+    for stale in ({}, {'expected_membership': f'{a.id}:1'}):
+        result = client.post(path + '/items', data=dict(stale, proposal_id=a.id), headers=JSON)
+        assert result.status_code == 409
+    assert client.post(path + '/endorse').status_code == 302
+    director = login(app.test_client(), app, 'director')
+    assert director.post(path + '/return', data={'note': 'Split the list'}).status_code == 302
+    revised = ProposalMasterlist.query.filter_by(replaces_id=original.id).one()
+    client = login(client, app, 'coordinator_a')
+    saved = client.post(f'/hub/masterlists/{revised.id}/items', data={
+        'proposal_id': a.id, 'expected_membership': f'{a.id}:1,{b.id}:1'})
+    assert saved.status_code == 302
+    db.session.expire_all()
+    assert b.status == 'accepted' and a.status == 'endorsed'
+    assert len(original.items) == 2 and len(revised.items) == 1
+    assert create_draft(client, [b], b.call_id).id != revised.id

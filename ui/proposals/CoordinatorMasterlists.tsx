@@ -137,11 +137,14 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
   const disabled = pending || refreshing;
   const membership = (m.membership_options || []).filter(option => !m.call_id || option.call_id === m.call_id)
     .sort((a, b) => Number(savedIds.includes(b.id)) - Number(savedIds.includes(a.id)));
+  const membershipSnapshot = items.map(item => `${item.proposal_id}:${item.version}`).sort().join(',');
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (lock.current || disabled) return;
     if (!draftIds.length) { setFeedback({ message: 'Keep at least one eligible proposal in this masterlist.', error: true, kind: 'membership' }); return; }
     lock.current = true; setPending(true); setFeedback(null);
-    try { const body = new FormData(event.currentTarget); const result = await post(m.masterlist_actions!.items!, body);
+    try { const body = new FormData(event.currentTarget);
+      body.set('expected_membership', membershipSnapshot);
+      const result = await post(m.masterlist_actions!.items!, body);
       setSavedIds([...draftIds]); setFeedback({ message: result.message, error: false }); reload();
     } catch (error) { setFeedback({ message: error instanceof Error ? error.message : 'Could not save membership. Try again.', error: true, kind: 'membership' }); }
     finally { lock.current = false; setPending(false); }
@@ -156,7 +159,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
     }
     lock.current = true; setPending(true); setFeedback(null);
     try { const body = new FormData(); body.set('csrf_token', csrf); if (m.requires_correction_response) body.set('correction_response', response.trim());
-      body.set('expected_membership', items.map(item => `${item.proposal_id}:${item.version}`).sort().join(','));
+      body.set('expected_membership', membershipSnapshot);
       const result = await post(m.masterlist_actions.endorse, body); setResponseBase(response); setFeedback({ message: result.message, error: false }); reload();
     } catch (error) { setFeedback({ message: error instanceof Error ? error.message : 'Could not endorse. Try again.', error: true, kind: 'endorse' }); }
     finally { lock.current = false; setPending(false); }
