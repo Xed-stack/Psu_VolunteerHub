@@ -20,6 +20,8 @@ type CallPeriod = { campus: string; is_open: boolean; opens_at: string | null;
   deadline_at: string | null; commitment: number | null; commitment_submitted_at: string | null };
 type CallSummary = { total: number; pending: number; accepted: number; confirmed: number; returned: number; rejected: number };
 type ProposalRow = {
+  review_state?: string;
+  unit_verified?: boolean;
   id: number;
   reference: string;
   version: number;
@@ -912,12 +914,22 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
   const [saved, setSaved] = useState<{ id: number; action: keyof ReviewActions; message: string }>();
   const savedFeedback = useRef<HTMLElement>(null);
   const queueScroll = useRef(0);
+  const reviewQueue = useRef<HTMLElement>(null);
   const selectedId = data.selected?.kind === 'proposal' ? data.selected.id : undefined;
   useEffect(() => {
     if (saved && saved.id === selectedId && !refreshing) savedFeedback.current?.focus();
   }, [saved, selectedId, refreshing]);
   useEffect(() => {
     if (!selectedId && queueScroll.current) window.scrollTo({ top: queueScroll.current, behavior: 'instant' });
+    const queue = reviewQueue.current;
+    if (selectedId && queue?.offsetWidth) {
+      const current = queue.querySelector<HTMLElement>('[aria-current="page"]');
+      if (current) {
+        const list = current.parentElement!;
+        const offset = current.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        if (offset < 0 || offset + current.offsetHeight > list.clientHeight) list.scrollTop += offset;
+      }
+    }
   }, [selectedId]);
   const params = new URLSearchParams(window.location.search);
   const filter = params.get('filter') || 'all';
@@ -958,7 +970,9 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
     next.searchParams.set('tab', 'submissions');
     return next.toString();
   };
-  const nextPending = rows.find(row => row.id !== selectedId && (row as any).review_state === 'Pending Review');
+  const nextPending = rows.find(row => row.id !== selectedId && row.review_state === 'Pending Review');
+  const reviewTotal = counts.all - (counts.draft || 0);
+  const showQueue = !!selectedId && data.rows.length > 1 && rows.length > 0;
   return <div className="proposals-coordinator-board pc-board pc-submissions-refined" onClickCapture={event => {
     if (!selectedId && (event.target as Element).closest('a[href*="record="]')) queueScroll.current = window.scrollY;
   }}>
@@ -1003,7 +1017,7 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
       </form>
       {callActionsPublic(data) && <a className="pc-button pc-button--quiet" href={callActionsPublic(data)!}>Open public submission link</a>}
     </div>
-    <section className="pc-section" aria-label="Submissions queue">
+    <section className={showQueue ? 'pc-section cd-full-list' : 'pc-section'} aria-label="Submissions queue">
       <div className="pc-table-wrap" tabIndex={0} role="region" aria-label="Campus submissions">
         <table className="pc-submissions-table"><caption className="sr-only">Campus proposal submissions</caption><thead><tr>
           <th scope="col">Title &amp; reference</th><th scope="col">Implementing unit</th><th scope="col">Revision</th>
@@ -1044,6 +1058,18 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
         : (counts.accepted || 0) > 0 ? <a className="pc-button" href={tabUrl('masterlist')}>Prepare masterlist</a>
         : <p>No other proposals need review in the current filter and search.</p>}
     </section>}
+    <div className={showQueue ? 'cd-split' : undefined}>
+    {showQueue && <nav ref={reviewQueue} className="cd-queue" aria-label="Filtered proposal queue">
+      <strong>{reviewTotal - (counts.pending || 0)} of {reviewTotal} reviewed</strong>
+      <p className="cd-note">All submissions · {counts.pending || 0} pending</p>
+      <div className="cd-queue-list">
+        {rows.map(row => <a key={row.id} href={recordUrl(row)} aria-current={row.id === selectedId ? 'page' : undefined}>
+          <strong>{row.title || row.department || row.reference}</strong>
+          <span>{row.reference} · v{row.version}</span>
+          <span>{row.review_state || row.status}{row.unit_verified === false && ' · Unit unverified'}</span>
+        </a>)}
+      </div>
+    </nav>}
     {data.selected?.kind === 'proposal' ?
       <CoordinatorProposalDetail key={selectedId} data={data} csrf={csrf} tabUrl={tabUrl} reload={reload} refreshing={refreshing}
         rows={rows} recordUrl={recordUrl} onSaved={(action, message) => setSaved({ id: selectedId!, action, message })} /> :
@@ -1052,6 +1078,7 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
         <strong>Review without leaving the queue</strong>
         <p>Select a submission above to open its PDF, verification checks and decision in this workspace.</p>
       </section>}
+    </div>
   </div>;
 }
 

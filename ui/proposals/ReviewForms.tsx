@@ -145,7 +145,10 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
       <p className="cd-note">Corrections are due by 11:59 PM Philippine time on the selected date. Closing the call manually also closes revisions.</p>
       {cycleYear && today() > `${cycleYear}-12-31` && <p role="status" className="cd-note">This annual cycle has ended. A new correction deadline cannot be recorded for this cycle.</p>}
       <div className="pc-actions cd-decision-actions">
-        <button type="submit" className="pc-button pc-button--danger" disabled={disabled || !!(cycleYear && today() > `${cycleYear}-12-31`)}>Return with notes</button>
+        <button type="submit" className="pc-button pc-button--danger" data-advance={nextReview ? 'true' : undefined}
+          disabled={disabled || !!(cycleYear && today() > `${cycleYear}-12-31`)}>
+          {nextReview ? 'Return with notes and review next' : 'Return with notes'}
+        </button>
       </div>
     </form></details>}
     {actions.reject && <details className="cd-alternative"><summary>Reject proposal</summary><form aria-label="Reject proposal" action={actions.reject} method="post" onSubmit={submit} autoComplete="off" aria-busy={disabled}>
@@ -157,7 +160,9 @@ export function ReviewForms({ actions, findings, csrf, reload, refreshing, cycle
             placeholder="Why is this revision outside the annual call scope?" /></label>
       </fieldset>
       <div className="pc-actions cd-decision-actions">
-        <button type="submit" className="pc-button pc-button--danger" disabled={disabled}>Reject proposal</button>
+        <button type="submit" className="pc-button pc-button--danger" data-advance={nextReview ? 'true' : undefined} disabled={disabled}>
+          {nextReview ? 'Reject proposal and review next' : 'Reject proposal'}
+        </button>
       </div>
     </form></details>}
     <p className="cd-note">Acceptance places this revision in the eligible pool; it does not automatically endorse the campus masterlist.</p>
