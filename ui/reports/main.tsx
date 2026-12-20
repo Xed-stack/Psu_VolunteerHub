@@ -36,6 +36,7 @@ export type ReportSelection = Report & {
   impact_suggestion?: { base: string; value: string | null; count: number; automatic: boolean };
   correction?: { original: Record<string, string | number>; options: Record<string, { value: string; label: string; source_id: string; source_field: string }> };
   supporting_suggestions?: Record<string, { value: string; source_id: string; label: string; kind: string }>;
+  evidence_conflicts?: Record<string, { value: string; source_id: string; label: string; kind: string; source_field: string }[]>;
   terminal_items?: Record<number, { source_id: string; label: string; role?: 'conducted' | 'participated'; encounters?: number }>;
   terminal_actual_suggestion?: { source_id: string; label: string; values: Record<string, string> };
   expected_sources?: string[];
@@ -786,6 +787,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
               const suggestVolunteer = key === 'reported_volunteers' && volunteerSuggestion != null;
               const terminalValue = terminalActual?.values[key];
               const evidence = report.supporting_suggestions?.[key];
+              const conflict = report.evidence_conflicts?.[key];
               const option = target ? report.correction?.options[key] : undefined;
               const sourceField = evidence ? `evidence_source.${key}` : suggestVolunteer ? 'volunteer_attendance_suggestion'
                 : terminalValue ? `terminal_actual_source.${key}` : option?.source_field || '';
@@ -812,8 +814,13 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                 {terminalValue && <input type="hidden" name={sourceField} defaultValue={terminalActual?.source_id} />}
                 <input name={`actual.${key}`} id={followUp && key === 'recommendations' ? 'cr-recommendations' : undefined} maxLength={2000} required={report.scope === 'quarterly' && ['beneficiaries', 'beneficiary_groups', 'reported_volunteers', 'services', 'outcomes'].includes(key)}
                   defaultValue={initial}
-                  aria-describedby={[request && `cr-request-${key}`, description].filter(Boolean).join(' ') || undefined}
-                  onChange={sourceField ? event => {
+                  aria-describedby={[request && `cr-request-${key}`, conflict && `cr-conflict-${key}`, description].filter(Boolean).join(' ') || undefined}
+                  onChange={conflict ? event => {
+                    for (const choice of conflict) {
+                      const marker = event.currentTarget.form?.elements.namedItem(choice.source_field);
+                      if (marker instanceof HTMLInputElement) marker.value = '';
+                    }
+                  } : sourceField ? event => {
                     const source = event.currentTarget.form?.elements.namedItem(sourceField);
                     if (source instanceof HTMLInputElement) {
                       const restored = follow && (event.currentTarget.value === follow.value || event.currentTarget.value === follow.base);
@@ -823,6 +830,26 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
                 {evidence && <small id={`cr-source-${key}`}>Suggested from verified {report.form_labels[evidence.kind].toLowerCase()} ({evidence.label}).</small>}
                 {suggestVolunteer && <small id="cr-volunteer-source">Closed volunteer attendance recorded {volunteerSuggestion} present. Edit if your reportable total differs.</small>}
               </label>
+              {conflict && <div className="cr-evidence-option">
+                <strong id={`cr-conflict-${key}`}>Verified forms disagree. Choose a value or enter your own.</strong>
+                {conflict.map(choice => <div key={choice.source_id}>
+                  <input type="hidden" name={choice.source_field} data-correction-source={choice.source_id} defaultValue="" />
+                  <p>{choice.value}</p>
+                  <button type="button" className="reports-button" onClick={event => {
+                    const form = event.currentTarget.form;
+                    const field = form?.elements.namedItem(`actual.${key}`);
+                    if (!(field instanceof HTMLInputElement)) return;
+                    if (field.value && field.value !== choice.value && !window.confirm('Replace the current value with this verified result?')) return;
+                    field.value = choice.value;
+                    for (const other of conflict) {
+                      const marker = form?.elements.namedItem(other.source_field);
+                      if (marker instanceof HTMLInputElement) marker.value = other === choice ? choice.source_id : '';
+                    }
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                    field.focus();
+                  }}>Use {report.form_labels[choice.kind]} value</button>
+                </div>)}
+              </div>}
               {option &&
                 <div className="cr-evidence-option"><strong>Verified evidence</strong>{' '}
                   {source ? <a href={source.url} target="_blank" rel="noopener noreferrer">{option.label}</a> : option.label}

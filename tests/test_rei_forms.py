@@ -133,7 +133,7 @@ def test_posting_suggestions_are_separate_and_conservative(app):
 
 
 @pytest.mark.parametrize("batch", [False, True])
-def test_verified_form_results_are_editable_and_source_bound(app, batch):
+def test_verified_form_results_are_editable_and_source_bound(app, batch, monkeypatch):
     event = make_event(app)
     report = make_report(app, events=[event])
     report.actual = {'recommendations': 'Keep my edit'}
@@ -200,6 +200,16 @@ def test_verified_form_results_are_editable_and_source_bound(app, batch):
         'beneficiaries': '15', 'beneficiary_groups': 'Fisherfolks', 'reported_volunteers': '4',
         'survey_summary': 'Individual CSS rating 86% (43/50)'}
     assert not selected['terminal_items']
+    with monkeypatch.context() as patch:
+        read = reports._terminal_values
+        patch.setattr(reports, '_terminal_values', lambda source: dict(read(source), beneficiaries='17'))
+        review = client.get(url).json['selected']
+        choices = review['evidence_conflicts']['beneficiaries']
+        assert [(row['value'], row['source_field']) for row in choices] == [
+            ('17', 'terminal_actual_source.beneficiaries'), ('15', 'evidence_source.beneficiaries')]
+        assert 'beneficiaries' not in review['supporting_suggestions']
+        assert 'beneficiaries' not in review['terminal_actual_suggestion']['values']
+        assert review['terminal_actual_suggestion']['values']['services'] == 'Two clinics held'
     decision = decisions['post_evaluation']
     decision.document = dict(decision.document, correction_requested_at='2026-11-13')
     db.session.commit()

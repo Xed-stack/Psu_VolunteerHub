@@ -255,8 +255,19 @@ def workspace_reports():
                 reviews = {}
                 supporting = hub_reports.supporting_suggestions(
                     selected, files, include_saved=bool(previous), reviews=reviews)
+                conflicts = {}
                 if terminal:
                     reviews[terminal['source_id']] = dict(values=terminal['values'])
+                    for key, value in terminal['values'].items():
+                        other = supporting.get(key)
+                        if other and str(other['value']).strip().casefold() != str(value).strip().casefold():
+                            conflicts[key] = [
+                                dict(kind='terminal_report', value=value, source_id=terminal['source_id'],
+                                     label=terminal['label'], source_field=f'terminal_actual_source.{key}'),
+                                dict(other, source_field=f'evidence_source.{key}'),
+                            ]
+                if conflicts:
+                    selected_row['evidence_conflicts'] = conflicts
                 for choices in files.values():
                     for source_id, source in choices.items():
                         if source_id.startswith('milestone-'):
@@ -279,7 +290,10 @@ def workspace_reports():
                 supporting = {key: row for key, row in supporting.items()
                               if actual.get(key) is None or not str(actual[key]).strip()}
                 if terminal:
-                    values = {key: value for key, value in terminal['values'].items() if key in unfilled}
+                    values = {key: value for key, value in terminal['values'].items()
+                              if key in unfilled and key not in conflicts}
+                    for key in conflicts:
+                        supporting.pop(key, None)
                     for key in values:
                         supporting.pop(key, None)
                     if values:
