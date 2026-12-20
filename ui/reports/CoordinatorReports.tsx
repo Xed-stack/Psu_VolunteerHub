@@ -90,6 +90,16 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   }
   const requirements = report?.requirements || [];
   const editable = report?.status === 'Draft';
+  const lastReport = useRef<number | null>(null);
+  useEffect(() => {
+    if (report) {
+      lastReport.current = report.id;
+    } else if (!filters.record && lastReport.current !== null) {
+      const row = root.current?.querySelector<HTMLAnchorElement>(`[data-report-link="${lastReport.current}"]`);
+      lastReport.current = null;
+      focusStep(row);
+    }
+  }, [report, filters.record]);
   const requested = correctionPresets.filter(item => report?.return_reason?.includes(item.note));
   const frozen = report && ['endorsed', 'submitted', 'superseded'].includes(status(report));
   const included = report?.items.filter(item => !report.exclusions.some(row => row.activity_id === item.activity_id)) || [];
@@ -471,7 +481,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   }
   function table(rows: Report[], name: string) {
     return <div className="cr-table" tabIndex={0} role="region" aria-label={name}><table><thead><tr>{['Report reference', name === 'Project reports' ? 'Project & campus' : 'Period & campus', 'Version', 'Status', 'Coverage', 'Action'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>
-      {rows.length ? rows.map(row => <tr key={row.id} className={report?.id === row.id ? 'is-selected' : ''}><th scope="row"><a href={link(row.id)}>{row.reference}</a></th><td>{row.scope === 'project' ? row.title : `${row.quarter ? `Q${row.quarter}` : 'Annual'} ${row.year}`} · {row.campus}</td>
+      {rows.length ? rows.map(row => <tr key={row.id} className={report?.id === row.id ? 'is-selected' : ''}><th scope="row"><a data-report-link={row.id} href={link(row.id)}>{row.reference}</a></th><td>{row.scope === 'project' ? row.title : `${row.quarter ? `Q${row.quarter}` : 'Annual'} ${row.year}`} · {row.campus}</td>
         <td>v{row.version}<small>{status(row) === 'superseded' ? 'Historical version' : row.replaces_version ? `Replaces v${row.replaces_version}` : status(row) === 'returned' ? 'Returned · Read-only' : status(row) === 'draft' ? 'Current draft' : 'Endorsed · Read-only'}</small></td>
         <td><span className={`cr-badge ${released(row) ? 'is-ok' : status(row) === 'returned' ? 'is-error' : ''}`}>{row.status}</span></td><td>{row.item_count} included{row.exclusion_count ? ` · ${row.exclusion_count} excluded` : ''}</td>
         <td>{row.id !== report?.id && status(row) === 'returned' && !row.revised_draft && row.revise_url ? mutation(row.revise_url, 'Start correction') : <a className={`cr-button ${status(row) === 'draft' ? 'cr-primary' : status(row) === 'returned' ? 'is-warning' : ''}`} href={link(row.revised_draft?.id || row.id)}>{status(row) === 'draft' ? row.replaces_version ? 'Open correction draft' : 'Resume draft' : status(row) === 'returned' ? row.revised_draft ? `Fix and resubmit (v${row.revised_draft.version})` : 'Review return' : status(row) === 'superseded' ? 'View historical version' : 'View endorsed version'}</a>}</td></tr>) : <tr><td colSpan={6}>No reports for this section in {year}.</td></tr>}
@@ -570,7 +580,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
           {reportDirectory}
         </details>
       : reportDirectory}
-    {report ? <section className="cr-detail" key={report.id} aria-label="Selected campus report"><header><a href={backUrl}>× Close report details</a> <code>{report.reference} · v{report.version}</code> <span className={`cr-badge ${released(report) ? 'is-ok' : status(report)==='returned' ? 'is-error' : ''}`}>{report.status}</span>
+    {report ? <section className="cr-detail" key={report.id} aria-label="Selected campus report"><header><a href={backUrl} data-inline-scroll="restore">× Close report details</a> <code>{report.reference} · v{report.version}</code> <span className={`cr-badge ${released(report) ? 'is-ok' : status(report)==='returned' ? 'is-error' : ''}`}>{report.status}</span>
       <h2>{report.title}</h2><p>{report.quarter ? `Q${report.quarter}` : report.scope === 'project' ? 'Project' : 'Annual'} {report.year} · {report.campus} · {included.length} included{report.replaces_version ? ` · Replaces v${report.replaces_version}` : ''}</p><span className="cr-badge">List filter preserved: {year} · {period}</span><p className="cr-record-deadline">Report deadline: {report.deadline.label}{report.deadline.reference ? ` · ${report.deadline.reference}` : ''}</p></header>
       {error && <div ref={feedback} tabIndex={-1} className="cr-notice is-error" role="alert">{error}{failedForm.current && <button type="button" className="cr-button" disabled={busy} onClick={()=>void save(failedForm.current!)}>Retry</button>}</div>}
       {busy && <div role="status" className="cr-notice">Saving… Duplicate submissions are disabled until completion.</div>}

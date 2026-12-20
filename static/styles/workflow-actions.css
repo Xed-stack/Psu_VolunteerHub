@@ -353,3 +353,11 @@ body .ev-batch.ev-drop:focus-within { border-color: #00408b; }
     gap: 4px;
   }
 }
+
+body .v-record[id], .rp-table-wrap a[id^="director-report-"] { scroll-margin-block: 96px 24px; }
+body .cr-table a[data-report-link],
+body .rp-aligned .rp-table-wrap .rp-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}

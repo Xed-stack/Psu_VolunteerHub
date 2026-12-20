@@ -123,6 +123,22 @@ def test_schedule_warning_and_private_calendar(client, actors):
     assert 'Schedule conflict' not in client.get(join).text and client.get(url).status_code == 404
 
 
+def test_registration_actions_return_to_filtered_row(client, actors):
+    sign_in(client, actors, 'volunteer')
+    reg = Registration(event=upcoming(), user_id=actors['volunteer'], status='confirmed')
+    db.session.add(reg)
+    db.session.commit()
+    listing = '/workspace/registrations?view=upcoming&status=confirmed'
+    origin = f'{listing}#registration-{reg.id}'
+    links = re.findall(r'href="([^"]+)"', unescape(client.get(listing).text))
+    for path, action in [(f'/workspace/registrations/{reg.id}', 'View my activities'),
+                         (f'/registrations/{reg.id}/cancel', 'Keep Registration')]:
+        link = next(url for url in links if urlsplit(url).path == path)
+        assert parse_qs(urlsplit(link).query)['return_to'] == [origin]
+        assert f'href="{origin}">{action}</a>' in unescape(client.get(link).text)
+    assert reg.status == 'confirmed'
+
+
 def test_registered_detail_and_withdrawal_keep_filtered_origin(client, actors):
     sign_in(client, actors, 'volunteer')
     event = upcoming()

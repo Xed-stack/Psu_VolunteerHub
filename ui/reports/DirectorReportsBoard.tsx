@@ -62,7 +62,13 @@ export function DirectorReportsBoard({data,filters,apply}:{data:Workspace;filter
       if(raw){const saved=JSON.parse(raw);if(saved.page===currentPage&&Number.isFinite(saved.y)) {
         frame=requestAnimationFrame(()=>{
           window.scrollTo({top:saved.y,behavior:'instant'});
-          if(saved.id){const target=document.getElementById(`director-report-${saved.id}`);target?.focus({preventScroll:true});const table=target?.closest('.rp-table-wrap');if(table)table.scrollTop=saved.table||0;}
+          if(saved.id){
+            const target=document.getElementById(`director-report-${saved.id}`);
+            const table=target?.closest('.rp-table-wrap');
+            if(table)table.scrollTop=saved.table||0;
+            target?.focus({preventScroll:true});
+            target?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+          }
           sessionStorage.removeItem(storageKey);
         });
       }}

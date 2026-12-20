@@ -15,11 +15,12 @@
 {{ chips() }}{{ results(pagination.total,request.args.get('q',''),'upcoming by start time, then latest registrations' if view == 'all' else 'start time, soonest first' if view == 'upcoming' else 'registration date, latest first') }}
 <section class="journey-surface">
 {% for reg in pagination.items %}
-<article class="v-record" id="registration-{{ reg.id }}">
+{% set row_url = request.full_path.rstrip('?') ~ '#registration-' ~ reg.id %}
+<article class="v-record" id="registration-{{ reg.id }}" tabindex="-1">
   {% set withdrawal = withdrawals[reg.id] %}
   {% set calendar = reg.status == 'confirmed' and reg.event.lifecycle_status == 'approved' and reg.event.date > now %}
   <div><p class="journey-meta">{{ reg.event.campus.name if reg.event.campus else 'University' }} · {{ reg.event.date.strftime('%d %b %Y, %I:%M %p') }}{% if reg.event.end_date and reg.event.end_date > reg.event.date %} – {{ reg.event.end_date.strftime('%I:%M %p' if reg.event.date.date() == reg.event.end_date.date() else '%d %b %Y, %I:%M %p') }}{% endif %} Philippine time</p>
-  <h2><a href="{{ linked_url('workspace.registration',registration_id=reg.id) }}">{{ highlight(reg.event.title,request.args.get('q','')) }}</a></h2>
+  <h2><a href="{{ linked_url('workspace.registration',registration_id=reg.id,return_to=row_url) }}">{{ highlight(reg.event.title,request.args.get('q','')) }}</a></h2>
   <p>{{ reg.event.location or 'Location not recorded' }}</p>
   {% if calendar or withdrawal.can_request %}
     <p>Withdrawal deadline · {{ withdrawal.deadline.strftime('%d %b %Y, %I:%M %p') }} Philippine time{% if not withdrawal.can_request %} · Closed{% endif %}</p>
@@ -30,7 +31,7 @@
   {% if calendar or withdrawal.can_request %}
   <div class="v-registration-actions">
     {% if calendar %}<a class="btn btn--outline" href="{{ url_for('events.registration_calendar', registration_id=reg.id) }}" download>Download calendar file (.ics)</a>{% endif %}
-    {% if withdrawal.can_request %}<a class="text-link" href="{{ linked_url('events.cancel_registration',registration_id=reg.id) }}">Review withdrawal<span class="sr-only"> for {{ reg.event.title }}</span></a>{% endif %}
+    {% if withdrawal.can_request %}<a class="text-link" href="{{ linked_url('events.cancel_registration',registration_id=reg.id,return_to=row_url) }}">Review withdrawal<span class="sr-only"> for {{ reg.event.title }}</span></a>{% endif %}
   </div>
   {% endif %}
 </article>
