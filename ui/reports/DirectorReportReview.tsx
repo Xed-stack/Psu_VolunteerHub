@@ -22,7 +22,7 @@ type Review = { id: number; reference: string; version: number; title: string; c
   forms: Array<{kind: string; label: string; status: string | null; reason: string | null; uploaded: boolean}>;
   results: Record<string, number | null>; actual: Record<string, string>; expected: Record<string, string>;
   export_urls: Partial<Record<'pdf' | 'xlsx', string>> };
-type Payload = { reviewer_id: number; selected: Review | null; queue: Array<{id: number; reference: string; version: number}>;
+type Payload = { reviewer_id: number; selected: Review | null; queue: Array<{id: number; reference: string; version: number; campus: string; quarter: number | null}>;
   year: number; quarter: number; campus_id: number | null; analytics_url: string | null };
 type Filters = { year: string; quarter: string; campus: string; record: string };
 const display = (value: unknown) => value == null || value === '' ? 'Not recorded' : typeof value === 'number' ? value.toLocaleString('en-PH') : String(value);
@@ -231,6 +231,14 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
             </div></header>
           <div className={returned ? undefined : 'drr-workbench'}>
           <div className="drr-facts">
+          {!queueError && data.queue.length > 1 && <nav className="drr-campus-queue" aria-label="Reports awaiting review">
+            {data.queue.map(row => {
+              const label = <>{row.campus}{row.quarter ? ` · Q${row.quarter}` : ''}<small>{row.reference} · v{row.version}</small></>;
+              return row.id === selected.id || saving
+                ? <span key={row.id} aria-current={row.id === selected.id ? 'page' : undefined}>{label}</span>
+                : <a key={row.id} href={recordUrl(row.id)}>{label}</a>;
+            })}
+          </nav>}
           {selected.revision && <section className="drr-subpanel" aria-labelledby="revision-heading">
             <h2 id="revision-heading">Changes since v{selected.revision.version} ({selected.revision.rows.length})</h2>
             {selected.revision.rows.length ? <ul style={{overflowWrap:'anywhere'}}>{selected.revision.rows.map(row =>
@@ -299,7 +307,7 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
                   {next && <label className="drr-advance">
                     <input type="checkbox" checked={advance} disabled={saving}
                       onChange={event => setAdvance(event.currentTarget.checked)} />
-                    Open {next.reference} after returning this report
+                    Open {next.campus} · {next.reference} after returning this report
                   </label>}
                   <div className="drr-form-footer"><small id="drr-reason-help">Required: 3–2,000 characters</small><button className="drr-button is-return" disabled={saving || !csrf} type="submit">{saving ? 'Returning report…' : 'Return for correction'}</button></div>
                 </form></> : <p>This version is read-only. Return is available to the Director for current campus-endorsed versions.</p>}</section></div></section>}

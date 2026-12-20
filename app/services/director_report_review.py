@@ -21,7 +21,8 @@ def queue(year, quarter, campus_id=None):
     source_keys = {(source.get('reference'), source.get('version')) for pack in packages
                    for source in (pack.frozen or {}).get('sources') or []}
     rows = hub_reports.current_reports(query.order_by(HubReport.id).all())
-    return [dict(id=row.id, reference=row.reference, version=row.version)
+    return [dict(id=row.id, reference=row.reference, version=row.version,
+                 campus=row.frozen.get('campus') or 'Campus not recorded', quarter=row.quarter)
             for row in rows if row.frozen and row.id not in included
             and (row.reference, row.version) not in source_keys]
 

@@ -170,3 +170,25 @@
   .drr-workbench .drr-continue h3 { margin: 0; }
   .drr-workbench .drr-topics .drr-button { padding-inline: 8px; }
 }
+
+.drr-campus-queue {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 6px;
+  max-height: 144px;
+  overflow: auto;
+  margin-bottom: 12px;
+  padding: 5px;
+}
+.drr-campus-queue > :is(a, span) {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #c2c6d4;
+  border-radius: 6px;
+  color: #00408b;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.drr-campus-queue small { display: block; font-weight: 400; }
+.drr-campus-queue a:hover { background: #edf0ff; }
+.drr-campus-queue [aria-current] { background: #00408b; color: white; }

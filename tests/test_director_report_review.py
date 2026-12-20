@@ -150,7 +150,9 @@ def test_queue_filters_and_package_inclusion_are_real_and_read_only(app):
     db.session.add(pack)
     db.session.commit()
     client = login(app.test_client(), app, 'director')
-    assert {r['id'] for r in review(client).json['queue']} == {one.id, two.id}
+    queue = review(client).json['queue']
+    assert [(row['id'], row['campus'], row['quarter']) for row in queue] == [
+        (report.id, report.frozen['campus'], 4) for report in (one, two)]
     coverage = review(client, one, campus_id=one.campus_id).json['selected']['coverage']
     assert coverage['received'] == 2
     assert len(coverage['missing']) == coverage['total'] - 2
