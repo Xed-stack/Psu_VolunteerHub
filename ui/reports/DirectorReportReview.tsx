@@ -267,25 +267,27 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
           <p>This frozen campus version has been returned for correction. Consolidation and repeat-return actions are closed for this version.</p>
           <div className="drr-saved-grid"><div><small>Decision metadata</small><p>{selected.decision?.actor || 'Not recorded'}<br />{date(selected.decision?.recorded_at || null, true)}</p></div>
             <div><small>Saved return reason</small><p>{display(selected.return_reason)}</p></div></div></section>
-        : <section className="drr-panel"><h2 id="director-actions">Director actions</h2><p>The Coordinator has already endorsed and frozen this campus version. Continue to the University Consolidation Package when ready, or return this report for a revised Coordinator draft.</p>
+        : <section className="drr-panel"><h2 id="director-actions">Director actions</h2>
           <Badge tone={selected.can_consolidate ? 'success' : 'error'}>{selected.can_consolidate ? 'Ready for consolidation' : 'Not ready for consolidation'}</Badge>
           <div className="drr-decision-grid"><section className="drr-subpanel drr-continue"><h3>A. Continue to consolidation</h3>
             <p>{selected.can_consolidate ? 'Choose which campus reports to include on the next screen. Opening the package leaves this report unchanged.' : selected.consolidation_note || 'Inspect the saved findings before including this version. Corrections belong in a revised campus draft.'}</p>
             {selected.can_consolidate && !saving ? <a className="drr-button" href={consolidation.toString()}>Continue to consolidation</a> : <button className="drr-button" disabled>Continue to consolidation</button>}</section>
             <section className="drr-subpanel"><h3 id="drr-return-title">B. Return for correction</h3>
-              {selected.return_url ? <><p>Returning notifies the Coordinator to create a revised draft while this original frozen version remains preserved in history.</p>
+              {selected.return_url ? <><p>Add a remark or write your own. Returning the report notifies the Coordinator and keeps this version frozen.</p>
                 <form action={selected.return_url} method="post" data-managed-dirty="true" aria-labelledby="drr-return-title" noValidate onSubmit={event => void submit(event)}>
-                  <input type="hidden" name="csrf_token" value={csrf} /><div className="drr-section-head"><label htmlFor="drr-reason">Reason for returning report <span aria-hidden="true">*</span></label><small>{Array.from(reason.trim()).length.toLocaleString()} / 2,000 characters</small></div>
-                  <label htmlFor="drr-preset">Add a standard remark (optional)</label>
-                  <select id="drr-preset" value="" disabled={saving} onChange={event => {
-                    const note = event.currentTarget.value;
-                    if (note && !reason.includes(note)) editReason([reason.trim(), note].filter(Boolean).join('\n'));
-                    input.current?.focus();
-                  }}>
-                    <option value="">Choose a topic</option>
-                    {correctionPresets.map(item => <option key={item.label} value={item.note}
-                      disabled={reason.includes(item.note) || reason.length + item.note.length + 1 > 2000}>{item.label}</option>)}
-                  </select>
+                  <input type="hidden" name="csrf_token" value={csrf} />
+                  <div className="drr-actions drr-topics" role="group" aria-label="Add a standard remark">
+                    {correctionPresets.map(({ label, note }) => {
+                      const added = reason.includes(note);
+                      const combined = [reason.trim(), note].filter(Boolean).join('\n');
+                      return <button key={label} type="button" className="drr-button is-quiet"
+                        disabled={saving || added || combined.length > 2000}
+                        onClick={() => { editReason(combined); input.current?.focus(); }}>
+                        {added ? '✓ ' : '+ '}{label}
+                      </button>;
+                    })}
+                  </div>
+                  <div className="drr-section-head"><label htmlFor="drr-reason">Reason for returning report <span aria-hidden="true">*</span></label><small>{Array.from(reason.trim()).length.toLocaleString()} / 2,000 characters</small></div>
                   <textarea ref={input} id="drr-reason" name="note" autoComplete="off" required minLength={3} maxLength={2000} disabled={saving}
                     aria-invalid={Boolean(fieldError)} aria-describedby={`drr-reason-help${fieldError ? ' drr-reason-error' : ''}`}
                     value={reason} onChange={event => editReason(event.target.value)}
