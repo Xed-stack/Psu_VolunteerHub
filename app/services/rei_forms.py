@@ -116,7 +116,23 @@ def _evaluation(text):
     return values
 
 
-def read_results(source, kind, labels=None):
+def _rating_review(tables):
+    ratings = []
+    for table in tables:
+        if len(table) < 3 or 'rating' not in [cell.casefold() for cell in table[0]]:
+            continue
+        if table[1][1:6] != ['1', '2', '3', '4', '5']:
+            continue
+        for row in table[2:]:
+            if len(row) < 6 or not row[0]:
+                continue
+            marks = [i for i, cell in enumerate(row[1:6], 1)
+                     if cell.strip().casefold() in ('x', '[x]', '✓', '✔', '☑', '☒', str(i))]
+            ratings.append(marks[0] if len(marks) == 1 else None)
+    return ratings
+
+
+def read_results(source, kind, labels=None, *, review=None):
     try:
         lines, tables = _layout(source)
     except Exception:
@@ -126,11 +142,18 @@ def read_results(source, kind, labels=None):
     if kind == 'terminal_report':
         return _terminal(lines, tables, labels or {})
     if kind == 'post_evaluation':
+        if review is not None:
+            review['ratings'] = _rating_review(tables)
         return _evaluation(text)
     if kind == 'client_survey':
         # Only carry the designated office's completed rating, never respondent details.
         score = _one(re.findall(r'(?im)^total score:[ \t]*([^\n]+)$', text))
         rating = _one(re.findall(r'(?im)^computed rating:[ \t]*([^\n]+)$', text))
+        if review is not None:
+            count = _one(re.findall(r'(?im)^(?:number of respondents|response count|total responses):[ \t]*([0-9]{1,9})[ \t]*$', text))
+            review['responses'] = int(count) if count else None
+            review['score'] = int(score) if re.fullmatch(r'[0-9]{1,2}', score) else None
+            review['rating'] = rating if re.fullmatch(r'[0-9]{1,3}%', rating) else None
         if (re.fullmatch(r'[0-9]{1,2}', score) and 10 <= int(score) <= 50
                 and rating == f'{int(score) * 2}%'):
             return {'survey_summary': f'Individual CSS rating {rating} ({score}/50)'}

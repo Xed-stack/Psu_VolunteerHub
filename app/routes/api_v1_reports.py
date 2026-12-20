@@ -250,7 +250,19 @@ def workspace_reports():
                 selected_row['terminal_items'] = hub_reports.terminal_item_suggestions(selected, files, parsed)
                 previous = db.session.get(HubReport, selected.replaces_id) if selected.replaces_id else None
                 terminal = hub_reports.terminal_actual_suggestion(selected, files, parsed) if unfilled or previous else None
-                supporting = hub_reports.supporting_suggestions(selected, files, include_saved=bool(previous))
+                reviews = {}
+                supporting = hub_reports.supporting_suggestions(
+                    selected, files, include_saved=bool(previous), reviews=reviews)
+                if terminal:
+                    reviews[terminal['source_id']] = dict(values=terminal['values'])
+                for choices in files.values():
+                    for source_id, source in choices.items():
+                        if source_id.startswith('milestone-'):
+                            reviews.setdefault(source_id, {}).update(
+                                url=url_for('coordinator.download_milestone',
+                                            milestone_id=int(source_id.split('-')[1]), inline=1),
+                                pdf=source['name'].lower().endswith('.pdf'))
+                selected_row['form_reviews'] = reviews
                 if previous and previous.campus_id == selected.campus_id:
                     original = (previous.frozen or {}).get('actual') or previous.actual or {}
                     options = {key: dict(value=row['value'], label=row['label'], source_id=row['source_id'],

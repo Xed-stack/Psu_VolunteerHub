@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { focusStep } from '../shared/focusStep';
 import type { ReportSelection } from './main';
 
 function matchingFields(form: HTMLFormElement, report: ReportSelection, blankDecisions = false) {
@@ -144,14 +145,14 @@ export function MatchingReasons({ report }: { report: ReportSelection }) {
         reuse.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
-    if (focus) matches[0]?.decision.focus();
+    if (focus) focusStep(matches[0]?.decision);
   }
 
   function fillMatchingReasons(form: HTMLFormElement | null) {
     if (!form || hasUnsavedScopeChanges(form)) return;
     const matches = matchingFields(form, report);
     for (const match of matches) applyReason(match);
-    matches[0]?.field.focus();
+    focusStep(matches[0]?.field);
   }
 
   return <div ref={anchor} className="cr-matching-reasons" hidden={!match.blanks.length && !match.kinds.length && !match.filled}>

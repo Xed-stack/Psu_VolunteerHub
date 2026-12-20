@@ -82,3 +82,19 @@
 }
 .cr-compare p { margin: 4px 0; }
 .cr-evidence-option { grid-column: 1 / -1; }
+
+.cr-form-row { border-bottom: 1px solid #c2c6d4; }
+.cr-form-row > summary { padding: 8px 0; line-height: 1.5; }
+.cr-form-row > summary strong { display: inline-block; min-width: min(100%, 235px); }
+.cr-form-row > summary span { color: #334459; font-weight: 400; }
+.cr-form-row > summary small { display: block; margin-left: 16px; color: #754600; font-size: 13px; }
+.cr-file-review, .cr-paired { display: grid; gap: 12px; grid-column: 1 / -1; }
+.cr-file-review > div, .cr-paired > label { min-width: 0; }
+.cr-file-review a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px; }
+.cr-file-review p { margin: 4px 0; }
+.cr-file-review .pdf-preview { max-height: 55vh; overflow: auto; }
+@media (min-width: 1024px) {
+  .cr-paired, .cr-file-review { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-preparation .reports-panel .cr-form-row fieldset { grid-template-columns: minmax(175px, 1fr) minmax(0, 2fr); }
+  .cr-form-row fieldset > :is(p, div) { grid-column: 1 / -1; }
+}

@@ -192,6 +192,9 @@ def test_verified_form_results_are_editable_and_source_bound(app, batch):
         'services': 'Two clinics held', 'outcomes': 'Improved reading', 'challenges': 'Rain'}
     assert selected['reason_suggestions']['post_evaluation']['reason'] == reports.VERIFIED_REASONS['post_evaluation']
     assert selected['items'][0]['impact_review_date'] == reports.impact_review_date(event)
+    review = selected['form_reviews'][f"milestone-{decisions['client_survey'].document['milestone_id']}"]
+    assert review['rating'] == '86%' and review['responses'] is None
+    assert 'Private Name' not in str(review) and client.get(review['url']).status_code == 200
     extra = selected['supporting_suggestions']
     assert {key: row['value'] for key, row in extra.items()} == {
         'beneficiaries': '15', 'beneficiary_groups': 'Fisherfolks', 'reported_volunteers': '4',
@@ -205,6 +208,21 @@ def test_verified_form_results_are_editable_and_source_bound(app, batch):
     assert client.post(save, data=payload).status_code == 409
     assert client.post(save, data={'actual.beneficiaries': '14'}).status_code == 302
     assert report.actual['beneficiaries'] == '14'
+
+
+def test_rating_review_flags_ambiguous_rows_and_conflicting_scores(tmp_path):
+    path = tmp_path / 'review.docx'
+    source = dict(name=path.name, path=path)
+    path.write_bytes(word([['Criteria', 'Rating', 'Remarks'], ['', '1', '2', '3', '4', '5', ''],
+                           ['A', '', '', '', 'x', '', ''], ['B', '', '', '', '', '', ''],
+                           ['C', 'x', 'x', '', '', '', '']]))
+    details = {}
+    read_results(source, 'post_evaluation', review=details)
+    assert details['ratings'] == [4, None, None]
+    path.write_bytes(word('Total Score: 41', 'COMPUTED RATING: 90%', 'Total responses: 17', 'Private Name'))
+    details = {}
+    assert not read_results(source, 'client_survey', review=details)
+    assert details == dict(score=41, rating='90%', responses=17)
 
 
 def test_five_year_follow_up_and_retired_evidence(app):

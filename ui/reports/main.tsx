@@ -11,6 +11,7 @@ import { correctionPresets } from './correctionPresets';
 import { DirectorReportReview } from './DirectorReportReview';
 import { DirectorReportsBoard, type DirectorDirectory } from './DirectorReportsBoard';
 import { additionalActualResults, expectedValue, reasonFieldId, resultRows } from './EndorsementSummary';
+import { FormReview, formNumbers, ratingNote, type SourceReview } from './FormReview';
 import { MatchingReasons } from './MatchingReasons';
 
 export type RecoveryEntries = [string, [string, string][]][];
@@ -38,6 +39,7 @@ export type ReportSelection = Report & {
   terminal_actual_suggestion?: { source_id: string; label: string; values: Record<string, string> };
   expected_sources?: string[];
   reason_suggestions?: Record<string, { status: string; reason: string; activities: number }>;
+  form_reviews?: Record<string, SourceReview>;
   reuse_options?: Record<string, Array<{id: string; label: string}>>;
   terminal_attachment_source?: string | null;
   terminal_report_suggestion?: string | null;
@@ -608,6 +610,46 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
   const [reuse, setReuse] = useState((): Record<string, string> => suggestedFile
     ? { terminal_report: suggestedFile.id } : {});
   const [decisions, setDecisions] = useState<Record<string, string>>({});
+  const formsRef = React.useRef<HTMLFormElement>(null);
+  const [summaries, setSummaries] = useState<Record<string, { text: string; missing: boolean }>>({});
+  const refreshFrame = React.useRef(0);
+  function scheduleForms() {
+    cancelAnimationFrame(refreshFrame.current);
+    refreshFrame.current = requestAnimationFrame(refreshForms);
+  }
+  function refreshForms() {
+    const form = formsRef.current;
+    if (!form) return;
+    const entries = new FormData(form);
+    const next: typeof summaries = {};
+    for (const kind of report.form_kinds) {
+      const prefix = 'forms.' + kind + '.';
+      const status = entries.get(prefix + 'status');
+      const upload = entries.get(prefix + 'document');
+      const file = upload instanceof File && upload.name;
+      const source = String(entries.get(prefix + 'reuse') || '');
+      const reason = String(entries.get(prefix + 'reason') || '').trim();
+      const saved = report.form_urls[kind]?.name;
+      const missing = !status || !reason || (status === 'required' && !file && !source && !saved);
+      const text = !status ? 'Choose a decision' : !reason ? 'Add a reason'
+        : status === 'not_applicable' ? 'Not applicable'
+        : file ? 'Selected · ' + file : source ? 'Selected · ' + (report.reuse_options?.[kind]?.find(item => item.id === source)?.label || source)
+        : saved ? 'Attached · ' + saved : 'Attach a document';
+      next[kind] = { text, missing };
+    }
+    setSummaries(next);
+  }
+  useEffect(() => {
+    scheduleForms();
+    return () => cancelAnimationFrame(refreshFrame.current);
+  }, [report, reuse, decisions]);
+  useEffect(() => {
+    for (const [kind, entry] of Object.entries(summaries)) {
+      if (!entry.missing) continue;
+      const row = formsRef.current?.querySelector<HTMLDetailsElement>(`details[data-kind="${kind}"]`);
+      if (row) row.open = true;
+    }
+  }, [summaries]);
   const defaults = report.expected_defaults || {};
   const sources = report.expected_sources || [];
   const expected = resultRows.map(([, key]) => key);
@@ -620,20 +662,29 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
   const optional = (label: string, content: React.ReactNode) => focused
     ? <details className="cr-other"><summary>{label}</summary>{content}</details> : content;
   const labels = (key: string) => key.replaceAll('_', ' ').replace(/\b\w/g, value => value.toUpperCase());
+  const paired = report.scope === 'quarterly' && !report.correction;
+  const expectedInput = (key: string) => <label key={key}>{paired ? 'Expected ' + labels(key).toLowerCase() : labels(key)}
+    <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={expectedValue(report, key)} />
+    {report.expected[key] == null && defaults[key] && <small>Suggested from the included proposals</small>}
+  </label>;
   return <div className="reports-edit-stack">
     {optional('Supplied forms', <section id="cr-forms" className="reports-panel" tabIndex={-1}><h3>Supplied forms</h3>
-      <p>{report.scope === 'quarterly'
-        ? 'Before endorsement, choose Required or Not applicable for every form. Give a reason for each decision and attach each required document.'
-        : 'Give a reason for each form decision and attach each required document.'}</p>
-      <form method="post" action={report.actions.forms!} encType="multipart/form-data">
+      <p role="status">{report.form_kinds.filter(kind => summaries[kind] && !summaries[kind].missing).length} of {report.form_kinds.length} decisions complete. Expand a form to review its source, decision and reason.</p>
+      <form ref={formsRef} onInput={scheduleForms} onChange={scheduleForms} method="post" action={report.actions.forms!} encType="multipart/form-data">
         <input type="hidden" name="csrf_token" value={csrf} />
         {report.reason_suggestions && Object.keys(report.reason_suggestions).length > 0 &&
           <MatchingReasons report={report} />}
         {report.form_kinds.map(kind => {
           const suggestion = report.reason_suggestions?.[kind];
           const decision = decisions[kind] ?? report.form_statuses[kind]?.status;
-          return <fieldset key={kind} id={`cr-attachment-${kind}`} tabIndex={-1}>
+          const sourceId = reuse[kind] || '';
+          const note = ratingNote(report.form_reviews?.[sourceId]);
+          return <details className="cr-form-row" key={kind} data-kind={kind}>
+          <summary><strong>{formNumbers[kind]} {report.form_labels[kind]}</strong>
+            <span>{summaries[kind]?.text}</span>{note && <small>{note}</small>}</summary>
+          <fieldset id={`cr-attachment-${kind}`} tabIndex={-1}>
           <legend>{report.form_labels[kind]}</legend>
+          <FormReview key={sourceId} report={report} kind={kind} sourceId={sourceId} />
           <input type="hidden" name={`forms.${kind}.suggested`} defaultValue="" />
           <label>Decision<select name={`forms.${kind}.status`} defaultValue={report.form_statuses[kind]?.status || ''}
             onChange={event => {
@@ -665,7 +716,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
             </select></label>}
           {!reuse[kind] && <label>Upload document<input type="file" name={`forms.${kind}.document`} accept=".pdf,.docx" /></label>}
           {report.form_urls[kind] && <p><a href={report.form_urls[kind].view}>View {report.form_urls[kind].name}</a></p>}
-        </fieldset>;
+        </fieldset></details>;
         })}
         <button className="reports-button" type="submit">Save form decisions</button>
       </form>
@@ -674,16 +725,14 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
       <p>Complete expected and actual beneficiaries, beneficiary groups, volunteers, services, and outcomes before endorsing a quarterly report. Enter N/A where a measure does not apply. Attendance records presence; it does not measure impact, satisfaction, or service hours.</p>
       <form method="post" action={report.actions.results}>
         <input type="hidden" name="csrf_token" value={csrf} />
-        {optional('Expected results', <fieldset><legend>Expected</legend>
+        {optional('Expected results', <fieldset><legend>{paired ? 'Proposal sources' : 'Expected'}</legend>
           {report.scope === 'quarterly' && <p>Review the suggested values before saving. Blank fields need your input.</p>}
           {sources.length > 0 && expected.some(key => defaults[key] && report.expected[key] == null) &&
             <p className="cr-source-note"><strong>Proposal sources</strong> · {sources.slice(0, 3).join(' · ')}
               {sources.length > 3 ? ` · ${sources.length - 3} more` : ''}. Each proposal counts once.</p>}
-          {expected.map(key => <label key={key}>{labels(key)}
-          <input name={`expected.${key}`} maxLength={2000} required={report.scope === 'quarterly'} defaultValue={expectedValue(report, key)} />
-          {report.expected[key] == null && defaults[key] && <small>Suggested from the included proposals</small>}</label>)}</fieldset>)}
+          {!paired && expected.map(expectedInput)}</fieldset>)}
         {volunteerSuggestion != null && <input type="hidden" name="volunteer_attendance_suggestion" defaultValue={volunteerSuggestion} />}
-        <fieldset><legend>Actual</legend>
+        <fieldset><legend>{paired ? 'Expected and actual' : 'Actual'}</legend>
           {terminalActual && <p id="cr-terminal-actual-source" className="cr-source-note">
             <strong>Suggested from verified terminal report</strong>{' · '}{terminalActual.label}. Review or edit the suggested results.
           </p>}
@@ -701,9 +750,11 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
               const initial = saved.trim() ? saved : evidence?.value ?? terminalValue ?? (suggestVolunteer ? String(volunteerSuggestion) : '');
               const original = String(report.correction?.original[key] ?? '');
               const offer = option && option.value !== initial && option.value !== original;
-              return <React.Fragment key={key}><div className={target ? 'cr-compare' : undefined}>
+              const planned = paired && resultRows.find(row => row[2] === key)?.[1];
+              return <React.Fragment key={key}><div className={target ? 'cr-compare' : planned ? 'cr-paired' : undefined}>
+                {planned && expectedInput(planned)}
                 {target && <div><strong>Returned v{report.replaces_version}</strong><p>{original || 'Blank'}</p></div>}
-                <label>{target ? 'Corrected ' + labels(key).toLowerCase() : labels(key)}
+                <label>{target ? 'Corrected ' + labels(key).toLowerCase() : planned ? 'Actual ' + labels(planned).toLowerCase() : labels(key)}
                 {offer && <input type="hidden" name={sourceField} data-correction-source={option.source_id} defaultValue="" />}
                 {evidence && <input type="hidden" name={sourceField} defaultValue={evidence.source_id} />}
                 {terminalValue && <input type="hidden" name={sourceField} defaultValue={terminalActual?.source_id} />}

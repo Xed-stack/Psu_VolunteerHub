@@ -423,7 +423,7 @@ def _terminal_values(source):
     return read_results(source, 'terminal_report', labels)
 
 
-def supporting_suggestions(report, files, *, include_saved=False):
+def supporting_suggestions(report, files, *, include_saved=False, reviews=None):
     if report.scope != 'quarterly' or report.status != 'draft':
         return {}
     included = {item.activity_id for item in report.items} - excluded_ids(report)
@@ -437,7 +437,11 @@ def supporting_suggestions(report, files, *, include_saved=False):
         source_id, source = next(iter(choices.items()))
         if source['activity_id'] not in included or not source_id.startswith('milestone-'):
             continue
-        for key, value in read_results(source, kind).items():
+        review = reviews.setdefault(source_id, {}) if reviews is not None else None
+        results = read_results(source, kind, review=review)
+        if review is not None:
+            review['values'] = results
+        for key, value in results.items():
             saved = (report.actual or {}).get(key)
             if include_saved or saved is None or not str(saved).strip():
                 candidates.setdefault(key, []).append(dict(

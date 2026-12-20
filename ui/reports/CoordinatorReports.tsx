@@ -338,7 +338,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         container?.append(note); input.setAttribute('aria-describedby', note.id);
         const details = input.closest('details'); if (details) details.open = true;
       });
-      setError('Complete the highlighted fields before saving.'); invalid[0].focus(); return;
+      setError('Complete the highlighted fields before saving.'); focusStep(invalid[0]); return;
     }
     const sources = form.querySelectorAll('input[name=activity_id],input[name=source_report_id]');
     if (sources.length && !form.querySelector('input[name=activity_id]:checked,input[name=source_report_id]:checked')) { setError('Select at least one source record before creating or updating this report.'); return; }
