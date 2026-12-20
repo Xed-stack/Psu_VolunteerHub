@@ -9,6 +9,7 @@
     {% include 'partials/opportunity_public_nav.html' %}
     <main id="main-content" tabindex="-1">
   {% endif %}
+  {% set volunteer = current_user.is_authenticated and current_user.role == 'volunteer' %}
   <div class="opportunities-page">
   <p class="vb-eyebrow"><span>{{ current_user.campus.name if current_user.is_authenticated and current_user.campus else 'University-Wide' }} · {{ 'Volunteer' if current_user.is_authenticated and current_user.role == 'volunteer' else current_user.role|capitalize if current_user.is_authenticated else 'Public portal' }}</span></p>
   <header class="page-heading discovery-heading">
@@ -17,7 +18,15 @@
       <p>Browse upcoming activities by campus or category.</p>
     </div>
   </header>
-  <form class="panel filter-form mb-6 discovery-search" method="get">{{ context_fields(['search','category','campus','campus_mode']) }}<div class="filter-grid">{{ search_input('search','Search Activities','Activity title or description') }}</div>{% call more(['category','campus'],invalid=filter_error) %}<label class="field">Category<select class="select" name="category"><option value="">All Categories</option>{% for category in categories %}<option
+  <form class="panel filter-form mb-6 discovery-search" method="get"{% if volunteer %} data-preference-user="{{ current_user.id }}"{% endif %}>{{ context_fields(['search','category','campus','campus_mode']) }}
+    <div class="filter-grid discovery-controls">{{ search_input('search','Search Activities','Activity title or description') }}
+    {% if volunteer %}
+      <a class="btn btn--outline schedule-filter" href="{{ query_url(available=none if available else '1') }}">
+        {{ 'Show all schedules' if available else 'Available for my schedule' }}
+      </a>
+    {% endif %}
+    </div>
+    {% call more(['category','campus'],invalid=filter_error) %}<label class="field">Category<select class="select" name="category"><option value="">All Categories</option>{% for category in categories %}<option
   value="{{ category }}"
   {{ 'selected' if request.args.get("category") == category }}
 >{{ category }}</option>{% endfor %}</select></label>
@@ -40,6 +49,9 @@
           {% else %}<p>No campuses are available to filter. You can still search all opportunities.</p>{% endfor %}
         </div>
       </fieldset>
+      {% if volunteer %}<label class="check-row" data-save-preferences hidden>
+        <input type="checkbox" autocomplete="off"> Remember campus and category in this tab
+      </label>{% endif %}
     {% endcall %}{{ actions() }}</form>
   {{ chips() }}
   <p class="result-summary" role="status">
@@ -52,7 +64,8 @@
   >
     {% for event in events %}
       {% set state = opportunity_states[event.id] %}
-      <article class="journey-activity-row">
+      {% set back_to_row = request.full_path.rstrip('?') ~ ('#activity-' ~ event.id if volunteer else '') %}
+      <article class="journey-activity-row" id="activity-{{ event.id }}">
         <span class="schedule-date" aria-hidden="true"><strong>{{ event.date.strftime('%d') }}</strong>{{ event.date.strftime('%b') }}</span>
         {% if event.cover_image_path %}<div class="journey-activity-row__cover">
           <img
@@ -65,19 +78,22 @@
         </div>{% endif %}
         <div class="journey-activity-row__body">
           <p class="journey-meta">{{ event.campus.name if event.campus else 'Campus not specified' }} · {{ event.category or 'Community' }}</p>
-          <h2><a href="{{ url_for('events.opportunity_detail', event_id=event.id, **dict(listing_query,return_to=request.full_path.rstrip('?'))) }}">{{ highlight(event.title, search_query) }}</a></h2>
+          <h2><a href="{{ url_for('events.opportunity_detail', event_id=event.id, **dict(listing_query,return_to=back_to_row)) }}">{{ highlight(event.title, search_query) }}</a></h2>
           <p>{{ event.description|truncate(160) }}</p>
           <ul class="meta-list">
-            <li><strong>Starts</strong> {{ event.date.strftime("%b %d, %Y at %I:%M %p") }} · Philippine time</li>
+            <li><strong>Starts</strong> {{ event.date.strftime("%b %d, %Y at %I:%M %p") }} · Philippine time{% if volunteer and state.code == 'available' %} · Join before this time{% endif %}</li>
+            {% if volunteer and event.viewer_schedule_conflict %}
+            <li class="schedule-conflict"><strong>Schedule conflict</strong> with a confirmed activity</li>
+            {% endif %}
             <li><strong>Location</strong> {{ event.location or 'Location not provided' }}</li>
           </ul>
         </div>
         <div class="journey-activity-row__action"><p class="opportunity-status opportunity-status--{{ state.code }}">{{ {'available':'Open for Joining','registered':'Registered','full':'Full','closed':'Registration Closed'}.get(state.code,state.label) }}</p><p>{% if event.slots > 0 %}{{ state.remaining }} slots remaining{% else %}No capacity limit{% endif %}</p>
           {% if current_user.is_authenticated and current_user.role == 'volunteer' and state.code == 'available' %}
           <a class="workflow-primary" aria-label="Review and join {{ event.title }}"
-             href="{{ url_for('events.register_for_event', event_id=event.id, **dict(listing_query,return_to=request.full_path.rstrip('?'))) }}">Review and join</a>
+             href="{{ url_for('events.register_for_event', event_id=event.id, **dict(listing_query,return_to=back_to_row)) }}">Review and join</a>
           {% endif %}
-          <a class="text-link" href="{{ url_for('events.opportunity_detail',event_id=event.id,**dict(listing_query,return_to=request.full_path.rstrip('?'))) }}">View details<span class="sr-only"> for {{ event.title }}</span></a>
+          <a class="text-link" href="{{ url_for('events.opportunity_detail',event_id=event.id,**dict(listing_query,return_to=back_to_row)) }}">View details<span class="sr-only"> for {{ event.title }}</span></a>
         </div>
       </article>
     {% else %}
@@ -94,15 +110,16 @@
     <nav class="pagination" aria-label="Opportunity Pages">
       {% if current_page > 1 %}<a
   class="button button--secondary"
-  href="{{ url_for('events.opportunities', page=current_page - 1, return_to=listing_query.get('return_to'), campus=selected_campuses, campus_mode=campus_mode, category=selected_category, search=search_query) }}"
+  href="{{ url_for('events.opportunities', page=current_page - 1, return_to=listing_query.get('return_to'), campus=selected_campuses, campus_mode=campus_mode, category=selected_category, search=search_query, available=1 if available else none) }}"
 >Previous</a>{% endif %}
       <span>Page {{ current_page }} of {{ total_pages }}</span>
       {% if current_page < total_pages %}<a
   class="button button--secondary"
-  href="{{ url_for('events.opportunities', page=current_page + 1, return_to=listing_query.get('return_to'), campus=selected_campuses, campus_mode=campus_mode, category=selected_category, search=search_query) }}"
+  href="{{ url_for('events.opportunities', page=current_page + 1, return_to=listing_query.get('return_to'), campus=selected_campuses, campus_mode=campus_mode, category=selected_category, search=search_query, available=1 if available else none) }}"
 >Next</a>{% endif %}
     </nav>
   {% endif %}
   </div>
+  {% if volunteer %}<script defer src="{{ url_for('static', filename='scripts/opportunity-preferences.js') }}"></script>{% endif %}
   {% if not current_user.is_authenticated %}</main>{% endif %}
 {% endblock %}

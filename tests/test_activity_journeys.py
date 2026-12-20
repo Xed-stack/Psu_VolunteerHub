@@ -22,6 +22,41 @@ def upcoming():
     return event
 
 
+def test_schedule_filter_applies_before_paging_and_preserves_join_choice(client, actors):
+    sign_in(client, actors, 'volunteer')
+    target = upcoming()
+    target.title = 'Schedule check reading'
+    booked = Event(title='Schedule check booked', date=target.date, end_date=target.end_date,
+                   campus_id=target.campus_id, description='Reading', slots=8, lifecycle_status='approved')
+    signup = Registration(event=booked, user_id=actors['volunteer'], status='confirmed')
+    db.session.add(signup)
+    for index in range(10):
+        db.session.add(Event(title=f'Schedule check overlap {index}', date=target.date,
+                             campus_id=target.campus_id, description='Reading', slots=8, lifecycle_status='approved'))
+    free = Event(title='Schedule check later', date=target.end_date, description='Reading',
+                 campus_id=target.campus_id, slots=2, lifecycle_status='approved')
+    db.session.add(free)
+    full = Event(title='Schedule check full', date=target.end_date, description='Reading',
+                 campus_id=target.campus_id, slots=1, lifecycle_status='approved')
+    db.session.add(Registration(event=full, user_id=actors['other'], status='confirmed'))
+    db.session.commit()
+    url = '/opportunities?search=Schedule+check'
+    page = client.get(url)
+    assert page.status_code == 200 and 'Schedule conflict' in page.text
+    assert 'Review and join Schedule check reading' in page.text
+    filtered = client.get(url + '&available=1')
+    assert filtered.status_code == 200
+    assert 'Schedule check later' in filtered.text and 'Schedule check overlap' not in filtered.text
+    assert 'Schedule check booked' not in filtered.text and 'Schedule check reading' not in filtered.text
+    assert 'Schedule check full' not in filtered.text
+    assert 'available=1' in filtered.text
+    signup.status = 'cancelled'
+    db.session.commit()
+    assert 'Schedule check reading' in client.get(url + '&available=1').text
+    public = client.application.test_client().get(url + '&available=1')
+    assert 'Schedule conflict' not in public.text and 'data-save-preferences' not in public.text
+
+
 def test_schedule_warning_and_private_calendar(client, actors):
     sign_in(client, actors, 'volunteer')
     event = upcoming()

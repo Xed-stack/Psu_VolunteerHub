@@ -11,11 +11,14 @@ from app.models.user import Skill
 from sqlalchemy.orm import query_expression, with_expression
 
 
-def capacity_query(query):
-    count = db.select(db.func.count(Registration.id)).where(
+def occupied_slots():
+    return db.select(db.func.count(Registration.id)).where(
         Registration.event_id == Event.id, Registration.status.in_(('confirmed', 'completed'))
     ).correlate(Event).scalar_subquery()
-    return query.options(with_expression(Event.active_registration_count, count)).populate_existing()
+
+
+def capacity_query(query):
+    return query.options(with_expression(Event.active_registration_count, occupied_slots())).populate_existing()
 
 # Junction table for event required skills (3NF)
 event_skills = db.Table(
@@ -51,6 +54,7 @@ class Event(db.Model):
     __tablename__ = 'events'
     active_registration_count = query_expression()
     viewer_registration_status = query_expression()
+    viewer_schedule_conflict = query_expression()
 
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(200), nullable=False)

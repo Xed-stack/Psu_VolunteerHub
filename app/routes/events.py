@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.models import db
 from app.campuses import campus_query
 from app.models.event import (Event, Registration, Campus,
-                             ExternalParticipant, capacity_query)
+                             ExternalParticipant, capacity_query, occupied_slots)
 from app.models.policy import ParticipationAgreementRevision
 from app.recommendation.engine import get_recommendations, bootstrap_from_event
 from app.utils.decorators import role_required
@@ -36,7 +36,7 @@ def _listing_query():
     Return context is displayed only through the validated shared Back helper.
     """
     values = {key: request.args.getlist(key)
-              for key in ('page', 'search', 'category', 'campus', 'campus_mode') if key in request.args}
+              for key in ('page', 'search', 'category', 'campus', 'campus_mode', 'available') if key in request.args}
     destination = internal_path(request.args.get('return_to'))
     if destination:
         values['return_to'] = destination
@@ -232,7 +232,9 @@ def _opportunities():
     if current_user.is_authenticated and current_user.role == 'volunteer':
         status = db.select(func.coalesce(Registration.status, 'pending')).where(
             Registration.user_id == current_user.id, Registration.event_id == Event.id).correlate(Event).scalar_subquery()
-        query = query.options(with_expression(Event.viewer_registration_status, status))
+        query = query.options(with_expression(Event.viewer_registration_status, status),
+                              with_expression(Event.viewer_schedule_conflict,
+                                              volunteer_schedule.listing_conflict(current_user.id)))
     pagination = query.paginate(page=page, per_page=per_page, error_out=False, count=False)
     pagination.total = filtered_count
     events = pagination.items
@@ -596,7 +598,14 @@ def opportunity_filters():
     if search:
         query = query.filter(Event.title.icontains(search, autoescape=True)
                              | Event.description.icontains(search, autoescape=True))
+    available = current_user.is_authenticated and current_user.role == 'volunteer' and request.args.get('available') == '1'
+    if available:
+        joined = db.select(Registration.id).where(
+            Registration.user_id == current_user.id, Registration.event_id == Event.id,
+            func.coalesce(Registration.status, 'pending') != 'cancelled').correlate(Event).exists()
+        query = query.filter(Event.date > now, Event.slots > occupied_slots(), ~joined,
+                             ~volunteer_schedule.listing_conflict(current_user.id))
     return query, upcoming_query, dict(
         campuses=campuses, selected_campuses=sorted(selected_campuses), campus_mode=campus_mode,
         filter_error=filter_error, selected_category=category, search_query=search, now=now,
-        has_filters=bool(search or category or raw_campuses or filter_error))
+        available=available, has_filters=bool(search or category or raw_campuses or filter_error or available))

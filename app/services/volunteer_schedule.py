@@ -1,7 +1,23 @@
 """Volunteer schedule checks and single-activity calendar downloads."""
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import aliased
+
 from app.models.event import Event, Registration
+
+
+def listing_conflict(user_id):
+    """Correlate each result with the volunteer's other confirmed activities."""
+    booked = aliased(Event)
+    return (select(booked.id).join(Registration, Registration.event_id == booked.id)
+            .where(Registration.user_id == user_id, Registration.status == 'confirmed',
+                   booked.lifecycle_status == 'approved', booked.id != Event.id,
+                   or_(booked.date < Event.end_date,
+                       and_(Event.end_date.is_(None), booked.date <= Event.date)),
+                   or_(booked.end_date > Event.date,
+                       and_(booked.end_date.is_(None), booked.date >= Event.date)))
+            .correlate(Event).exists())
 
 
 def conflicts(event, user_id):

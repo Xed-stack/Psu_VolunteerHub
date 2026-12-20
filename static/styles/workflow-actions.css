@@ -224,6 +224,14 @@ body .v-record:focus-within, body a.workflow-primary:focus-visible {
   }
 
   body .discovery-search > .filter-grid { grid-template-columns: 1fr; }
+  body .discovery-search > .discovery-controls:has(.schedule-filter) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+  }
+  body .discovery-controls .search-field { flex: 1 1 210px; }
+  body .discovery-controls .schedule-filter { white-space: nowrap; }
   body .discovery-search > :is(.filter-actions, .filter-more) { margin: 0; padding: 0; }
   body .discovery-search .filter-more[open] { grid-column: 1 / -1; }
   body .discovery-search .filter-actions { display: flex; gap: 8px; }
@@ -257,6 +265,11 @@ body .ac-form-card .ac-field-review button:focus-visible { outline: 3px solid #0
   }
 }
 
+.opportunities-page .journey-activity-row { scroll-margin-top: 88px; }
+.opportunities-page .schedule-conflict { color: #843400; background: #fff1d8; padding: 4px 8px; }
+.opportunities-page [data-save-preferences]:not([hidden]) { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.opportunities-page [data-save-preferences][hidden] { display: none; }
+.opportunities-page .schedule-filter { min-height: 44px; }
 .journey-schedule .schedule-conflict {
   margin-block: 12px;
   padding: 12px;

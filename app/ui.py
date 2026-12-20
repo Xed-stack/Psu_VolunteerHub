@@ -334,7 +334,7 @@ def presentation_context():
         activity_year = None
     return dict(ui_section=section, ui_page_title=title, ui_filters=chips,ui_return_label=return_label,
                 activity_nav_year=activity_year,
-                ui_clear_url=query_url(remove=tuple(filters) + ('segment', 'campus_mode', 'goal_year')),
+                ui_clear_url=query_url(remove=tuple(filters) + ('segment', 'campus_mode', 'goal_year', 'available')),
                 query_url=query_url, linked_url=linked_url, back_url=back_url, highlight=highlight,
                 filter_count=filter_count, contextual_help=contextual_help,
                 utc_record_time=utc_record_time, roster_link=roster_link)
