@@ -22,6 +22,43 @@ def upcoming():
     return event
 
 
+def test_schedule_warning_and_private_calendar(client, actors):
+    sign_in(client, actors, 'volunteer')
+    event = upcoming()
+    other = Event(title='Garden, cleanup; ' + 'ñ' * 60, campus_id=event.campus_id,
+                  date=event.date - timedelta(minutes=30), end_date=event.date + timedelta(minutes=15),
+                  description='Private details', location='Hall\nATTENDEE:test', slots=10,
+                  lifecycle_status='approved')
+    row = Registration(event=other, user_id=actors['volunteer'], status='confirmed')
+    db.session.add_all([other, row])
+    db.session.commit()
+    join = f'/opportunities/register/{event.id}'
+    for path in (join, f'/opportunities/{event.id}'):
+        html = client.get(path).text
+        assert 'Schedule conflict' in html and 'Garden, cleanup' in html
+    url = f'/registrations/{row.id}/calendar.ics'
+    assert url in client.get('/workspace/registrations').text
+    assert url in client.get(f'/workspace/registrations/{row.id}').text
+    result = client.get(url)
+    assert result.mimetype == 'text/calendar' and 'attachment' in result.headers['Content-Disposition']
+    assert all(len(line) <= 75 for line in result.data.split(b'\r\n'))
+    calendar = result.text.replace('\r\n ', '')
+    assert 'SUMMARY:Garden\\, cleanup\\; ' + 'ñ' * 60 in calendar
+    assert '\nATTENDEE:' not in calendar and 'Private details' not in calendar
+    assert (other.date - timedelta(hours=8)).strftime('DTSTART:%Y%m%dT%H%M%SZ') in calendar
+    other.end_date = event.date
+    db.session.commit()
+    assert 'Schedule conflict' not in client.get(join).text
+    other.end_date += timedelta(minutes=15)
+    row.status = 'cancelled'
+    db.session.commit()
+    assert 'Schedule conflict' not in client.get(join).text and client.get(url).status_code == 404
+    row.status = 'confirmed'
+    row.user_id = actors['other']
+    db.session.commit()
+    assert 'Schedule conflict' not in client.get(join).text and client.get(url).status_code == 404
+
+
 def test_registered_detail_and_withdrawal_keep_filtered_origin(client, actors):
     sign_in(client, actors, 'volunteer')
     event = upcoming()

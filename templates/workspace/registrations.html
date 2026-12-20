@@ -18,7 +18,12 @@
 <article class="v-record" id="registration-{{ reg.id }}">
   <div><p class="journey-meta">{{ reg.event.campus.name if reg.event.campus else 'University' }} · {{ reg.event.date.strftime('%d %b %Y, %I:%M %p') }} Philippine time</p>
   <h2><a href="{{ linked_url('workspace.registration',registration_id=reg.id) }}">{{ highlight(reg.event.title,request.args.get('q','')) }}</a></h2>
-  <p>{{ reg.event.location or 'Location not recorded' }}</p></div>
+  <p>{{ reg.event.location or 'Location not recorded' }}</p>
+  {% if reg.status == 'confirmed' and reg.event.lifecycle_status == 'approved' and reg.event.date > now %}
+    {% set deadline = reg.event.cancellation_deadline or reg.event.date %}
+    <p>Withdrawal deadline · {{ deadline.strftime('%d %b %Y, %I:%M %p') }} Philippine time{% if deadline <= now %} · Closed{% endif %}</p>
+    <a class="btn btn--outline" href="{{ url_for('events.registration_calendar', registration_id=reg.id) }}" download>Download calendar file (.ics)</a>
+  {% endif %}</div>
   <div>{% if reg.event.lifecycle_status == 'cancelled' %}<strong>Activity cancelled</strong>{% elif reg.event.end_date and reg.event.end_date <= now %}<strong>Ended</strong>{% endif %}
   <p>Registration · {{ volunteer_status(reg) }}</p>
   <p>Attendance · {{ reg.attendance_record.status|title if reg.attendance_record else 'Not recorded' }}</p></div>

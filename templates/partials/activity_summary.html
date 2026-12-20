@@ -1,3 +1,13 @@
+{% if overlaps %}
+  <aside class="schedule-conflict" aria-label="Schedule conflict">
+    <strong>Schedule conflict</strong>
+    <p>This activity overlaps with your confirmed registration{% if overlaps|length > 1 %}s{% endif %}.</p>
+    <ul>{% for other in overlaps %}
+      <li><a class="text-link" href="{{ url_for('events.opportunity_detail', event_id=other.id) }}">{{ other.title }}</a>
+        · {{ other.date.strftime('%d %b %Y, %I:%M %p') }}{% if other.end_date %} to {{ other.end_date.strftime('%d %b %Y, %I:%M %p') }}{% endif %} Philippine time</li>
+    {% endfor %}</ul>
+  </aside>
+{% endif %}
 <dl class="activity-facts">
   <div><dt>Starts · Philippine Time</dt><dd>{{ event.date.strftime('%B %d, %Y at %I:%M %p') }}</dd></div>
   <div><dt>Ends · Philippine Time</dt><dd>{{ event.end_date.strftime('%B %d, %Y at %I:%M %p') if event.end_date else 'End time not provided' }}</dd></div>

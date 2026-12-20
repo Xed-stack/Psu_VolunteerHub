@@ -22,6 +22,7 @@ from app.utils.audit import log_activity
 from app.ui import internal_path
 from datetime import datetime
 from app.services.activity_workflow import local_now
+from app.services import volunteer_schedule
 from calendar import Calendar
 
 events_bp = Blueprint('events', __name__, url_prefix='')
@@ -273,7 +274,26 @@ def opportunity_detail(event_id):
     return render_template(
         'events/opportunity_detail.html', event=event, registration=registration,
         opportunity_state=_opportunity_state(event, registration),
+        overlaps=(volunteer_schedule.conflicts(event, current_user.id)
+                  if current_user.is_authenticated and current_user.role == 'volunteer'
+                  and event.lifecycle_status == 'approved' and event.date > local_now() else []),
         listing_query=_listing_query())
+
+
+@events_bp.get('/registrations/<int:registration_id>/calendar.ics')
+@login_required
+@role_required('volunteer')
+def registration_calendar(registration_id):
+    registration = Registration.query.filter_by(
+        id=registration_id, user_id=current_user.id, status='confirmed').first_or_404()
+    event = registration.event
+    if not event or event.lifecycle_status != 'approved' or event.date <= local_now():
+        abort(404)
+    response = current_app.response_class(volunteer_schedule.calendar_file(event),
+                                          mimetype='text/calendar')
+    response.headers['Content-Disposition'] = f'attachment; filename="psu-activity-{event.id}.ics"'
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @events_bp.route('/opportunities/register/<int:event_id>', methods=['GET', 'POST'])
@@ -355,6 +375,7 @@ def _join(event_id):
     if request.method == 'GET' or errors:
         return render_template(
             'events/registration_consent.html', event=event, agreement=agreement,
+            overlaps=volunteer_schedule.conflicts(event, current_user.id),
             external=False, errors=errors, accepted_agreement=accepted_agreement,
             accepted_nda=accepted_nda, listing_query=listing_query), 400 if errors else 200
     if existing:

@@ -224,6 +224,18 @@ body .ac-form-card .ac-field-review button:focus-visible { outline: 3px solid #0
   }
 }
 
+.journey-schedule .schedule-conflict {
+  margin-block: 12px;
+  padding: 12px;
+  background: #fff6db;
+  border-left: 4px solid #b47d00;
+  color: #493408;
+  overflow-wrap: anywhere;
+}
+.schedule-conflict :is(p, ul) { margin: 4px 0 0; }
+.schedule-conflict ul { padding-inline-start: 20px; }
+.schedule-conflict a { text-decoration: underline; }
+
 body .ev-batch.ev-drop {
   border: 2px dashed #4b6891;
   background: #f3f6fb;
