@@ -526,10 +526,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     focusStep(root.current?.querySelector('#cr-endorsement-summary') || root.current?.querySelector('#cr-checks'), 'start');
   }
 
-  return <div ref={root} className="cr-workspace" onSubmitCapture={submit} onInputCapture={markDirty} onChangeCapture={markDirty}>
-    <header><p>{data.campus_name} · {year} reporting year</p><h1>Reports &amp; analytics</h1><p>Manage {data.campus_name} accomplishment reports, endorse versions, and inspect annual report history separately.</p></header>
-    <nav className="cr-tabs" aria-label="Report sections"><a href={backUrl} aria-current="page">Reports</a><a href={data.analytics_url}>Analytics</a>
-      {data.templates_url && <a href={data.templates_url}>Forms</a>}</nav>
+  const reportDirectory = <>
     {prep && <section className="cr-create"><div className="cr-section-head"><div><h2>Create campus report</h2><p>Target period: {year} · {type === 'quarterly' ? period : type === 'annual' ? 'Full year' : 'Project'}. Selecting a type previews its scope without creating a draft.</p></div>
       {draft ? <a className="cr-button cr-primary" href={link(draft.id)}>Resume {type === 'quarterly' ? period : 'annual'} draft</a>
         : existingAnnual ? <a className="cr-button cr-primary" href={link(existingAnnual.id)}>Open annual report</a>
@@ -546,7 +543,6 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         <button className="cr-primary" disabled={busy} type="submit">Create {type} report</button></form>}
     </section>}
     <form className="cr-filters" onSubmit={apply} aria-label="Report filters"><label>Year<select name="year" defaultValue={year}>{Array.from(new Set([year - 1, year, year + 1])).sort((a,b)=>b-a).map(value => <option key={value}>{value}</option>)}</select></label><label>Period<select name="quarter" defaultValue={quarter}>{[4,3,2,1,0].map(q => <option key={q} value={q}>{q ? `Q${q} (${['','Jan–Mar','Apr–Jun','Jul–Sep','Oct–Dec'][q]})` : 'Annual'}</option>)}</select></label><button className="cr-primary" type="submit">Apply filters</button><span className="cr-badge">{period} {year}: {data.deadline.label}</span></form>
-    {success && <div className="cr-notice is-ok" role="status">{success}</div>}
     <div className="cr-metrics">{[
       ['Selected quarter drafts', selectedRows.filter(row=>status(row)==='draft').length, 'Campus-private · not visible to the Director'],
       [`Endorsed (${year})`, data.annual_progress?.endorsed_reports ?? 0, 'Current endorsed quarterly versions'],
@@ -561,6 +557,19 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
     <section><h2>Project accomplishment reports</h2><p>Standalone reports for multi-session extension projects and partner engagements.</p>{table(projects, 'Project reports')}</section>
     </details>
     <details className="cr-history"><summary>Superseded report versions (history · {history.length})</summary>{table(history, 'Historical reports')}</details>
+  </>;
+
+  return <div ref={root} className="cr-workspace" onSubmitCapture={submit} onInputCapture={markDirty} onChangeCapture={markDirty}>
+    <header><p>{data.campus_name} · {year} reporting year</p><h1>Reports &amp; analytics</h1><p>Manage {data.campus_name} accomplishment reports, endorse versions, and inspect annual report history separately.</p></header>
+    <nav className="cr-tabs" aria-label="Report sections"><a href={backUrl} aria-current="page">Reports</a><a href={data.analytics_url}>Analytics</a>
+      {data.templates_url && <a href={data.templates_url}>Forms</a>}</nav>
+    {success && <div className="cr-notice is-ok" role="status">{success}</div>}
+    {editable && report.scope === 'quarterly'
+      ? <details className="cr-history cr-directory" key={`directory-${report.id}`}>
+          <summary>Report list, filters and annual progress · {year}</summary>
+          {reportDirectory}
+        </details>
+      : reportDirectory}
     {report ? <section className="cr-detail" key={report.id} aria-label="Selected campus report"><header><a href={backUrl}>× Close report details</a> <code>{report.reference} · v{report.version}</code> <span className={`cr-badge ${released(report) ? 'is-ok' : status(report)==='returned' ? 'is-error' : ''}`}>{report.status}</span>
       <h2>{report.title}</h2><p>{report.quarter ? `Q${report.quarter}` : report.scope === 'project' ? 'Project' : 'Annual'} {report.year} · {report.campus} · {included.length} included{report.replaces_version ? ` · Replaces v${report.replaces_version}` : ''}</p><span className="cr-badge">List filter preserved: {year} · {period}</span><p className="cr-record-deadline">Report deadline: {report.deadline.label}{report.deadline.reference ? ` · ${report.deadline.reference}` : ''}</p></header>
       {error && <div ref={feedback} tabIndex={-1} className="cr-notice is-error" role="alert">{error}{failedForm.current && <button type="button" className="cr-button" disabled={busy} onClick={()=>void save(failedForm.current!)}>Retry</button>}</div>}
@@ -636,6 +645,8 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
             ? 'Saved draft is ready for endorsement. Endorsement freezes this version.'
             : 'Resolve the readiness checks and save any edits before endorsing.'}</p>
         <div className="cr-endorse-actions">
+          {report.scope === 'quarterly' && checks.some(check => !check.ok) &&
+            <a className="cr-button" href="#cr-checks">Saved issues ({checks.filter(check => !check.ok).length})</a>}
           {report.scope === 'quarterly' && <button type="button" className={next ? "cr-button workflow-next" : "cr-button"} disabled={busy}
             onClick={goToRequirement}>{next ? `Next: ${next}` : 'Review before endorsement'}</button>}
           {dirty && <button type="button" className="cr-button" disabled={busy} onClick={() => void save()}>Save all changes</button>}

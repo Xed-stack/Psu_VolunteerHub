@@ -717,7 +717,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
   const orderedActual = followUp
     ? ['recommendations', ...actual.filter(key => key !== 'recommendations')]
     : actual;
-  return <div className={followUp ? 'reports-edit-stack cr-quarterly-edit' : 'reports-edit-stack'}>
+  return <div className={paired ? 'reports-edit-stack cr-quarterly-edit' : 'reports-edit-stack'}>
     <details className="cr-other cr-supplied" key={report.id}>
       <summary>Supplied forms · <span role="status">{completeForms} of {report.form_kinds.length} decisions complete</span>
         {ratingNotes.map((note, index) => <small key={index}> {note}</small>)}
@@ -931,7 +931,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
         </form>
       </li>; })}</ul> : <p className="reports-empty">No activities are included in this report.</p>}
     </section>)}
-    {report.items.length > 0 && <section id="cr-exclusions" className="reports-panel"><h3>Activity exclusions</h3>
+    {report.items.length > 0 && optional('Activity exclusions (' + report.exclusions.length + ')', <section id="cr-exclusions" className="reports-panel"><h3>Activity exclusions</h3>
       <form method="post" action={report.actions.exclusions}>
         <input type="hidden" name="csrf_token" value={csrf} />
         {report.items.map(item => {
@@ -944,7 +944,7 @@ function ReportEditor({ report, csrf }: { report: ReportSelection; csrf: string 
         })}
         <button className="reports-button reports-button--quiet" type="submit">Save exclusions</button>
       </form>
-    </section>}
+    </section>)}
   </div>;
 }
 

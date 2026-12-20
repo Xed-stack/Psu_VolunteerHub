@@ -122,3 +122,15 @@
 
 .cr-supplied > summary small { display: inline-block; margin-left: 12px; color: #424752; }
 .cr-other > summary:focus-visible, .cr-history > summary:focus-visible { outline: 3px solid #00408b; outline-offset: 2px; }
+
+.cr-workspace .cr-directory[open] { display: grid; gap: 16px; padding-bottom: 12px; }
+.cr-directory > summary { min-height: 44px; }
+.cr-endorse-actions .cr-button { min-height: 44px; }
+@media (min-width: 1200px) {
+  .cr-workspace .cr-compare {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+  .cr-compare > .cr-evidence-option:last-child:not([id]) { grid-column: auto; }
+  .cr-compare > label { min-width: 0; }
+}
