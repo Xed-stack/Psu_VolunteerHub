@@ -12,9 +12,9 @@
       <p>{{ (registration.event.cancellation_deadline or registration.event.date).strftime('%d %b %Y, %I:%M %p') }} · Philippine time</p>
     </div>
     <p class="mb-5">Withdrawing releases your place immediately. You can join again before registration closes if a place is still available.</p>
-    <div class="form-actions">
-      <button class="btn btn--danger" type="submit">Confirm Withdrawal</button>
+    <div class="form-actions withdrawal-actions">
       <a class="text-link" href="{{ detail_url }}">Keep Registration</a>
+      <button class="btn btn--danger" type="submit">Confirm Withdrawal</button>
     </div>
   </form>
 </div>

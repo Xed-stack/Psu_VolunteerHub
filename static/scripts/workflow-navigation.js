@@ -26,7 +26,7 @@
     const find = selector => [...group.querySelectorAll(selector)].find(visible);
     const step = find('button.workflow-next:enabled');
     const draft = find('button[name=save_draft]:enabled');
-    const action = step || find('button[name=confirm_masterlist]:enabled, .cr-primary:enabled, button.ml-primary:enabled, button.av-primary:enabled')
+    const action = step || find('button[name=confirm_masterlist]:enabled, button[name=create_quarterly_draft]:enabled, .cr-primary:enabled, button.ml-primary:enabled, button.av-primary:enabled')
       || find('button[type=submit]:enabled:not([name=save_draft], .pc-button--quiet)')
       || find('button[type=submit]:enabled:not([name=save_draft])');
     return { next, action, draft };

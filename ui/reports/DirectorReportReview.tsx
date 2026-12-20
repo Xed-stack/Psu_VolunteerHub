@@ -297,19 +297,21 @@ export function DirectorReportReview({ filters, csrf, backUrl }: { filters: Filt
                       </button>;
                     })}
                   </div>
-                  <div className="drr-section-head"><label htmlFor="drr-reason">Reason for returning report <span aria-hidden="true">*</span></label><small>{Array.from(reason.trim()).length.toLocaleString()} / 2,000 characters</small></div>
-                  <textarea ref={input} id="drr-reason" name="note" autoComplete="off" required minLength={3} maxLength={2000} disabled={saving}
-                    aria-invalid={Boolean(fieldError)} aria-describedby={`drr-reason-help${fieldError ? ' drr-reason-error' : ''}`}
-                    value={reason} onChange={event => editReason(event.target.value)}
-                    placeholder="State which activity, attendance count, or applicable evidence requirement must be corrected (3–2,000 characters)…" />
-                  <small role="status">{noteStatus}</small>
-                  {fieldError && <p id="drr-reason-error" className="drr-field-error">{fieldError}</p>}
-                  {next && <label className="drr-advance">
-                    <input type="checkbox" checked={advance} disabled={saving}
-                      onChange={event => setAdvance(event.currentTarget.checked)} />
-                    Open {next.campus} · {next.reference} after returning this report
-                  </label>}
-                  <div className="drr-form-footer"><small id="drr-reason-help">Required: 3–2,000 characters</small><button className="drr-button is-return" disabled={saving || !csrf} type="submit">{saving ? 'Returning report…' : 'Return for correction'}</button></div>
+                  <div className="drr-return-fields">
+                    <div className="drr-section-head"><label htmlFor="drr-reason">Reason for returning report <span aria-hidden="true">*</span></label><small>{Array.from(reason.trim()).length.toLocaleString()} / 2,000 characters</small></div>
+                    <textarea ref={input} id="drr-reason" name="note" autoComplete="off" required minLength={3} maxLength={2000} disabled={saving}
+                      aria-invalid={Boolean(fieldError)} aria-describedby={`drr-reason-help${fieldError ? ' drr-reason-error' : ''}`}
+                      value={reason} onChange={event => editReason(event.target.value)}
+                      placeholder="State which activity, attendance count, or applicable evidence requirement must be corrected (3–2,000 characters)…" />
+                    <small role="status">{noteStatus}</small>
+                    {fieldError && <p id="drr-reason-error" className="drr-field-error">{fieldError}</p>}
+                    {next && <label className="drr-advance">
+                      <input type="checkbox" checked={advance} disabled={saving}
+                        onChange={event => setAdvance(event.currentTarget.checked)} />
+                      Open {next.campus} · {next.reference} after returning this report
+                    </label>}
+                    <div className="drr-form-footer"><small id="drr-reason-help">Required: 3–2,000 characters</small><button className="drr-button is-return" disabled={saving || !csrf} type="submit">{saving ? 'Returning report…' : 'Return for correction'}</button></div>
+                  </div>
                 </form></> : <p>This version is read-only. Return is available to the Director for current campus-endorsed versions.</p>}</section></div></section>}
           </div>
         </section>

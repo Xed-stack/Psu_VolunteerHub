@@ -128,7 +128,10 @@ body .workflow-actions > p {
 body .workflow-actions .workflow-next { margin-right: auto; }
 
 @media screen and (min-width: 1024px) and (min-height: 600px) {
-  body .workflow-actions {
+  body .workflow-actions,
+  body .drr-form-footer,
+  body.role-page--volunteer .withdrawal-actions,
+  body.role-page--volunteer form:has(#accept_agreement:checked):valid .join-actions {
     position: sticky;
     bottom: 0;
     z-index: 5;
@@ -146,7 +149,7 @@ body .workflow-actions .workflow-next { margin-right: auto; }
   }
 
   body :is(.pc-annual-form, .pc-form-grid, .cd-review, .ml-detail, .ac-compose-form, .attendance-form, .cr-workspace,
-           .ev-mov-card, .dm-review) :is(input, select, textarea, button, a, [tabindex], legend) {
+           .ev-mov-card, .dm-review, .drr-review-actions, .journey-review, .join-review-layout) :is(input, select, textarea, button, a, [tabindex], legend) {
     scroll-margin-block: 96px 150px;
   }
 }
@@ -255,13 +258,17 @@ body .ac-field-review .ac-proposal-matches summary { cursor: pointer; }
 body .ac-form-card .ac-field-review button:focus-visible { outline: 3px solid #045eac; }
 
 @media screen and (min-width: 1024px) and (min-height: 600px) {
-  body.role-page--volunteer form:has(#accept_agreement:checked):valid .join-actions {
-    position: sticky;
-    bottom: 0;
-    background: white;
-    padding: 10px;
-    border-top: 1px solid #bdcbdc;
+  body.role-page--volunteer :is(.join-actions, .withdrawal-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
+    gap: 12px;
+  }
+  body.role-page--volunteer .withdrawal-actions > * {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 

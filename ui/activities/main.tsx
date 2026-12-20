@@ -2073,10 +2073,12 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                   <a href={row.document!.download_url!} target="_blank" rel="noopener">{evidenceLabel(row.kind)} · {row.document!.filename}</a>
                 </div>)}
                 {primary.draft_option && <small>Private Q{primary.draft_option.quarter} {primary.draft_option.year} draft · Eligible activities: {primary.draft_option.activity_count}</small>}
-                <div><button className="ac-button" type="submit" name="create_quarterly_draft" value={primary.draft_option ? '1' : '0'}>
-                  Verify {reviews.length} reviewed files{primary.draft_option && ' & create Q' + primary.draft_option.quarter + ' draft'}
-                </button>
-                {primary.draft_option && <button type="submit" className="ev-small-button ev-alternative">Verify files only</button>}</div>
+                <div className="workflow-actions">
+                  {primary.draft_option && <button type="submit" className="ev-small-button ev-alternative">Verify files only</button>}
+                  <button className="ac-button" type="submit" name="create_quarterly_draft" value={primary.draft_option ? '1' : '0'}>
+                    Verify {reviews.length} reviewed files{primary.draft_option && ' & create Q' + primary.draft_option.quarter + ' draft'}
+                  </button>
+                </div>
               </form>}
             <div className="ev-mov-forms">{decisions.map(row => {
               const title = evidenceLabel(row.kind);
