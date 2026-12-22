@@ -372,7 +372,9 @@ def test_cancelled_session_preserves_marks_without_withdrawal_or_credit(client, 
     event = db.session.get(Event, 1)
     db.session.add(Attendance(registration_id=ongoing, event_id=1, user_id=actors['volunteer'], status='present'))
     db.session.commit()
-    assert client.post('/workspace/activities/1/cancel', data={'reason': 'Storm warning'}).status_code == 302
+    from app.services.activity_workflow import schedule_version
+    version = schedule_version(db.session.get(Event, 1))
+    assert client.post(f'/workspace/activities/1/cancel?schedule_version={version}', data={'reason': 'Storm warning'}).status_code == 302
     notice = Notification.query.filter_by(user_id=actors['volunteer'], title='Activity cancelled').one()
     assert event.date.strftime('%d %b %Y, %I:%M %p') in notice.message
     sign_in(client, actors, 'volunteer')

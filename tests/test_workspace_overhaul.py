@@ -163,7 +163,9 @@ def test_attendance_window_server_and_external(client, app, actors, phase):
 
 def test_cancellation_preserves_activity_and_blocks_join(client, app, actors):
     sign_in(client, actors)
-    assert client.post('/workspace/activities/1/cancel', data={'reason':'Campus closure'}).status_code == 302
+    from app.services.activity_workflow import schedule_version
+    version = schedule_version(db.session.get(Event, 1))
+    assert client.post(f'/workspace/activities/1/cancel?schedule_version={version}', data={'reason':'Campus closure'}).status_code == 302
     with app.app_context():
         assert db.session.get(Event, 1).lifecycle_status == 'cancelled'
     assert client.post('/coordinator/events/1/delete').status_code == 405

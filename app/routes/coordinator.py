@@ -29,7 +29,7 @@ from app.dashboard import summarize_report, resolve_period, dashboard_evidence, 
 from app.reports import (
     build_events_report, batched_events_report, render_csv, render_pdf, ReportError, parse_date_range)
 from datetime import datetime, timedelta
-from app.services.activity_workflow import (ATTENDANCE_HOURS, attendance_close, attendance_open,
+from app.services.activity_workflow import (schedule_version, ATTENDANCE_HOURS, attendance_close, attendance_open,
                                             attendance_start, external_registration_open, local_now)
 
 coordinator_bp = Blueprint('coordinator', __name__, url_prefix='')
@@ -78,6 +78,7 @@ def _activity_form_context(event=None, **context):
     context.setdefault('aop_goals',choices(current_user.campus_id))
     context.setdefault('selected_aop_goals',linked_goal_ids(event) if event else [])
     if event:
+        context['schedule_version'] = schedule_version(event)
         context['aop_version'] = activity_link_version(event, context['selected_aop_goals'])
     return context
 
@@ -316,7 +317,10 @@ def edit_activity(event_id):
     Save new cover reference, commit, then remove replaced cover from disk.
     Ownership check is server-side; submitted campus_id cannot move activity.
     """
-    event = Event.query.filter_by(id=event_id).with_for_update().first()
+    if request.method == 'POST':
+        from app.services.hub_tracking import reserve_sqlite_writer
+        reserve_sqlite_writer()
+    event = Event.query.filter_by(id=event_id).populate_existing().with_for_update().first()
     if event is None:
         abort(404)
     if event.campus_id != current_user.campus_id:
@@ -395,6 +399,18 @@ def edit_activity(event_id):
             validate_links(selected_goals, event.campus_id, date, end_date, existing=existing_goals)
         except ValueError as exc:
             return edit_error(str(exc))
+        version = request.args.get('schedule_version') or request.form.get('schedule_version')
+        if version and version != schedule_version(event):
+            return edit_error('The schedule changed. Reload the activity before saving.')
+        if event.date.replace(second=0, microsecond=0) == date:
+            date = event.date
+        if event.end_date and event.end_date.replace(second=0, microsecond=0) == end_date:
+            end_date = event.end_date
+        rescheduled = (date, end_date) != (event.date, event.end_date)
+        if rescheduled and not version:
+            return edit_error('Reload the activity before changing its schedule.')
+        if rescheduled and Attendance.query.filter_by(event_id=event.id).first():
+            return edit_error('Attendance is already recorded. Keep the original start and end times.')
         previous_schedule = dict(start=str(event.date), end=str(event.end_date))
         event.title = title
         event.description = description

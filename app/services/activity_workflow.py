@@ -15,6 +15,14 @@ def local_now():
     return datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None)
 
 
+def schedule_version(event):
+    from itsdangerous import URLSafeSerializer
+
+    signer = URLSafeSerializer(current_app.secret_key, salt='activity-schedule')
+    return signer.dumps([event.id, event.campus_id, event.date.isoformat(),
+                         event.end_date.isoformat() if event.end_date else None])
+
+
 def activity_ended(event, now=None):
     """Older activities without an end time close at their scheduled start."""
     return (now or local_now()) >= (event.end_date or event.date)

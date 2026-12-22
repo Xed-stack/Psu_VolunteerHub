@@ -138,3 +138,44 @@ def test_report_handoff_distinguishes_draft_and_frozen_membership(app):
     assert 'included in the frozen' in readiness(included)['report_note']
     assert 'outside the frozen' in readiness(late)['report_note']
     assert readiness(late)['report_label'] == 'View frozen report'
+
+
+def test_schedule_changes_reject_stale_actions_and_preserve_attendance(app):
+    from datetime import datetime
+    from app.models.event import Registration, SdgGoal
+
+    event = make_event(app, attendance=False)
+    event.date = datetime(local_now().year + 1, 12, 31, 9)
+    event.end_date = event.date + timedelta(hours=1)
+    registration = Registration.query.filter_by(event_id=event.id).one()
+    registration.status = 'confirmed'
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+
+    def workflow():
+        path = f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}'
+        return client.get(path).json['selected']['workflow']
+
+    def edit(form, start):
+        return client.post(form['edit']['action'], headers={'Accept': 'application/json'}, data=dict(
+            title=event.title, description=event.description, category=event.category, slots=10,
+            date=start.isoformat(), end_date=(start + timedelta(hours=1)).isoformat(),
+            sdg_ids=[s.id for s in SdgGoal.query.limit(1)], aop_goals_present='1'))
+
+    before = workflow()
+    original = event.date
+    moved = original + timedelta(days=1)
+    assert edit(before, moved).status_code == 200
+    assert edit(before, original).status_code == 400
+    assert client.post(before['cancel_url'], data={'reason': 'Stale request'}).status_code == 409
+    assert event.date == moved and registration.status == 'confirmed'
+    current = workflow()
+    db.session.add(Attendance(registration_id=registration.id, event_id=event.id,
+                              user_id=registration.user_id, status='present'))
+    db.session.commit()
+    assert edit(current, moved + timedelta(days=1)).status_code == 400
+    assert event.date == moved
+    assert edit(current, moved).status_code == 200
+    assert client.post(current['cancel_url'], data={'reason': 'Weather'}).status_code == 302
+    assert registration.status == 'cancelled'
+    assert Attendance.query.filter_by(event_id=event.id).one().status == 'present'

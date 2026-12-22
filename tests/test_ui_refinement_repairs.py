@@ -145,6 +145,8 @@ def test_edit_partner_estimate_department_scope_and_locked_event(client,actors):
     db.session.add(ActivityProposal(event_id=event.id,agency_id=agency.id,content=complete_record()))
     db.session.commit()
     form=dict(details(event,sdgs),target_participants='60',expected_partner_participants='20',conducting_department=event.conducting_department)
+    from app.services.activity_workflow import schedule_version
+    form['schedule_version'] = schedule_version(event)
     path=f'/coordinator/events/{event.id}/edit'
     assert client.post(path,data=form).status_code==302
     assert event.audience['expected_partner_participants']==20

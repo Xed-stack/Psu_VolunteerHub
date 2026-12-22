@@ -9,7 +9,7 @@ from app.models.user import User
 from app.models.simple_hub import (ApprovalRecord, DepartmentProposal, HubActivityLink,
                                    HubReport, HubReportItem)
 from app.services import hub_reports
-from app.services.activity_workflow import (attendance_close, attendance_open, attendance_start,
+from app.services.activity_workflow import (schedule_version, attendance_close, attendance_open, attendance_start,
                                            external_registration_open, local_now)
 
 
@@ -183,7 +183,7 @@ def workspace_activities():
         )
         if role == 'coordinator' and detail == 'summary' and status in ('approved', 'cancelled'):
             if status == 'approved' and (not selected.end_date or selected.end_date > now):
-                workflow['cancel_url'] = url_for('workspace.cancel_activity', event_id=selected.id)
+                workflow['cancel_url'] = url_for('workspace.cancel_activity', event_id=selected.id, schedule_version=schedule_version(selected))
             from app.routes.coordinator import _activity_form_context
             form = _activity_form_context(event=selected)
             workflow['edit'] = dict(
@@ -191,7 +191,8 @@ def workspace_activities():
                     'Started activities cannot be edited. Only upcoming published activities can be edited.'
                     if selected.date <= now else None),
                 registrations=Registration.query.filter_by(event_id=selected.id).count(),
-                action=url_for('coordinator.edit_activity', event_id=selected.id, aop_version=form['aop_version']),
+                action=url_for('coordinator.edit_activity', event_id=selected.id,
+                               aop_version=form['aop_version'], schedule_version=form['schedule_version']),
                 title=selected.title, description=selected.description, date=selected.date.isoformat(),
                 end_date=selected.end_date.isoformat() if selected.end_date else None,
                 location=selected.location, category=selected.category, department=selected.conducting_department,

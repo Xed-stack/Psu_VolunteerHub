@@ -18,7 +18,7 @@ from app.models.user import User, Skill
 from app.models.event import Event, Registration, Attendance, Campus, ExternalParticipant, SdgGoal
 from app.models.workspace import FormDraft, PartnerAgency, PartnerAgreement, ExternalGroup
 from app.models.notification import notify
-from app.services.activity_workflow import ATTENDANCE_HOURS, attendance_open, external_registration_open, local_now, save_document
+from app.services.activity_workflow import schedule_version, ATTENDANCE_HOURS, attendance_open, external_registration_open, local_now, save_document
 from app.utils.decorators import roles_required, role_required
 from app.utils.audit import log_activity
 
@@ -427,7 +427,7 @@ def activity(event_id):
         Registration, Registration.id == Attendance.registration_id).filter(
             Registration.event_id == event.id, Registration.status != 'cancelled',
             Attendance.status == 'present').scalar()
-    return render_template('workspace/activity.html', event=event, counts=counts,
+    return render_template('workspace/activity.html', event=event, counts=counts, schedule_version=schedule_version(event),
         unrecorded=unrecorded, now=local_now(), editable=attendance_open(event),
         actual_present=actual_present)
 
@@ -436,7 +436,11 @@ def activity(event_id):
 @login_required
 @role_required('coordinator')
 def cancel_activity(event_id):
+    from app.services.hub_tracking import reserve_sqlite_writer
+    reserve_sqlite_writer()
     event = owned_event(event_id, lock=True)
+    if request.args.get('schedule_version') != schedule_version(event):
+        abort(409, description='Reload the current activity schedule before cancelling.')
     reason = request.form.get('reason', '').strip()
     from app.services.activity_workflow import activity_ended
     if not 3 <= len(reason) <= 2000 or event.lifecycle_status != 'approved' or activity_ended(event):
