@@ -585,3 +585,28 @@ def test_annual_rejects_partial_or_flagged_selection_and_conflicting_retry(app):
     db.session.commit()
     assert create(first.id, second.id).status_code == 409
     assert HubReport.query.filter_by(scope='annual').one().activity_ids == first.activity_ids
+
+
+def test_annual_correction_requires_current_quarterly_coverage(app):
+    from app.services.hub_analytics import endorsed_metrics
+
+    source = make_report(app, status='endorsed')
+    client = login(app.test_client(), app, 'coordinator_a')
+    path = '/hub/reports/'
+    headers = {'Accept': 'application/json'}
+    assert client.post(path + 'annual/new', headers=headers, data=dict(
+        title='Annual', year=2026, source_report_id=source.id)).status_code == 200
+    annual = HubReport.query.filter_by(scope='annual').one()
+    assert client.post(f'{path}{annual.id}/endorse', headers=headers).status_code == 200
+    with app.test_request_context('/'):
+        metrics = endorsed_metrics(dict(year=2026, quarter=None, campus_id=source.campus_id))
+        assert metrics['reported_volunteers'] == 18
+    director = login(app.test_client(), app, 'director')
+    for report in (annual, source):
+        assert director.post(f'{path}{report.id}/return', headers=headers,
+                             data={'note': 'Correct totals'}).status_code == 200
+    client = login(client, app, 'coordinator_a')
+    assert client.post(f'{path}{annual.id}/revise', headers=headers).status_code == 200
+    revision = HubReport.query.filter_by(replaces_id=annual.id).one()
+    assert client.post(f'{path}{revision.id}/endorse', headers=headers).status_code == 409
+    assert revision.status == 'draft' and annual.status == 'returned'

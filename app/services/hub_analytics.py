@@ -407,6 +407,23 @@ def endorsed_metrics(filters, campus_id=None):
 def _endorsed_measure(reports_rows, report_field, activity_field):
     rows = sorted((row for row in reports_rows if row.frozen),
                   key=lambda row: (row.endorsed_at or datetime.min, row.id), reverse=True)
+    if report_field == 'reported_volunteers':
+        # Prefer quarterly figures only when they fully account for the annual activities.
+        quarterly = {}
+        for row in rows:
+            if row.scope == 'quarterly':
+                keys = _activity_keys(row.frozen, row)
+                if keys and len(keys) == row.frozen.get('overall_count'):
+                    quarterly.setdefault((row.campus_id, row.year), set()).update(keys)
+
+        def covered(row):
+            if row.scope != 'annual':
+                return False
+            keys = _activity_keys(row.frozen, row)
+            return (keys and len(keys) == row.frozen.get('overall_count')
+                    and keys.issubset(quarterly.get((row.campus_id, row.year), set())))
+
+        rows = [row for row in rows if not covered(row)]
     if not rows:
         return None
     if len(rows) == 1:

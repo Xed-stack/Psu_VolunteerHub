@@ -307,6 +307,16 @@ def endorsement_issue(report, now=None, *, lock=False):
     events = query.all()
     if len(events) != len(included):
         return 'Review included activities. Each must be published, completed and in this campus and reporting period.'
+    if report.scope == 'annual':
+        query = HubReport.query.filter_by(campus_id=report.campus_id, year=report.year,
+                                          scope='quarterly').filter(
+            HubReport.status.in_(['endorsed', 'submitted']))
+        if lock:
+            query = query.with_for_update()
+        sources = [row for row in current_reports(query.all())
+                   if row.frozen and not frozen_evidence_findings(row.frozen)]
+        if included.difference(annual_activities(sources)):
+            return 'Each annual activity needs a current endorsed quarterly report with complete evidence.'
     closes = max(attendance_close(event) for event in events)
     if now < closes:
         return f'Attendance is still editable. Endorsement opens at midnight on {closes:%d %b %Y} Philippine time.'
