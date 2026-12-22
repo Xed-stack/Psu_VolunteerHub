@@ -86,6 +86,7 @@ def test_attendance_json_save_preserves_existing_window_rules(app, monkeypatch):
     response = client.post(endpoint, data=data, headers={'Accept': 'application/json'})
     assert response.status_code == 200 and 'redirect_url' in response.json
     assert not client.get(f'/api/v1/workspaces/activities?year=2026&record={event.id}').json['selected']['readiness']['ready']
+    data['original_status'] = 'absent'
     now = datetime(2026, 11, 22, 23, 59, 59)
     assert client.post(endpoint, data=data, headers={'Accept': 'application/json'}).status_code == 200
     now += timedelta(seconds=1)
@@ -143,6 +144,7 @@ def test_report_handoff_distinguishes_draft_and_frozen_membership(app):
 def test_schedule_changes_reject_stale_actions_and_preserve_attendance(app):
     from datetime import datetime
     from app.models.event import Registration, SdgGoal
+    from app.models.notification import Notification
 
     event = make_event(app, attendance=False)
     event.date = datetime(local_now().year + 1, 12, 31, 9)
@@ -179,3 +181,6 @@ def test_schedule_changes_reject_stale_actions_and_preserve_attendance(app):
     assert client.post(current['cancel_url'], data={'reason': 'Weather'}).status_code == 302
     assert registration.status == 'cancelled'
     assert Attendance.query.filter_by(event_id=event.id).one().status == 'present'
+    notice = Notification.query.filter_by(user_id=registration.user_id, related_event_id=event.id,
+                                           notification_type='activity_rescheduled').one()
+    assert original.strftime('%d %b %Y') in notice.message and moved.strftime('%d %b %Y') in notice.message

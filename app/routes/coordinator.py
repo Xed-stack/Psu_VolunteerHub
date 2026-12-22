@@ -411,6 +411,7 @@ def edit_activity(event_id):
             return edit_error('Reload the activity before changing its schedule.')
         if rescheduled and Attendance.query.filter_by(event_id=event.id).first():
             return edit_error('Attendance is already recorded. Keep the original start and end times.')
+        old_start, old_end = event.date, event.end_date
         previous_schedule = dict(start=str(event.date), end=str(event.end_date))
         event.title = title
         event.description = description
@@ -448,6 +449,16 @@ def edit_activity(event_id):
         except ValueError as exc:
             db.session.rollback()
             return edit_error(str(exc))
+        if rescheduled:
+            recipients = db.session.query(Registration.user_id).filter(
+                Registration.event_id == event.id, Registration.user_id.isnot(None),
+                Registration.status.in_(('pending', 'confirmed'))).distinct()
+            fmt = '%d %b %Y, %I:%M %p'
+            previous = old_start.strftime(fmt) + (f' to {old_end.strftime(fmt)}' if old_end else '')
+            message = (f'{event.title} · Previous schedule: {previous}. '
+                       f'New schedule: {date.strftime(fmt)} to {end_date.strftime(fmt)} (Philippine time).')
+            for user_id, in recipients:
+                notify(user_id, 'Activity rescheduled', message, 'activity_rescheduled', event.id, commit=False)
         log_activity('activity_updated', event, dict(previous_schedule=previous_schedule,
             schedule=dict(start=str(event.date),end=str(event.end_date)), aop_goal_ids=selected_goals))
         db.session.commit()
