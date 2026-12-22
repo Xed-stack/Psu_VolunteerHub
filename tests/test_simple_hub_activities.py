@@ -303,3 +303,39 @@ def test_posting_snapshot_rejects_stale_save_and_allows_correction(app):
     for stale in (initial, snapshot, ''):
         assert post(posting_snapshot=stale, save_draft='yes', title='Old').status_code == 409
     assert form()['values']['title'] == ['Current']
+
+
+def test_same_revision_lists_all_sessions_with_correct_year_and_status(app):
+    from app.models.simple_hub import ProposalMasterlistItem
+    client = login(app.test_client(), app, 'coordinator_a')
+    proposal = make_confirmed(app)
+    proposal.call.year = 2026
+    batch = ProposalMasterlist(reference='ML-MULTI', call_id=proposal.call_id,
+                               campus_id=proposal.campus_id, status='confirmed')
+    db.session.add(batch)
+    db.session.flush()
+    db.session.add(ProposalMasterlistItem(masterlist_id=batch.id, proposal_id=proposal.id, proposal_version=1))
+    db.session.commit()
+    base = '/api/v1/workspaces/activities?year=2026'
+    snapshot = client.get(base + f'&compose={proposal.id}').json['start']['form']['posting_snapshot']
+    first = make_link(app, proposal, title='Opening session')
+    second = make_link(app, proposal, status='approved', title='Follow-up')
+    for index, link in enumerate([first, second]):
+        link.event.date = datetime(2027 + index, 5, 1, 9)
+        link.event.end_date = link.event.date + timedelta(hours=2)
+    db.session.commit()
+    retry = client.post('/hub/activities/new', headers={'Accept': 'application/json'},
+                        data=dict(proposal_id=proposal.id, proposal_version=1, posting_snapshot=snapshot,
+                                  proposal_reviewed='yes'))
+    assert retry.status_code == 409 and HubActivityLink.query.count() == 2
+    start = client.get(base + f'&compose={proposal.id}').json['start']
+    assert start['form']['posting_snapshot'] != snapshot
+    assert start['proposals'][0]['draft_year'] == 2027
+    root = '/api/v1/workspaces/proposals?year=2026&tab='
+    detail = client.get(root + f'submissions&record={proposal.id}').json['selected']
+    item = client.get(root + f'masterlist&record={batch.id}').json['selected']['items'][0]
+    assert item['activities'] == detail['activities']
+    assert [row['label'] for row in item['activities']] == ['Resume draft', 'View published activity']
+    for row, link in zip(item['activities'], [first, second]):
+        assert f'year={link.event.date.year}' in row['url']
+        assert client.get('/api/v1' + row['url']).json['selected']['id'] == link.event_id

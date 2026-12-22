@@ -1,3 +1,4 @@
+import { ActivityLinks, type ActivityActions } from './ActivityLinks';
 import { focusStep } from '../shared/focusStep';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useInlineNavigation } from '../shared/useInlineNavigation';
@@ -92,7 +93,7 @@ export type ProposalWorkspace = {
       status: string; covered_revision: number | null; evidence_url: string | null;
       evidence?: { name: string; file_url: string; download_url: string } | null;
       unit_verified?: boolean; document?: { view_url: string; download_url: string } | null;
-      activity_url?: string | null; activity_label?: string | null; prepare_activity?: string | null }>;
+      activity_url?: string | null; activity_label?: string | null; prepare_activity?: string | null } & ActivityActions>;
     readiness?: { can_endorse: boolean; checks: Array<{ key: string; label: string; ok: boolean }> };
     history?: ProposalAction[]; revised_id?: number | null; previous_id?: number | null;
     confirmed_on?: string | null; confirmed_by?: string | null;
@@ -112,7 +113,7 @@ export type ProposalWorkspace = {
     document?: { file_url?: string; view_url: string; download_url: string } | null;
     workflow?: { stage: string; responsible: string; waiting_since: string | null;
       next_action: string; overdue: boolean; history: ProposalAction[] };
-    prepare_activity?: string | null; activity_url?: string | null };
+    prepare_activity?: string | null; activity_url?: string | null } & ActivityActions;
   campuses: Array<{ id: number; name: string }>;
   call_options: Array<{ id: number; label: string; status: string }>;
   masterlist_options: MasterlistOption[];
@@ -348,12 +349,7 @@ function OverviewApp() {
           {data.selected.newer_revision_url && <p>A newer proposal revision was submitted.{' '}
             <a href={data.selected.newer_revision_url}>Open the Latest Revision</a></p>}
           {data.selected.status === 'confirmed' && data.selected.prepare_activity && csrf && <div className="proposal-document-links">
-            <ActionForm action={data.selected.prepare_activity} csrf={csrf}
-              label="Prepare Activity from this proposal" className="proposal-action-form">
-              <input type="hidden" name="proposal_id" value={data.selected.id} />
-            </ActionForm>
-            {data.selected.activity_url && <a className="proposals-link-button" href={data.selected.activity_url}>
-              Open linked activity draft</a>}
+            <ActivityLinks source={data.selected} />
           </div>}
           {role === 'coordinator' && csrf && <ReviewForms key={data.selected.id}
             actions={data.selected.review || {}} findings={data.selected.findings} csrf={csrf}
@@ -1227,10 +1223,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
               </dl> : <p>No review findings recorded.</p>}</div>}
           {!selected.newer_revision_url && selected.include_action && <IncludeProposal action={selected.include_action} csrf={csrf} choices={selected.draft_choices} />}
           {selected.prepare_activity && <div className="pc-actions">
-            {selected.activity_url ? <a className="pc-button" href={selected.activity_url}>Open linked activity draft</a>
-              : <ActionForm action={selected.prepare_activity} csrf={csrf} label="Prepare Activity from this proposal" className="proposal-action-form">
-                <input type="hidden" name="proposal_id" value={selected.id} />
-              </ActionForm>}
+            <ActivityLinks source={selected} />
           </div>}
           <div className="pc-actions cd-nav">
             {position > 0 ? <a className="pc-button pc-button--quiet" href={recordUrl(rows[position - 1])}>← Previous submission</a>

@@ -1,3 +1,4 @@
+import { ActivityLinks } from './ActivityLinks';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { MasterlistOption, ProposalWorkspace } from './main';
 import { SelectEligible } from '../shared/SelectEligible';
@@ -180,12 +181,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
     {confirmed && items.some(item => item.activity_url || item.prepare_activity) &&
       <nav className="ml-activity-actions" aria-label="Activity preparation">
         <p>Prepare activities from confirmed revisions</p>
-        {items.map(item => item.activity_url
-          ? <a key={item.proposal_id} className="pc-button" href={item.activity_url}>{item.activity_label} / {item.reference}</a>
-          : item.prepare_activity && <a key={item.proposal_id} className="pc-button"
-              href={`/workspaces/activities?year=${data.year}&compose=${item.proposal_id}&revision=${item.version}`}>
-              Prepare activity / {item.reference}
-            </a>)}
+        {items.map(item => <ActivityLinks key={item.proposal_id} source={item} reference={item.reference} />)}
       </nav>}
     {(returned || m.previous_return_note || m.requires_correction_response) && <section className="ml-correction" aria-label="Director return reason and Coordinator response"><div className="cd-card-head"><div><h3>{returned || editable ? 'Director return reason & required Coordinator response' : 'Director return reason & recorded Coordinator response'}</h3><span className="pc-badge pc-badge--warning">{returned ? `Frozen historical version${revised ? ` · Replaced by v${revised.version}` : ''}` : editable ? 'Action required before re-endorsement' : m.correction_response ? 'Correction response recorded' : 'Historical correction request'}</span></div>{m.revised_id && <a className="pc-button" href={recordUrl(m.revised_id)}>Open revised draft{revised ? ` (v${revised.version})` : ''}</a>}</div><blockquote>{m.return_note || m.previous_return_note || 'Correction note not recorded.'}</blockquote>
       {returnEvent && <p className="cd-note">Returned by {returnEvent.actor_label} on {shortDate(returnEvent.created_at)} · {returned ? 'Historical version' : 'From historical version'} {m.reference} · v{returnEvent.version}</p>}
@@ -221,8 +217,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
         <span className="pc-mono">{item.reference} · v{item.version}</span><span>{item.department || 'Implementing unit not recorded'}</span>
         <span className={`pc-badge ml-unit-badge pc-badge--${item.unit_verified ? 'success' : 'warning'}`}>{item.unit_verified ? 'Verified' : 'Unverified'}</span>
         <div className="pc-actions">{item.document && <a className="pc-button pc-button--quiet" target="_blank" rel="noopener" href={item.document.view_url}>View proposal PDF</a>}
-          {confirmed && item.activity_url && <a className="pc-button" href={item.activity_url}>{item.activity_label}</a>}
-          {confirmed && item.prepare_activity && <ActionForm action={item.prepare_activity} csrf={csrf} label="Prepare Activity" className="proposal-action-form"><input type="hidden" name="proposal_id" value={item.proposal_id} /></ActionForm>}
+          {confirmed && <ActivityLinks source={item} />}
         </div>{confirmed && !item.activity_url && !item.prepare_activity && <p className="cd-note">Activity preparation requires this exact proposal revision to have confirmed approval. Current proposal status: {item.status}.</p>}</article>)}{!items.length && <p>No revisions recorded for this version.</p>}</div>}
       {membership.some(option => !option.unit_verified) && <p className="cd-note">Unit verification is shown separately. Eligibility and exact revision checks determine endorsement readiness.</p>}
     </section>

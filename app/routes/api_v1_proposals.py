@@ -382,16 +382,7 @@ def workspace_proposals():
                         call=proposal.call.reference,
                         draft=f'{target.reference} v{target.version}' if target else 'a new masterlist draft')
             findings = proposal.review_findings or {}
-            prepare_activity = None
-            activity_url = None
-            if (current_user.role == 'coordinator' and proposal.status == 'confirmed'
-                    and proposal.campus_id == campus_id):
-                prepare_activity = url_for('hub.activity_start')
-                link = HubActivityLink.query.filter_by(proposal_id=proposal.id).order_by(
-                    HubActivityLink.id.desc()).first()
-                if link is not None:
-                    activity_url = url_for('workspaces.activities', year=year, record=link.event_id,
-                                           view='react')
+            activity_actions = _activity_actions(proposal, proposal.version)
             selected = dict(kind='proposal', id=proposal.id, reference=proposal.reference,
                 version=proposal.version, title=proposal.title or proposal.department_name,
                 department=proposal.department_name, college=proposal.college,
@@ -421,7 +412,7 @@ def workspace_proposals():
                         created_at=item['created_at'].isoformat() if item['created_at'] else None,
                         version=item['version'], stage=item['stage'], reason=item['reason'])
                         for item in state['history']]),
-                prepare_activity=prepare_activity, activity_url=activity_url,
+                **activity_actions,
                 url=workflow_url)
 
     else:
@@ -511,19 +502,9 @@ def workspace_proposals():
                     proposal_document = dict(
                         view_url=docs.viewer_url(proposal_token, back),
                         download_url=url_for('hub.document_download', token=proposal_token))
-                activity_link = (HubActivityLink.query.filter_by(proposal_id=item.proposal_id,
-                    proposal_version=item.proposal_version).order_by(HubActivityLink.id.desc()).first()
-                    if current_user.role == 'coordinator' and masterlist.status == 'confirmed' else None)
-                activity = activity_link.event if activity_link else None
                 proposal_items.append(dict(proposal_id=item.proposal_id,
                     document=proposal_document,
-                    activity_url=(url_for('workspaces.activities', year=activity.date.year,
-                        record=activity.id, view='react') if activity else None),
-                    activity_label=('Resume activity' if activity.lifecycle_status == 'draft'
-                        else 'Open linked activity') if activity else None,
-                    prepare_activity=(url_for('hub.activity_start') if current_user.role == 'coordinator'
-                        and masterlist.status == 'confirmed' and proposal and proposal.status == 'confirmed'
-                        and proposal.version == item.proposal_version and not activity else None),
+                    **_activity_actions(proposal, item.proposal_version, masterlist.status == 'confirmed'),
                     reference=proposal.reference if proposal else 'Unavailable',
                     version=item.proposal_version,
                     title=(proposal.title or proposal.department_name) if proposal else 'Proposal unavailable',
@@ -675,6 +656,33 @@ def _unit_verified(proposal):
     # Older accepted drafts may predate automatic verification.
     return bool(proposal and (proposal.unit_verified or
                 (proposal.status == 'accepted' and proposal.department_name.strip())))
+
+
+def _activity_actions(proposal, version, confirmed=True):
+    from sqlalchemy.orm import joinedload
+    if (not confirmed or current_user.role != 'coordinator' or not proposal
+            or proposal.campus_id != current_user.campus_id or proposal.status != 'confirmed'
+            or proposal.version != version):
+        return dict(activities=[], activity_url=None, activity_label=None, prepare_activity=None)
+    links = HubActivityLink.query.options(joinedload(HubActivityLink.event)).filter_by(
+        proposal_id=proposal.id, proposal_version=version, campus_id=proposal.campus_id
+    ).order_by(HubActivityLink.id.desc()).all()
+    activities = []
+    for link in links:
+        event = link.event
+        if not event or event.campus_id != proposal.campus_id:
+            continue
+        label = {'draft': 'Resume draft', 'approved': 'View published activity',
+                 'cancelled': 'View cancelled activity'}.get(event.lifecycle_status, 'View activity')
+        activities.append(dict(title=event.title, reference=link.reference, label=label,
+            status=event.lifecycle_status, url=url_for('workspaces.activities',
+                year=event.date.year, record=event.id, view='react')))
+    activities.sort(key=lambda row: row['status'] != 'draft')
+    return dict(activities=activities, activity_url=activities[0]['url'] if activities else None,
+                activity_label=activities[0]['label'] if activities else None,
+                prepare_activity=url_for('hub.activity_start'),
+                compose_url=url_for('workspaces.activities', year=tracking.cycle_for(proposal.call),
+                                    compose=proposal.id, revision=version))
 
 
 def _unit_counts(masterlist):
