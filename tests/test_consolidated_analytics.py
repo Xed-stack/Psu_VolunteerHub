@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from threading import Barrier
+from pathlib import Path
 
 import pytest
 from flask import g, render_template_string
@@ -10,7 +11,7 @@ from app import create_app
 from app.models import db
 from app.models.event import Attendance, Campus, Event, Milestone, Registration
 from app.models.user import User
-from app.models.simple_hub import (CallMemorandum, ProposalCall, DepartmentProposal,
+from app.models.simple_hub import (ActivityEvidenceDecision, CallMemorandum, ProposalCall, DepartmentProposal,
                                    HubActivityLink, HubReport, HubReportItem)
 from app.services import hub_analytics, hub_categories, hub_reports as reports, hub_tracking
 
@@ -105,9 +106,16 @@ def make_flow(app, campus_id=None, ref='a', commitment=12, target=10, codes=()):
                   lifecycle_status='approved')
     db.session.add(event)
     db.session.flush()
-    db.session.add(Milestone(event_id=event.id, filename='evidence.pdf',
-                             upload_path='proposals/proposal.pdf',
-                             category='terminal_report'))
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'milestones'
+    folder.mkdir(exist_ok=True)
+    (folder / 'evidence.pdf').write_bytes(b'%PDF-1.4 sample')
+    upload = Milestone(event_id=event.id, filename='evidence.pdf',
+                       upload_path='milestones/evidence.pdf', category='terminal_report')
+    db.session.add(upload)
+    db.session.flush()
+    db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind='terminal_report',
+        status='required', document=dict(milestone_id=upload.id, name=upload.filename,
+                                         verified_at=datetime.utcnow().isoformat())))
     registration = Registration(event_id=event.id, user_id=app.extra['users']['volunteer'],
                                 status='completed')
     db.session.add(registration)
@@ -231,6 +239,7 @@ def test_superseded_and_overlapping_reports_count_once(app):
         filters = filters_for(app)
         endorsed = hub_analytics.endorsed_metrics(filters, app.extra['campus_a'])
         assert endorsed['overall_count'] == 1
+        assert endorsed['totals'] == {'Health': 1}
         assert {row['value'] for row in endorsed['superseded']} == {'Superseded'}
         assert not any(row['label'].startswith(old.reference + ' ')
                        for row in endorsed['reports'])
@@ -268,7 +277,9 @@ def test_consolidation_exports_share_deduplicated_activity_detail(app):
         assert saved['reported_volunteers'] is None
         assert saved['activities'][0]['categories'] == ['69-1', '82-2']
         assert len(saved['evidence_index']) == 1
-        assert reports.export_pdf(saved).getvalue().startswith(b'%PDF')
+        from pypdf import PdfReader
+        appendix = PdfReader(reports.export_pdf(saved)).pages[-1].extract_text().split('Activity appendix')[1]
+        assert 'Campus' in appendix and saved['activities'][0]['campus'] in appendix
         book = load_workbook(reports.export_xlsx(saved))
         assert book['Activities'].max_row == 2
         assert book['Activities']['A2'].value == '=1+2'

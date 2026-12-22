@@ -910,15 +910,21 @@ def export_pdf(frozen):
                         Table(rows, repeatRows=1)])
     if frozen.get('scope') == 'consolidated':
         content.append(PageBreak())
+    consolidated = frozen.get('scope') == 'consolidated'
     appendix = [['Activity', 'Category', 'Conducted', 'Participated', 'Means of Verification']]
+    widths = [220, 120, 80, 80, 220]
+    if consolidated:
+        appendix[0].insert(0, 'Campus')
+        widths = [100, 170, 100, 80, 80, 190]
     for row in frozen.get('activities', []):
-        appendix.append([Paragraph(escape(str(row['title'])), styles['Normal']),
+        campus = [Paragraph(escape(str(row.get('campus') or 'Unassigned')), styles['Normal'])] if consolidated else []
+        appendix.append(campus + [Paragraph(escape(str(row['title'])), styles['Normal']),
                          Paragraph(escape(str(row.get('category') or 'Not recorded')), styles['Normal']),
                          'Yes' if row['conducted'] else 'No',
                          'Yes' if row['participated'] else 'No',
                          Paragraph(escape(', '.join(sorted(row['evidence_versions'] or {}))), styles['Normal'])])
     content.extend([Spacer(1, 12), Paragraph('Activity appendix', styles['Heading2']),
-                    Table(appendix, colWidths=[220, 120, 80, 80, 220], repeatRows=1)])
+                    Table(appendix, colWidths=widths, repeatRows=1)])
     if frozen.get('evidence_index'):
         verification = [['Activity Reference', 'Form', 'Document', 'Version']]
         for row in frozen['evidence_index']:

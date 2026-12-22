@@ -291,6 +291,7 @@ def endorsed_metrics(filters, campus_id=None):
     totals = {}
     code_meta = {}
     seen_activities = {}
+    counted_categories = set()
     legacy_codes = {}
     activity_keys = set()
     campus_keys = {}
@@ -303,6 +304,14 @@ def endorsed_metrics(filters, campus_id=None):
             continue
         counts['frozen'] = counts.get('frozen', 0) + 1
         for category, count in (frozen.get('totals') or {}).items():
+            for activity in frozen.get('activities') or []:
+                identity = activity.get('activity_id') or activity.get('reference')
+                if identity is None or activity.get('category') != category:
+                    continue
+                key = (category, str(identity))
+                if key in counted_categories:
+                    count = max(0, count - 1)
+                counted_categories.add(key)
             totals[category] = totals.get(category, 0) + count
         for row in frozen.get('category_totals') or []:
             code = row.get('code')
