@@ -544,8 +544,6 @@ def workspace_analytics():
     category = request.args.get('category', '').strip()[:50]
     filters = hub_analytics.parse_filters(dict(year=str(year), quarter=str(quarter),
                                                category=category, campus_id=campus))
-    if not quarter:
-        filters.update(start=date(year, 1, 1), end=date(year, 12, 31))
     live = hub_analytics.live_metrics(filters, campus, include_views=False, include_drafts=coordinator)
     endorsed = hub_analytics.endorsed_metrics(filters, campus)
     annual = dict(filters, quarter=0, category=None, start=date(year, 1, 1), end=date(year, 12, 31))

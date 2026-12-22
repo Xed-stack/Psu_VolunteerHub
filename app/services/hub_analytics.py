@@ -29,7 +29,7 @@ def parse_filters(args):
         year = int(args.get('year', '') or local_now().year)
     except ValueError:
         year = local_now().year
-    if not 2000 <= year <= 9999:
+    if not 2000 <= year <= 9998:
         year = local_now().year
     try:
         quarter = int(args.get('quarter', '') or 0)
@@ -44,8 +44,8 @@ def parse_filters(args):
     if campus_id is not None and official_campus(campus_id) is None:
         campus_id = None
     category = (args.get('category', '') or '').strip()[:50] or None
-    start = None
-    end = None
+    start = date(year, 1, 1)
+    end = date(year, 12, 31)
     if quarter:
         start = date(year, 3 * (quarter - 1) + 1, 1)
         month = 3 * quarter + 1

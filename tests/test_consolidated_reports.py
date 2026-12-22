@@ -627,3 +627,36 @@ def test_history_separates_same_named_units_and_rejects_invalid_campus(app):
         assert b'Lingayen / Engineering' in response.data and b'Urdaneta / Engineering' in response.data
         for invalid in ('bad', '0', '999999', '1&campus_id=2'):
             assert client.get(url + '?campus_id=' + invalid).status_code == 400
+
+
+def test_live_annual_metrics_separate_december_and_january(app):
+    from app.services import hub_analytics
+
+    for key in ('campus_a', 'campus_b'):
+        for day in (datetime(2024, 12, 31, 9), datetime(2025, 1, 1, 9)):
+            event = make_event(app, campus_id=app.extra[key])
+            event.date = day
+            event.end_date = day.replace(hour=15)
+    db.session.commit()
+    with app.test_request_context('/'):
+        for year in (2024, 2025):
+            filters = hub_analytics.parse_filters(dict(year=str(year), quarter='0'))
+            for campus, count in ((None, 2), (app.extra['campus_a'], 1)):
+                live = hub_analytics.live_metrics(filters, campus, include_views=False)
+                assert [row['value'] for row in live['activities'][:4]] == [count] * 4
+
+
+def test_january_exports_use_december_goal_year(app, monkeypatch):
+    from tests.test_aop_commitments import values
+
+    client = login(app.test_client(), app, 'director')
+    for year in (2024, 2025):
+        data = dict(values(), year=year, title=f'Goal {year}', action='publish',
+                    start_date=f'{year}-01-01', end_date=f'{year}-12-31')
+        assert client.post('/annual-goals/proposals/new', data=data).status_code == 302
+    monkeypatch.setattr('app.routes.workspace.local_now', lambda: datetime(2025, 1, 5))
+    for query in ('period=last_month', 'period=custom&year=2025&start_date=2024-12-01&end_date=2024-12-31'):
+        result = client.get('/workspace/reports/export/csv?report=aop&' + query)
+        assert result.status_code == 200
+        assert 'psu-aop-2024.csv' in result.headers['Content-Disposition']
+        assert b'Goal 2024' in result.data and b'Goal 2025' not in result.data

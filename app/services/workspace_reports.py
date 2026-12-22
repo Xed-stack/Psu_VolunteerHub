@@ -83,6 +83,9 @@ def reporting_period(args, now):
         first = 1 + (segment - 1) * months
         last = first + months - 1
         start, end = date(year, first, 1), date(year, last, monthrange(year, last)[1])
+    if period == 'custom':
+        if start.year == end.year or not ('year' in args or 'goal_year' in args) or not start.year <= year <= end.year:
+            year = end.year
     previous = None
     if start:
         if period == 'custom':
