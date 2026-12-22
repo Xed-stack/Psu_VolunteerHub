@@ -146,3 +146,11 @@ def test_consolidation_rejects_frozen_findings_on_save_and_endorse(app):
         assert save(client, [report], 'blocked').status_code == 400
         assert client.post(f'/hub/reports/consolidation/{package_id}/endorse', headers=HEADERS).status_code == 409
     assert ConsolidatedReport.query.count() == 1
+
+
+def test_invalid_selection_never_saves_partial_package(app):
+    client = login(app.test_client(), app, 'director')
+    report = make_report(app, status='endorsed')
+    for invalid in ('', 'bad', '0', '-1', '9' * 20, str(report.id)):
+        assert save(client, [report], 'partial', report_id=[str(report.id), invalid]).status_code == 400
+    assert ConsolidatedReport.query.count() == 0

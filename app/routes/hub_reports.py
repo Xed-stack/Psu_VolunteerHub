@@ -505,7 +505,14 @@ def consolidate():
         abort(400, description='Choose a valid year, period and saved package.')
     if not 2000 <= year <= 9998 or quarter not in (None, 1, 2, 3, 4):
         abort(400, description='Choose a valid reporting period.')
-    ids = request.form.getlist('report_id', type=int)
+    raw_ids = request.form.getlist('report_id')
+    if not raw_ids or any(not value.isascii() or not value.isdecimal() or len(value) > 19
+                          or not 0 < int(value) < 2**63 for value in raw_ids):
+        abort(400, description='Select valid campus reports and try again.')
+    ids = [int(value) for value in raw_ids]
+    if len(ids) != len(set(ids)):
+        abort(400, description='Select each campus report only once.')
+
     def prior_request():
         if not key:
             return None
