@@ -375,3 +375,40 @@ def test_director_goal_drafts_only_resume_in_selected_year(app, client):
         resume = path + f"&goal_draft={draft['id']}"
         assert client.get(resume).json['goal_editor']['values']['year'] == year
         assert client.get(resume.replace(f'year={year}', 'year=2023')).status_code == 404
+
+
+def test_shifted_activity_page_cannot_remove_unseen_link(app, client):
+    director = _create_user(app, email='page-director@test.com', role='director', campus_id=1)
+    coordinator = _create_user(app, email='page-campus@test.com', role='coordinator', campus_id=1)
+    _login_as(client, director)
+    goal = publish(client)
+    _login_as(client, coordinator)
+    api = f'/api/v1/workspaces/staff/aop?year=2026&record={goal.id}'
+    assert client.get(api).json['selected_goal']['status'] == 'Commitment pending'
+    submit(client, goal, '1')
+
+    def add(day):
+        db.session.add(Event(title=f'Link {day}', description='Synthetic', campus_id=1,
+            date=datetime(2026, 7, day, 8), end_date=datetime(2026, 7, day, 9),
+            lifecycle_status='approved', slots=10))
+
+    for day in range(1, 28):
+        add(day)
+    db.session.commit()
+
+    def page(number):
+        return client.get(api + f'&link_campus=1&link_page={number}').json['selected_goal']['link_form']
+
+    def save(form, ids):
+        return client.post(form['url'], headers={'Accept': 'application/json'}, data=dict(
+            event_id=ids, version=form['version'], goal_version=form['goal_version']))
+
+    first = page(1)
+    boundary = first['items'][-1]['id']
+    assert save(first, [boundary]).status_code == 200
+    stale = page(2)
+    add(28)
+    db.session.commit()
+    assert page(2)['items'][0]['id'] == boundary
+    assert save(stale, []).status_code == 400
+    assert page(2)['items'][0]['linked']

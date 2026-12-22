@@ -109,8 +109,7 @@ def aop_workspace():
             abort(400, description='Choose a listed progress status.')
         for card in cards:
             goal = card['goal']
-            if q and q.casefold() not in (goal.indicator.name + ' ' +
-                    (goal.indicator.definition or '')).casefold():
+            if not aop_goals.matches_goal(goal, q, card['result']['commitments']):
                 continue
             if progress_status and card['status'] != progress_status:
                 continue
@@ -123,22 +122,21 @@ def aop_workspace():
                     campus=campus_id or '', record=goal.id)))
         summary = totals
     else:
-        rows = [dict(id=goal.id, code=goal.indicator.code, title=goal.indicator.name,
-            description=goal.indicator.definition or '', target=(goal.target_value if campus_id is None
-                else aop_goals.progress(goal, children, campus_id)['target']),
-            completed=aop_goals.progress(goal, children, campus_id)['completed'],
-            remaining=aop_goals.progress(goal, children, campus_id)['remaining'],
-            committed=sum(int(child.target_value) for child in children
-                if child.director_target_id == goal.id and
-                (campus_id is None or child.campus_id == campus_id)),
-            status=('Target Met' if not aop_goals.progress(goal, children, campus_id)['remaining']
-                    else 'Activities Remaining'),
-            rate=(round(aop_goals.progress(goal, children, campus_id)['completed'] * 100 /
-                        aop_goals.progress(goal, children, campus_id)['target'], 1)
-                  if aop_goals.progress(goal, children, campus_id)['target'] else None),
-            url=url_for('goals.workspace', year=year, campus=campus_id or '', record=goal.id))
-            for goal in parents if not q or q.casefold() in
-                (goal.indicator.name + ' ' + (goal.indicator.definition or '')).casefold()]
+        rows = []
+        for goal in parents:
+            if not aop_goals.matches_goal(goal, q):
+                continue
+            result = aop_goals.progress(goal, children, campus_id)
+            pending = campus_id is not None and not result['commitments']
+            target = result['target']
+            rows.append(dict(id=goal.id, code=goal.indicator.code, title=goal.indicator.name,
+                description=goal.indicator.definition or '', target=target,
+                completed=result['completed'], remaining=result['remaining'],
+                committed=sum(int(child.target_value) for child in result['commitments']),
+                status=('Commitment pending' if pending else
+                        'Target Met' if not result['remaining'] else 'Activities Remaining'),
+                rate=round(result['completed'] * 100 / target, 1) if target else None,
+                url=url_for('goals.workspace', year=year, campus=campus_id or '', record=goal.id)))
         summary = dict(target=sum(row['target'] for row in rows),
             completed=sum(row['completed'] for row in rows),
             remaining=sum(row['remaining'] for row in rows),
@@ -222,7 +220,8 @@ def aop_workspace():
                 return url_for('goals.workspace', year=year, campus=campus_id or '', record=record,
                                link_campus=child.campus_id, link_page=page)
             selected['link_form'] = dict(
-                campus=child.campus.name, goal_version=goal.version, version=version,
+                campus=child.campus.name, goal_version=goal.version,
+                version=aop_goals.link_page_version(child, version, candidates),
                 url=url_for('goals.link_activities', target_id=record, campus=child.campus_id,
                             page=candidates.page),
                 items=[link_option(item) for item in candidates.items],

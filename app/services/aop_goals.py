@@ -70,6 +70,20 @@ def audit(proposal, action, payload=None):
         payload=dict(payload if payload is not None else proposal.payload))]
 
 
+def link_page_version(child, version, pagination):
+    from flask import current_app
+    from itsdangerous import URLSafeSerializer
+
+    signer = URLSafeSerializer(current_app.secret_key, salt='aop-link-page')
+    return signer.dumps([child.id, version, pagination.page, [event.id for event in pagination.items]])
+
+
+def matches_goal(goal, search, commitments=()):
+    text = ' '.join([goal.indicator.name, goal.indicator.definition or '',
+                     *(child.campus.name for child in commitments)])
+    return search.casefold() in text.casefold()
+
+
 def claim(record, version):
     """Compare-and-swap also protects databases where FOR UPDATE is unavailable."""
     try:

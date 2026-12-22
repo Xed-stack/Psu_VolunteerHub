@@ -315,7 +315,9 @@ def link_activities(target_id):
             if request.form.get('goal_version') != str(goal.version):
                 raise ReportError('The goal period changed. Reload before linking activities.')
             aop.lock_goal(goal, goal.version)
-            aop.claim(proposal, request.form.get('version'))
+            if request.form.get('version') != aop.link_page_version(child, proposal.version, pagination):
+                raise ReportError('The activity list changed. Reload before saving links.')
+            aop.claim(proposal, proposal.version)
             raw_ids = request.form.getlist('event_id')
             if any(not value.isascii() or not value.isdigit() or len(value) > 10 for value in raw_ids):
                 raise ReportError('Choose valid activities from this page.')
@@ -348,5 +350,6 @@ def link_activities(target_id):
             if request.accept_mimetypes.best == 'application/json':
                 return jsonify(error=error), failure_status
     states = {event.id: aop.activity_state(event, goal) for event in pagination.items}
-    return render_template('goals/aop_links.html', goal=goal, child=child, proposal=proposal,
+    return render_template('goals/aop_links.html', goal=goal, child=child,
+        proposal=SimpleNamespace(version=aop.link_page_version(child, proposal.version, pagination)),
         pagination=pagination, linked=linked, states=states, error=error), failure_status if error else 200

@@ -12,7 +12,7 @@ type GoalRow = { id: number; code: string; title: string; description: string; t
 type GoalDetail = GoalRow & { starts: string | null; ends: string | null; edit_url: string | null;
   activities: Array<{ id: number; title: string; state: string; url: string }>;
   commitments: Array<{ id: number; campus: string; target: number; link_url: string | null }>;
-  link_form?: { url: string; campus: string; goal_version: number; version: number;
+  link_form?: { url: string; campus: string; goal_version: number; version: string;
     previous_url: string | null; next_url: string | null;
     items: Array<{ id: number; title: string; linked: boolean; allowed: boolean; state: string }> };
   commitment_form: { url: string; goal_version: number; version: number | null; target: number | null; note: string | null } | null };
