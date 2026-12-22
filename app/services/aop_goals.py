@@ -274,6 +274,14 @@ def sync_links(event, goal_ids):
         audit(proposal, 'activity_linked' if selected else 'activity_unlinked', dict(event_id=event.id))
 
 
+def activity_link_version(event, goal_ids):
+    from flask import current_app
+    from itsdangerous import URLSafeSerializer
+
+    signer = URLSafeSerializer(current_app.secret_key, salt='activity-aop-links')
+    return signer.dumps([event.id, event.campus_id, sorted(goal_ids)])
+
+
 def linked_goal_ids(event):
     return [str(row.director_target_id) for row in AnnualTarget.query.join(AnnualActivityMapping).filter(
         AnnualActivityMapping.event_id == event.id, AnnualTarget.workflow_kind == 'campus_commitment')]

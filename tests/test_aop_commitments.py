@@ -443,3 +443,49 @@ def test_goal_workspace_exports_match_search_and_status(app, client):
     empty = client.get(api + '&progress_status=met').json
     assert not empty['rows']
     assert b'Community Learning' not in client.get(empty['csv_url']).data
+
+
+def test_old_activity_edit_cannot_remove_or_restore_goal_links(app, client):
+    from app.models.event import SdgGoal
+    from app.services.aop_goals import linked_goal_ids
+
+    director = _create_user(app, email='edit-director@test.com', role='director', campus_id=1)
+    coordinator = _create_user(app, email='edit-campus@test.com', role='coordinator', campus_id=1)
+    _login_as(client, director)
+    year = date.today().year + 1
+    data = dict(values(), year=year, start_date=f'{year}-01-01', end_date=f'{year}-12-31')
+    assert client.post('/annual-goals/proposals/new', data=dict(data, action='publish')).status_code == 302
+    goal = AnnualTarget.query.filter_by(workflow_kind='director_goal').one()
+    _login_as(client, coordinator)
+    submit(client, goal, '1')
+    event = Event(title='Upcoming', description='Synthetic', campus_id=1, category='Environment',
+                  slots=10, lifecycle_status='approved', date=datetime(year, 3, 4, 9),
+                  end_date=datetime(year, 3, 4, 12))
+    db.session.add(event)
+    db.session.commit()
+    headers = {'Accept': 'application/json'}
+    fields = dict(title='Revised', description=event.description, category=event.category, slots=10,
+                  date=event.date.isoformat(), end_date=event.end_date.isoformat(),
+                  sdg_ids=[s.id for s in SdgGoal.query.limit(1)], aop_goals_present='1')
+
+    def edit_url():
+        result = client.get(f'/api/v1/workspaces/activities?year={year}&record={event.id}')
+        return result.json['selected']['workflow']['edit']['action']
+
+    def select(ids):
+        url = f'/api/v1/workspaces/staff/aop?year={year}&record={goal.id}&link_campus=1'
+        form = client.get(url).json['selected_goal']['link_form']
+        response = client.post(form['url'], headers=headers, data=dict(
+            version=form['version'], goal_version=form['goal_version'], event_id=ids))
+        assert response.status_code == 200
+
+    empty = edit_url()
+    select([event.id])
+    linked = edit_url()
+    assert client.post(empty, headers=headers, data=fields).status_code == 400
+    assert linked_goal_ids(event) == [str(goal.id)]
+    select([])
+    assert client.post(linked, headers=headers, data=dict(fields, aop_goal_ids=goal.id)).status_code == 400
+    assert not linked_goal_ids(event) and event.title == 'Upcoming'
+    assert client.post(edit_url(), headers=headers, data=dict(fields, aop_goal_ids=goal.id)).status_code == 200
+    assert linked_goal_ids(event) == [str(goal.id)]

@@ -191,7 +191,7 @@ def workspace_activities():
                     'Started activities cannot be edited. Only upcoming published activities can be edited.'
                     if selected.date <= now else None),
                 registrations=Registration.query.filter_by(event_id=selected.id).count(),
-                action=url_for('coordinator.edit_activity', event_id=selected.id),
+                action=url_for('coordinator.edit_activity', event_id=selected.id, aop_version=form['aop_version']),
                 title=selected.title, description=selected.description, date=selected.date.isoformat(),
                 end_date=selected.end_date.isoformat() if selected.end_date else None,
                 location=selected.location, category=selected.category, department=selected.conducting_department,

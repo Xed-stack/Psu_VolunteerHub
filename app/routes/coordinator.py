@@ -74,9 +74,11 @@ def _activity_form_context(event=None, **context):
     context.setdefault('max_slots', _max_event_slots())
     from app.routes.workspace import audience_departments
     context.setdefault('departments',audience_departments())
-    from app.services.aop_goals import choices, linked_goal_ids
+    from app.services.aop_goals import choices, linked_goal_ids, activity_link_version
     context.setdefault('aop_goals',choices(current_user.campus_id))
     context.setdefault('selected_aop_goals',linked_goal_ids(event) if event else [])
+    if event:
+        context['aop_version'] = activity_link_version(event, context['selected_aop_goals'])
     return context
 
 
@@ -381,10 +383,16 @@ def edit_activity(event_id):
         if slots < existing:
             return edit_error(f'Cannot reduce slots below existing registrations ({existing}).')
 
-        from app.services.aop_goals import validate_links, sync_links, linked_goal_ids
-        selected_goals = request.form.getlist('aop_goal_ids') if 'aop_goals_present' in request.form else linked_goal_ids(event)
+        from app.services.aop_goals import activity_link_version, validate_links, sync_links, linked_goal_ids
+        existing_goals = linked_goal_ids(event)
+        editing_goals = 'aop_goals_present' in request.form
+        if editing_goals:
+            version = request.args.get('aop_version') or request.form.get('aop_version')
+            if version != activity_link_version(event, existing_goals):
+                return edit_error('Activity links changed. Reload the activity before saving.')
+        selected_goals = request.form.getlist('aop_goal_ids') if editing_goals else existing_goals
         try:
-            validate_links(selected_goals, event.campus_id, date, end_date, existing=linked_goal_ids(event))
+            validate_links(selected_goals, event.campus_id, date, end_date, existing=existing_goals)
         except ValueError as exc:
             return edit_error(str(exc))
         previous_schedule = dict(start=str(event.date), end=str(event.end_date))
@@ -419,7 +427,8 @@ def edit_activity(event_id):
             event.cover_uploaded_at = datetime.utcnow()
         # campus_id is intentionally left unchanged (server-side ownership).
         try:
-            sync_links(event, selected_goals)
+            if editing_goals:
+                sync_links(event, selected_goals)
         except ValueError as exc:
             db.session.rollback()
             return edit_error(str(exc))
