@@ -64,6 +64,8 @@ def _reserve_registration_write():
 
 @events_bp.app_template_global()
 def volunteer_status(registration):
+    if registration.event and registration.event.lifecycle_status == 'cancelled':
+        return 'Activity cancelled'
     if registration.status == 'cancelled':
         return 'Withdrawn'
     if registration.certificate_eligible:

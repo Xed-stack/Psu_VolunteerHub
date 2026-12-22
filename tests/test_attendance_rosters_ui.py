@@ -342,3 +342,20 @@ def test_literal_search_highlighting_and_empty_filters(client,app,actors,ongoing
     assert 'External 100%_' in table.text and 'Other External' not in table.text
     response=client.get('/workspace/activities/1/external?attendance_status=present')
     assert 'No Matching External Volunteers' in response.text
+
+
+def test_cancelled_session_preserves_marks_without_withdrawal_or_credit(client, actors, ongoing):
+    from app.models.notification import Notification
+    sign_in(client, actors)
+    event = db.session.get(Event, 1)
+    db.session.add(Attendance(registration_id=ongoing, event_id=1, user_id=actors['volunteer'], status='present'))
+    db.session.commit()
+    assert client.post('/workspace/activities/1/cancel', data={'reason': 'Storm warning'}).status_code == 302
+    notice = Notification.query.filter_by(user_id=actors['volunteer'], title='Activity cancelled').one()
+    assert event.date.strftime('%d %b %Y, %I:%M %p') in notice.message
+    sign_in(client, actors, 'volunteer')
+    record = client.get('/api/v1/volunteer/registrations?event_id=1').json['registrations'][0]
+    assert record['status_label'] == 'Activity cancelled' and record['attendance'] == 'present'
+    for query in ('view=withdrawn', 'status=cancelled'):
+        assert event.title not in client.get('/workspace/registrations?' + query).text
+    assert event.title in client.get('/workspace/registrations?view=cancelled').text

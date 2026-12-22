@@ -448,7 +448,9 @@ def cancel_activity(event_id):
     for registration in registrations:
         registration.status = 'cancelled'
         if registration.user_id:
-            notify(registration.user_id, 'Activity cancelled', f'{event.title}: {reason}', 'activity_cancelled', event.id, commit=False)
+            notify(registration.user_id, 'Activity cancelled',
+                   f"{event.title} · {event.date:%d %b %Y, %I:%M %p} Philippine time. {reason}",
+                   'activity_cancelled', event.id, commit=False)
     log_activity('activity_cancelled', event, {'reason': reason})
     db.session.commit()
     flash('Activity cancelled. Its records have been preserved.', 'success')
@@ -1977,13 +1979,14 @@ def registrations():
     now = local_now()
     upcoming = ((Event.lifecycle_status == 'approved') & (Event.date > now)
                 & Registration.status.in_(('pending', 'confirmed')))
+    withdrawn = (Registration.status == 'cancelled') & (Event.lifecycle_status != 'cancelled')
     if view == 'upcoming':
         query = query.filter(upcoming)
     elif view == 'past':
         query = query.filter(Event.end_date <= now, Event.lifecycle_status == 'approved',
                              Registration.status != 'cancelled')
     elif view == 'withdrawn':
-        query = query.filter(Registration.status == 'cancelled')
+        query = query.filter(withdrawn)
     elif view == 'cancelled':
         query = query.filter(Event.lifecycle_status == 'cancelled')
     else:
@@ -2016,7 +2019,9 @@ def registrations():
             & (Event.lifecycle_status == 'approved') & Event.end_date.isnot(None)
             & (Event.end_date <= local_now())
             & Registration.attendance_record.has(Attendance.status == 'present'))
-        if status == 'completed':
+        if status == 'cancelled':
+            query = query.filter(withdrawn)
+        elif status == 'completed':
             query = query.filter(verified_completion)
         elif status == 'confirmed':
             query = query.filter(Registration.status.in_(('confirmed', 'completed')),
