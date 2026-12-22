@@ -412,3 +412,34 @@ def test_shifted_activity_page_cannot_remove_unseen_link(app, client):
     assert page(2)['items'][0]['id'] == boundary
     assert save(stale, []).status_code == 400
     assert page(2)['items'][0]['linked']
+
+
+def test_goal_workspace_exports_match_search_and_status(app, client):
+    from io import BytesIO
+    from pypdf import PdfReader
+
+    director = _create_user(app, email='export-director@test.com', role='director', campus_id=1)
+    coordinator = _create_user(app, email='export-campus@test.com', role='coordinator', campus_id=1)
+    _login_as(client, director)
+    goal = publish(client)
+    second = dict(values(), title='Coastal cleanup', action='publish')
+    assert client.post('/annual-goals/proposals/new', data=second).status_code == 302
+    _login_as(client, coordinator)
+    submit(client, goal, '1')
+    api = '/api/v1/workspaces/staff/aop?year=2026'
+    for actor in (director, coordinator):
+        _login_as(client, actor)
+        result = client.get(api + '&q=Coastal').json
+        assert [row['title'] for row in result['rows']] == ['Coastal cleanup']
+        for kind in ('csv', 'pdf'):
+            response = client.get(result[kind + '_url'])
+            assert response.status_code == 200
+            body = (response.get_data(as_text=True) if kind == 'csv' else
+                    ' '.join(page.extract_text() for page in PdfReader(BytesIO(response.data)).pages))
+            assert 'Coastal cleanup' in body and 'Community Learning' not in body
+            if actor == coordinator:
+                assert 'Commitment pending' in body
+    _login_as(client, director)
+    empty = client.get(api + '&progress_status=met').json
+    assert not empty['rows']
+    assert b'Community Learning' not in client.get(empty['csv_url']).data

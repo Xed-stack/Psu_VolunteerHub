@@ -66,9 +66,7 @@ def index():
         if status not in ('', *STATUSES):
             abort(400, description='Choose a listed progress status.')
         cards = [card for card in cards if
-                 (not search or search.casefold() in (card['goal'].indicator.name + ' ' +
-                  (card['goal'].indicator.definition or '') + ' ' +
-                  ' '.join(child.campus.name for child in card['result']['commitments'])).casefold()) and
+                 aop.matches_goal(card['goal'], search, card['result']['commitments']) and
                  (not status or card['status'] == status)]
         presentation = dict(summary=totals, breakdown=breakdown, q=search,
                             progress_status=status, statuses=STATUSES, row_count=len(cards), active_goals=active_goals)
@@ -82,8 +80,10 @@ def index():
             return export_rows(rows, summarize(rows, year, campus_id),
                                dict(q=search, progress_status=status, baseline='University Director target'),
                                request.args['export'])
-        rows = aop.rows(year, campus_id)
-        return export_rows(rows, summarize(rows, year, campus_id), {}, request.args['export'])
+        search = request.args.get('q', '').strip()[:200]
+        selected = [goal for goal in parents if aop.matches_goal(goal, search)]
+        rows = aop.rows(year, campus_id, data=(selected, children), include_pending=True)
+        return export_rows(rows, summarize(rows, year, campus_id), dict(q=search), request.args['export'])
     if current_user.role != 'director':
         cards = [dict(goal=goal, university=aop.progress(goal, children),
                   campus=aop.progress(goal, children, campus_id) if campus_id else None)

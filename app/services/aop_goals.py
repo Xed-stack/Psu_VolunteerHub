@@ -156,26 +156,28 @@ def progress(goal, children, campus_id=None):
                 exceeded=max(actual-target, 0), activities=states, commitments=selected)
 
 
-def rows(year, campus_id=None, data=None):
+def rows(year, campus_id=None, data=None, *, include_pending=False):
     """Supply the existing annual reporting interface using only the new workflow."""
     parents, children = data if data is not None else dataset(year)
     result = []
     for goal in parents:
         scope = progress(goal, children, campus_id)
-        if campus_id is not None and not scope['commitments']:
+        pending = campus_id is not None and not scope['commitments']
+        if pending and not include_pending:
             continue
-        target = goal if campus_id is None else scope['commitments'][0]
+        target = goal if campus_id is None or pending else scope['commitments'][0]
         result.append(dict(target_id=target.id, code=goal.indicator.code, name=goal.indicator.name,
             program=goal.indicator.program, definition=goal.indicator.definition, unit='activities',
             responsible_office=goal.indicator.responsible_office, target=scope['target'], actual=scope['completed'],
-            met=scope['completed'] >= scope['target'], pending=False, verified=True,
+            met=not pending and scope['completed'] >= scope['target'], pending=pending, verified=not pending,
             deadline=goal.end_date, overdue=goal.end_date < local_now().date() and bool(scope['remaining']),
             comparison_rule='gte', rule_label='At Least', plan_types=['AOP'], plan_type='AOP', shared_key=None,
             basis='Linked approved ended activities', source_document='Director-published AOP goal',
             coverage_note=f'{goal.start_date} through {goal.end_date}, inclusive, Philippine time; entire activity schedule required.',
             start_date=goal.start_date, end_date=goal.end_date,
             events=[dict(id=item['event'].id, title=item['event'].title) for item in scope['activities']],
-            aggregate_sex=None, status='Target Met' if not scope['remaining'] else 'Activities Remaining'))
+            aggregate_sex=None, status='Commitment pending' if pending else
+            'Target Met' if not scope['remaining'] else 'Activities Remaining'))
     return result
 
 

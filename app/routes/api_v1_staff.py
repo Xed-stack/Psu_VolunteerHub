@@ -233,8 +233,10 @@ def aop_workspace():
         goal_editor=editor, goal_drafts=drafts,
         create_url=url_for('goals.workspace', year=year, edit_goal=1) if current_user.role == 'director' else None,
         history_url=url_for('goals.details', history=1, year=year, campus=campus_id or ''),
-        csv_url=url_for('goals.details', year=year, campus=campus_id or '', export='csv'),
-        pdf_url=url_for('goals.details', year=year, campus=campus_id or '', export='pdf'))
+        csv_url=url_for('goals.details', year=year, campus=campus_id or '', q=q or None,
+            progress_status=progress_status or None, export='csv'),
+        pdf_url=url_for('goals.details', year=year, campus=campus_id or '', q=q or None,
+            progress_status=progress_status or None, export='pdf'))
 
 
 @api_v1_staff_bp.get('/workspaces/staff/management')
