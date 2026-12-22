@@ -17,6 +17,16 @@ def posting_key(proposal):
     return f'activity:new:{proposal.id}:{proposal.version}'
 
 
+def posting_snapshot(proposal, draft):
+    # After conversion the form disappears. Its latest activity distinguishes a
+    # fresh start from a retry of the previous blank form.
+    if draft and draft.id:
+        return f'{posting_key(proposal)}:{draft.id}:{draft.updated_at.isoformat()}'
+    latest = db.session.query(db.func.max(HubActivityLink.id)).filter(
+        HubActivityLink.proposal_id == proposal.id, HubActivityLink.proposal_version == proposal.version).scalar()
+    return f'{posting_key(proposal)}:new:{latest or 0}'
+
+
 def posting_drafts():
     from app.models.workspace import FormDraft
     rows = FormDraft.query.filter_by(user_id=current_user.id, campus_id=current_user.campus_id).filter(

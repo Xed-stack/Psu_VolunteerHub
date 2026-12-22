@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult, disabled, onSaved, saveBar, hasChanges, nextStep, saveContext, allowDraft }: {
+export function ActionForm({ action, csrf, label, children, className, confirm, submitName, submitValue, onResult, onInvalidResponse, disabled, onSaved, saveBar, hasChanges, nextStep, saveContext, allowDraft }: {
   saveContext?: ReactNode;
   nextStep?: ReactNode;
   allowDraft?: boolean;
   action: string; csrf: string; label: string; children: ReactNode; className?: string; confirm?: string;
   submitName?: string; submitValue?: string;
+  onInvalidResponse?: (result: Record<string, unknown>) => void;
   onResult?: (result: Record<string, unknown>) => boolean;
   disabled?: boolean; onSaved?: () => void;
   saveBar?: ReactNode; hasChanges?: boolean;
@@ -56,6 +57,7 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
       if (response.status === 401 || response.redirected) {
         setErrors(['Sign in again before saving this form.']);
       } else {
+        if (response.status === 400) onInvalidResponse?.(result);
         const fields = Object.values(result.errors || {}).filter((value): value is string => typeof value === 'string');
         setErrors(fields.length ? fields : [result.error || 'Could not save. Review the form and try again.']);
       }

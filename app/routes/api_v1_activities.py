@@ -519,7 +519,7 @@ def workspace_activities():
     compose_id = request.args.get('compose', type=int)
     start = None
     if role == 'coordinator':
-        from app.services.hub_activity import posting_drafts, posting_key
+        from app.services.hub_activity import posting_drafts, posting_key, posting_snapshot
         drafts = posting_drafts()
         from app.models.simple_hub import ProposalCall
         from app.services.hub_tracking import call_cycle
@@ -527,12 +527,13 @@ def workspace_activities():
                      .filter(DepartmentProposal.campus_id == campus_id,
                              DepartmentProposal.status == 'confirmed', call_cycle() == year)
                      .order_by(DepartmentProposal.id.desc()).all())
-        draft_links = {row.proposal_id: row.event_id for row in HubActivityLink.query.join(Event,
+        draft_links = {(row.proposal_id, row.proposal_version): row for row in HubActivityLink.query.join(Event,
             HubActivityLink.event_id == Event.id).filter(HubActivityLink.campus_id == campus_id,
                 Event.lifecycle_status == 'draft').order_by(HubActivityLink.id).all()}
         start = dict(
             proposals=[dict(id=row.id, label=f'{row.reference} · {row.title or row.department_name}',
-                            draft_activity_id=draft_links.get(row.id))
+                            draft_activity_id=link.event_id if (link := draft_links.get((row.id, row.version))) else None,
+                            draft_year=link.event.date.year if link else None)
                        for row in proposals],
             saved_ids=[row.id for row in proposals if posting_key(row) in drafts],
             saved_drafts_url=url_for('workspace.draft_list'), form=None)
@@ -578,8 +579,10 @@ def workspace_activities():
                                 if name.lower().endswith('.pdf') else None)
             approval = ApprovalRecord.query.filter_by(proposal_id=proposal.id).order_by(
                 ApprovalRecord.id.desc()).first()
+            snapshot = posting_snapshot(proposal, draft)
             start['form'] = dict(
-                recovery_key=f"posting:{current_user.id}:{campus_id}:{proposal.id}:{proposal.version}:{draft.updated_at if draft else 'new'}",
+                posting_snapshot=snapshot,
+                recovery_key=f"posting:{current_user.id}:{campus_id}:{proposal.id}:{proposal.version}:{snapshot}",
                 approval_reference=(approval.approval_identifier if approval else None),
                 approval_authority=(approval.approving_authority if approval else None),
                 approval_date=(approval.decision_date.isoformat()

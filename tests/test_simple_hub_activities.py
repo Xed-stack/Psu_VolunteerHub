@@ -127,7 +127,10 @@ def test_independent_preparation_drafts(app):
         cover = BytesIO()
         Image.new('RGB', (2, 2)).save(cover, format='PNG')
         cover.seek(0)
+        query = f'year={tracking.cycle_for(proposal.call)}&compose={proposal.id}'
+        snapshot = client.get('/api/v1/workspaces/activities?' + query).json['start']['form']['posting_snapshot']
         response = client.post('/hub/activities/new', headers=headers, data={
+            'posting_snapshot': snapshot,
             'proposal_id': proposal.id, 'proposal_version': 1, 'save_draft': 'yes',
             'title': proposal.department_name, 'cover_image': (cover, f'{proposal.id}.png')})
         assert response.status_code == 200, response.data
@@ -278,3 +281,25 @@ def test_external_agency_requirement_and_tracking(app):
     actions = WorkflowAction.query.filter_by(reference=link.reference).all()
     assert len(actions) >= 3
     assert any(row.action == 'Published activity for volunteers' for row in actions)
+
+
+def test_posting_snapshot_rejects_stale_save_and_allows_correction(app):
+    client = login(app.test_client(), app, 'coordinator_a')
+    proposal = make_confirmed(app)
+    url = f'/api/v1/workspaces/activities?year={tracking.cycle_for(proposal.call)}&compose={proposal.id}'
+    def form():
+        return client.get(url).json['start']['form']
+
+    def post(**fields):
+        return client.post('/hub/activities/new', headers={'Accept': 'application/json'},
+                           data=dict(proposal_id=proposal.id, proposal_version=1, **fields))
+
+    initial = form()['posting_snapshot']
+    invalid = post(posting_snapshot=initial, title='Missing dates')
+    assert invalid.status_code == 400
+    snapshot = invalid.json['posting_snapshot']
+    assert snapshot != initial
+    assert post(posting_snapshot=snapshot, save_draft='yes', title='Current').status_code == 200
+    for stale in (initial, snapshot, ''):
+        assert post(posting_snapshot=stale, save_draft='yes', title='Old').status_code == 409
+    assert form()['values']['title'] == ['Current']

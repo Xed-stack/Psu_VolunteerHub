@@ -1394,6 +1394,7 @@ def activities():
 def activity_start():
     campus_id = _campus_scope()
     if request.method == 'POST':
+        tracking.reserve_sqlite_writer()
         proposal = hub_activity.approved_proposal(request.form.get('proposal_id', type=int), campus_id, lock=True)
         if not proposal:
             abort(400, description='Choose an approved proposal for your campus.')
@@ -1408,9 +1409,13 @@ def activity_start():
                     and legacy.payload.get('_hub_proposal_version') == proposal.version):
                 draft = legacy
                 draft.key = key
-            else:
-                draft = draft_for(key, create=True)
         compact = request.accept_mimetypes.best == 'application/json'
+        saving = compact and bool(request.files or set(request.form) - {'proposal_id', 'proposal_version', 'csrf_token'})
+        if saving and request.form.get('posting_snapshot') != hub_activity.posting_snapshot(proposal, draft):
+            db.session.rollback()
+            return jsonify(error='This form changed or was already saved for review. Reload to see the latest activity before saving again.'), 409
+        if not draft:
+            draft = draft_for(key, create=True)
         payload = dict(draft.payload or {})
         call = proposal.call
         cycle_year = tracking.cycle_for(call) if call else None
@@ -1436,7 +1441,7 @@ def activity_start():
         except IntegrityError:
             db.session.rollback()
             return jsonify(error='Another tab saved this draft. Reload before continuing.'), 409
-        if compact and (request.files or set(request.form) - {'proposal_id', 'proposal_version', 'csrf_token'}):
+        if saving:
             from app.routes.proposal import create_proposal
             return create_proposal(4, draft, compact=True)
         db.session.commit()

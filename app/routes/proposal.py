@@ -286,7 +286,11 @@ def create_proposal(step, draft, *, compact=False):
             db.session.refresh(draft)
             errors.append('The activity could not be saved. Your saved draft is retained. Try again.')
     if compact:
-        return jsonify(errors=dict(field_errors, posting=' '.join(errors)) if errors else field_errors), 400
+        from app.services.hub_activity import posting_snapshot
+        from app.models.simple_hub import DepartmentProposal
+        proposal = db.session.get(DepartmentProposal, payload['_hub_proposal_id'])
+        return jsonify(posting_snapshot=posting_snapshot(proposal, draft),
+                       errors=dict(field_errors, posting=' '.join(errors)) if errors else field_errors), 400
     record=stored_record(draft.payload)
     if draft.payload.get('_show_validation'):
         field_errors.update(validate_posting_record(record))

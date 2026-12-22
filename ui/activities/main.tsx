@@ -83,7 +83,7 @@ type Selected = Item & { description: string; location: string | null; slots: nu
     details?: { location: string | null; department: string | null; campus: string | null;
       reference: string | null; approval_reference: string | null };
   } };
-type Option = { id: number; label: string; draft_activity_id?: number | null };
+type Option = { id: number; label: string; draft_activity_id?: number | null; draft_year?: number | null };
 type RecurringTemplate = {
   title: string; date: string; location: string; category: string | null;
   slots: number | null; participant_type: string | null; sdg_ids: number[]; agency_id: number | null;
@@ -98,7 +98,7 @@ function frequent<T extends string | number>(items: T[]) {
 type Compose = {
   pristine: boolean;
   templates: RecurringTemplate[];
-  recovery_key: string;
+  recovery_key: string; posting_snapshot: string;
   proposal_id: number; proposal_reference: string; proposal_version: number; proposal_title: string;
   document: { name: string; file_url: string | null; download_url: string } | null;
   unit: string; action: string; categories: string[]; max_slots: number; departments: string[];
@@ -229,7 +229,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   payload: Payload; filters: ReturnType<typeof stateFromUrl>;
   apply: (event: React.FormEvent<HTMLFormElement>) => void;
   tabUrl: (tab: string) => string;
-  recordUrl: (id: number, detail?: string) => string;
+  recordUrl: (id: number, detail?: string, year?: string) => string;
   openRecord: (id: number) => void;
   detailUrl: (detail: string, page?: number) => string;
   onPrepare: (id: number) => void;
@@ -283,7 +283,8 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
   const schedule = [['all', 'All schedules'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['past', 'Ended']];
   const start = payload.start;
-  const draftActivityId = start?.proposals.find(row => String(row.id) === proposalId)?.draft_activity_id;
+  const chosen = start?.proposals.find(row => String(row.id) === proposalId);
+  const draftActivityId = chosen?.draft_activity_id;
   const resumableProposal = start?.saved_ids.includes(Number(proposalId));
   const queueTabs: Array<[string, string, number]> = [['all', 'All activities', items.length],
     ['needs-action', 'Needs action', items.filter(item => item.readiness?.needs_action).length],
@@ -319,7 +320,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
           {start?.proposals?.length ? <form className="ac-prepare" onSubmit={event => {
             event.preventDefault();
             const id = Number(new FormData(event.currentTarget).get('compose'));
-            if (draftActivityId) location.assign(recordUrl(draftActivityId)); else if (id) onPrepare(id);
+            if (draftActivityId) location.assign(recordUrl(draftActivityId, undefined, String(chosen?.draft_year ?? filters.year))); else if (id) onPrepare(id);
           }}>
           <label htmlFor="activity-proposal">Confirmed proposal
             <select id="activity-proposal" name="compose" required value={proposalId} onChange={event => setProposalId(event.target.value)}>
@@ -529,9 +530,9 @@ function ActivitiesApp() {
     return next.toString();
   }
 
-  function recordUrl(id: number, detail?: string) {
+  function recordUrl(id: number, detail?: string, year = filters.year) {
     const next = new URL(location.href);
-    next.searchParams.set('year', filters.year);
+    next.searchParams.set('year', year);
     if (root?.dataset.role !== 'coordinator') next.searchParams.set('tab', 'all');
     next.searchParams.set('record', String(id));
     next.searchParams.set('view', 'react');
@@ -892,6 +893,7 @@ const inheritedLabels: Record<string, string> = {
 };
 
 function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf: string; backUrl: string }) {
+  const [snapshot, setSnapshot] = useState(saved.posting_snapshot);
   const [recovered] = useState(() => readTabDraft(saved.recovery_key));
   const [backup, setBackup] = useState(recovered ? 'Restored posting details from this tab. Reselect unsaved files and check the proposal again.' : '');
   const { slots: estimatedSlots, ...suggestions } = saved.suggestions ?? {};
@@ -1165,7 +1167,9 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
             I checked the posting details against the approved proposal.
           </label>
         </>} className="activities-reference-form ac-compose-form"
+        onInvalidResponse={result => { if (typeof result.posting_snapshot === 'string') setSnapshot(result.posting_snapshot); }}
         onSaved={() => writeTabDraft(saved.recovery_key)}>
+        <input type="hidden" name="posting_snapshot" value={snapshot} />
         <input type="hidden" name="proposal_id" value={data.proposal_id} />
         <input type="hidden" name="proposal_version" value={data.proposal_version} />
         <input type="hidden" name="aop_goals_present" value="1" />
