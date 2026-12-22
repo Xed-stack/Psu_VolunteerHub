@@ -78,25 +78,9 @@ def _revision_changes(report):
 
 def describe(report, can_return=False):
     saved = report.frozen or {}
-    findings, checks, activities = [], [], []
-    # Only saved deficiencies are findings on the frozen version. Live gaps are context.
-    if saved.get('evidence_complete') is False:
-        findings.append(dict(label='This version recorded incomplete activity evidence at endorsement.',
-                             remark='Complete the missing activity evidence and resubmit the report.',
-                             href='#review-evidence', link_label='Inspect frozen evidence'))
+    findings = hub_reports.frozen_evidence_findings(saved)
+    checks, activities = [], []
     forms = saved.get('form_statuses') or {}
-    for kind, value in forms.items():
-        if not isinstance(value, dict):
-            continue
-        label = hub_reports.FORM_LABELS.get(kind, kind.replace('_', ' ').capitalize())
-        if value.get('status') == 'required' and not value.get('document'):
-            findings.append(dict(label=f'{label}: required document was not recorded in this frozen version.',
-                                 remark=f'Attach the required {label} document.',
-                                 href='#review-report-forms', link_label='Inspect frozen report forms'))
-        elif value.get('status') == 'not_applicable' and not (value.get('reason') or '').strip():
-            findings.append(dict(label=f'{label}: no Not applicable reason was saved.',
-                                 remark=f'Explain why {label} is not applicable.',
-                                 href='#review-report-forms', link_label='Inspect frozen report forms'))
     if saved.get('evidence_complete') is True:
         checks.append(dict(label='Applicable activity evidence was recorded as complete at endorsement.',
                            href='#review-evidence', link_label='Inspect frozen evidence'))

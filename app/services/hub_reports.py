@@ -674,6 +674,29 @@ def build_frozen(report):
                 documents_excluded=True, rosters_excluded=True)
 
 
+def frozen_evidence_findings(saved):
+    findings = []
+    # Only saved deficiencies are findings on the frozen version. Live gaps are context.
+    if saved.get('evidence_complete') is False:
+        findings.append(dict(label='This version recorded incomplete activity evidence at endorsement.',
+                             remark='Complete the missing activity evidence and resubmit the report.',
+                             href='#review-evidence', link_label='Inspect frozen evidence'))
+    forms = saved.get('form_statuses') or {}
+    for kind, value in forms.items():
+        if not isinstance(value, dict):
+            continue
+        label = FORM_LABELS.get(kind, kind.replace('_', ' ').capitalize())
+        if value.get('status') == 'required' and not value.get('document'):
+            findings.append(dict(label=f'{label}: required document was not recorded in this frozen version.',
+                                 remark=f'Attach the required {label} document.',
+                                 href='#review-report-forms', link_label='Inspect frozen report forms'))
+        elif value.get('status') == 'not_applicable' and not (value.get('reason') or '').strip():
+            findings.append(dict(label=f'{label}: no Not applicable reason was saved.',
+                                 remark=f'Explain why {label} is not applicable.',
+                                 href='#review-report-forms', link_label='Inspect frozen report forms'))
+    return findings
+
+
 def validate_consolidation_sources(rows):
     if not rows:
         raise ValueError('Select at least one current endorsed report.')
@@ -681,6 +704,8 @@ def validate_consolidation_sources(rows):
     for row in rows:
         if row.status not in ('endorsed', 'submitted') or not row.frozen:
             raise ValueError('Only current endorsed campus report versions can be consolidated.')
+        if frozen_evidence_findings(row.frozen):
+            raise ValueError(f"{row.reference} v{row.version} needs evidence corrections before consolidation.")
         if row.id in superseded:
             raise ValueError('A corrected version replaces one of the selected reports.')
 

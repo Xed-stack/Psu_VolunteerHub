@@ -187,14 +187,17 @@ def make_event(app, title='Activity', campus_id=None, attendance=True, evidence=
     db.session.add(event)
     db.session.flush()
     if evidence:
+        folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'milestones'
+        folder.mkdir(exist_ok=True)
+        (folder / 'evidence.pdf').write_bytes(b'%PDF-1.4 sample')
         milestone = Milestone(event_id=event.id, filename='evidence.pdf',
-                              upload_path='proposals/evidence.pdf', category='terminal_report',
+                              upload_path='milestones/evidence.pdf', category='terminal_report',
                               uploaded_by_id=app.extra['users']['coordinator_a'])
         db.session.add(milestone)
         db.session.flush()
         db.session.add(ActivityEvidenceDecision(activity_id=event.id,
             kind='terminal_report', status='required',
-            document={'name': milestone.filename, 'milestone_id': milestone.id}))
+            document={'name': milestone.filename, 'milestone_id': milestone.id, 'verified_at': datetime.utcnow().isoformat()}))
     registration = Registration(event_id=event.id,
                                 user_id=app.extra['users']['volunteer'], status='completed')
     db.session.add(registration)

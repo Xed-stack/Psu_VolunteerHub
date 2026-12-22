@@ -132,3 +132,17 @@ def test_package_deduplication_and_role_boundaries(app):
     client = login(app.test_client(), app, 'director')
     assert save(client, [], 'empty').status_code == 400
     assert save(client, [one], 'bad-year', year='bad').status_code == 400
+
+def test_consolidation_rejects_frozen_findings_on_save_and_endorse(app):
+    client = login(app.test_client(), app, 'director')
+    report = make_report(app, status='endorsed')
+    package_id = save(client, [report], 'before-check').json['package_id']
+    for changes in (dict(evidence_complete=False),
+                    dict(form_statuses={'client_survey': {'status': 'required'}}),
+                    dict(form_statuses={'client_survey': {'status': 'not_applicable'}})):
+        report.frozen = dict(report.frozen, evidence_complete=True)
+        report.frozen = dict(report.frozen, **changes)
+        db.session.commit()
+        assert save(client, [report], 'blocked').status_code == 400
+        assert client.post(f'/hub/reports/consolidation/{package_id}/endorse', headers=HEADERS).status_code == 409
+    assert ConsolidatedReport.query.count() == 1
