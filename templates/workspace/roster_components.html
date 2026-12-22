@@ -18,7 +18,8 @@
 {% set labels={'present':'Attended','absent':'Not Attended'} %}
 {% set recorded=reg.attendance_record.status if reg.attendance_record else '' %}
 {% if editable %}
-<input type="hidden" name="registration_id" value="{{ reg.id }}"><label class="sr-only" for="{{ id }}">Attendance for {{ reg.participant.name if reg.participant else 'Volunteer' }}</label>
+<input type="hidden" name="registration_id" value="{{ reg.id }}">
+<input type="hidden" name="original_status" value="{{ recorded }}"><label class="sr-only" for="{{ id }}">Attendance for {{ reg.participant.name if reg.participant else 'Volunteer' }}</label>
 <select name="status" id="{{ id }}" data-attendance-status>{% if not recorded or recorded=='excused' %}<option value="">{{ 'Excused (Existing Record)' if recorded=='excused' else 'Unrecorded' }}</option>{% endif %}{% for value,label in labels.items() %}<option value="{{ value }}" {{ 'selected' if recorded == value }}>{{ label }}</option>{% endfor %}</select><span class="roster-print-status">{{ labels.get(recorded,'Excused (Existing Record)' if recorded=='excused' else 'Unrecorded') }}</span>
 {% else %}<span>{{ attendance_label(reg) }}</span>{% endif %}
 {% endmacro %}

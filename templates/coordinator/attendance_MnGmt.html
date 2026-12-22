@@ -131,6 +131,7 @@
             <tr>
               <td data-label="Volunteer">
                 <input type="hidden" name="registration_id" value="{{ reg.id }}">
+                <input type="hidden" name="original_status" value="{{ attendance.status if attendance else '' }}">
                 {% if reg.user %}
                   <strong>{{ reg.user.name }}</strong><br><small>{{ reg.user.email }}</small>
                 {% elif reg.external_participant %}

@@ -56,7 +56,15 @@ def attendance_changes(form):
             statuses = form.getlist('status')
             if len(ids) > 100:
                 abort(400)
-            expected = {}
+            originals = form.getlist('original_status')
+            if originals and (len(originals) != len(ids) or any(
+                    value not in ('', 'present', 'absent', 'excused') for value in originals)):
+                abort(400)
+            if any(value not in ('', 'present', 'absent', 'excused') for value in statuses):
+                abort(400)
+            # Older forms can mark a blank row but cannot replace an existing mark.
+            expected = {identity: original for identity, original, status in
+                        zip(ids, originals or [''] * len(ids), statuses) if status}
     except (ValueError, TypeError):
         abort(400)
     if len(ids) != len(set(ids)) or len(statuses) != len(ids):
@@ -65,8 +73,8 @@ def attendance_changes(form):
 
 
 def attendance_conflict(rows, expected):
-    return bool(expected) and any(
-        expected[row.id] != (row.attendance_record.status if row.attendance_record else '')
+    return any(
+        row.id in expected and expected[row.id] != (row.attendance_record.status if row.attendance_record else '')
         for row in rows)
 
 

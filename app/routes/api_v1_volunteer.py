@@ -52,8 +52,11 @@ def dashboard():
     now = local_now()
     registrations = Registration.query.filter_by(user_id=current_user.id).all()
     verified = db.session.query(func.count(Attendance.id)).join(
-        Registration, Attendance.registration_id == Registration.id).filter(
-        Registration.user_id == current_user.id, Attendance.status == 'present').scalar() or 0
+        Registration, Attendance.registration_id == Registration.id).join(
+        Event, Event.id == Registration.event_id).filter(
+        Registration.user_id == current_user.id, Registration.status.in_(('confirmed', 'completed')),
+        Attendance.event_id == Event.id, Attendance.status == 'present',
+        Event.lifecycle_status == 'approved').scalar() or 0
     upcoming = [r for r in registrations if r.event and r.event.date and r.event.date > now
                 and r.event.lifecycle_status == 'approved' and r.status in ('confirmed', 'pending')]
     upcoming.sort(key=lambda row: (row.event.date, row.id))
@@ -94,8 +97,11 @@ def opportunities():
     events = query.order_by(Event.date.asc(), Event.id.asc()).limit(50).all()
     joined = {r.event_id: r for r in Registration.query.filter(
         Registration.user_id == current_user.id, Registration.event_id.in_([e.id for e in events]))}
-    served = db.session.query(func.count(Attendance.id)).filter(
-        Attendance.status == 'present').scalar() or 0
+    served = db.session.query(func.count(Attendance.id)).join(
+        Registration, Attendance.registration_id == Registration.id).join(
+        Event, Event.id == Registration.event_id).filter(
+        Registration.status != 'cancelled', Attendance.event_id == Event.id,
+        Event.lifecycle_status == 'approved', Attendance.status == 'present').scalar() or 0
     selected_id = request.args.get('event', type=int)
     selected = next((e for e in events if e.id == selected_id), None)
     response = jsonify(

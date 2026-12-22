@@ -984,7 +984,7 @@ def external(event_id):
             from app.services.activity_workflow import attendance_changes, attendance_conflict
             ids, statuses, expected = attendance_changes(request.form)
             rows = Registration.query.filter(Registration.id.in_(ids), Registration.event_id == event.id,
-                Registration.external_participant_id.isnot(None), Registration.status != 'cancelled').with_for_update().all()
+                Registration.external_participant_id.isnot(None), Registration.status != 'cancelled').populate_existing().with_for_update().all()
             if len(rows) != len(ids):
                 abort(403)
             if attendance_conflict(rows, expected):

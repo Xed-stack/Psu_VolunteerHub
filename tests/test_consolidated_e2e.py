@@ -1019,7 +1019,7 @@ def test_volunteer_registration_and_attendance_rules(hub):
         coord = login(coord, hub, 'coordinator_l')
         after_end = coord.post('/attendance', data={
             'event_id': str(link.event_id), 'registration_id': [str(registration.id)],
-            'status': ['absent']})
+            'status': ['absent'], 'original_status': ['present']})
         assert after_end.status_code in (302, 200)
         db.session.expire_all()
         assert registration.attendance_record.status == 'absent'

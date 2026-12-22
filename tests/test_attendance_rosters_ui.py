@@ -344,6 +344,28 @@ def test_literal_search_highlighting_and_empty_filters(client,app,actors,ongoing
     assert 'No Matching External Volunteers' in response.text
 
 
+@pytest.mark.parametrize('external', [False, True])
+def test_legacy_roster_requires_current_mark_for_corrections(client, actors, ongoing, external):
+    sign_in(client, actors)
+    if external:
+        url = '/workspace/activities/1/external'
+        client.post(url + '/new', data={'roster': 'Guest Reader'})
+        identity = Registration.query.filter(Registration.external_participant_id.isnot(None)).one().id
+    else:
+        url, identity = '/attendance?event_id=1', ongoing
+    data = dict(action='attendance', event_id=1, registration_id=identity, status='present')
+    assert client.post(url, data=data).status_code == 302
+    db.session.expire_all()
+    assert parse_html(client.get(url).text).one('input', name='original_status').attrs['value'] == 'present'
+    data['status'] = 'absent'
+    assert client.post(url, data=data).status_code == 409
+    assert client.post(url, data=dict(data, original_status='')).status_code == 409
+    assert db.session.get(Registration, identity).attendance_record.status == 'present'
+    assert client.post(url, data=dict(data, original_status='present')).status_code == 302
+    db.session.expire_all()
+    assert db.session.get(Registration, identity).attendance_record.status == 'absent'
+
+
 def test_cancelled_session_preserves_marks_without_withdrawal_or_credit(client, actors, ongoing):
     from app.models.notification import Notification
     sign_in(client, actors)
@@ -354,6 +376,7 @@ def test_cancelled_session_preserves_marks_without_withdrawal_or_credit(client, 
     notice = Notification.query.filter_by(user_id=actors['volunteer'], title='Activity cancelled').one()
     assert event.date.strftime('%d %b %Y, %I:%M %p') in notice.message
     sign_in(client, actors, 'volunteer')
+    assert client.get('/api/v1/volunteer/dashboard').json['verified_count'] == 0
     record = client.get('/api/v1/volunteer/registrations?event_id=1').json['registrations'][0]
     assert record['status_label'] == 'Activity cancelled' and record['attendance'] == 'present'
     for query in ('view=withdrawn', 'status=cancelled'):
