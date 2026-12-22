@@ -158,12 +158,17 @@ def test_schedule_changes_reject_stale_actions_and_preserve_attendance(app):
         path = f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}'
         return client.get(path).json['selected']['workflow']
 
-    def edit(form, start):
+    def edit(form, start, days=2):
         return client.post(form['edit']['action'], headers={'Accept': 'application/json'}, data=dict(
             title=event.title, description=event.description, category=event.category, slots=10,
-            date=start.isoformat(), end_date=(start + timedelta(hours=1)).isoformat(),
+            date=start.isoformat(), end_date=(start + timedelta(hours=1)).isoformat(), cancellation_days=days,
             sdg_ids=[s.id for s in SdgGoal.query.limit(1)], aop_goals_present='1'))
 
+    assert edit(workflow(), event.date, days=3).status_code == 200
+    assert edit(workflow(), event.date, days=3).status_code == 200
+    deadline_notice = Notification.query.filter_by(user_id=registration.user_id, related_event_id=event.id,
+                                                   notification_type='withdrawal_deadline_changed').one()
+    assert event.cancellation_deadline.strftime('%d %b %Y') in deadline_notice.message
     before = workflow()
     original = event.date
     moved = original + timedelta(days=1)
