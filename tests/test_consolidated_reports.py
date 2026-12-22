@@ -563,3 +563,25 @@ def test_incomplete_queue_separates_attendance_and_evidence_reasons(app):
         assert page.status_code == 200
         assert 'Missing attendance' not in page.get_data(as_text=True)
         assert 'Missing evidence' in page.get_data(as_text=True)
+
+
+def test_annual_rejects_partial_or_flagged_selection_and_conflicting_retry(app):
+    client = login(app.test_client(), app, 'coordinator_a')
+    first = make_report(app, status='endorsed')
+    second = make_report(app, status='endorsed')
+
+    def create(*ids):
+        return client.post('/hub/reports/annual/new', headers={'Accept': 'application/json'},
+                           data=dict(year=2026, title='Annual', source_report_id=list(ids)))
+
+    for bad in ('bad', first.id):
+        assert create(first.id, bad).status_code == 400
+    second.frozen = dict(second.frozen, evidence_complete=False)
+    db.session.commit()
+    assert create(first.id, second.id).status_code == 400
+    assert not HubReport.query.filter_by(scope='annual').first()
+    assert create(first.id).status_code == 200
+    second.frozen = dict(second.frozen, evidence_complete=True)
+    db.session.commit()
+    assert create(first.id, second.id).status_code == 409
+    assert HubReport.query.filter_by(scope='annual').one().activity_ids == first.activity_ids

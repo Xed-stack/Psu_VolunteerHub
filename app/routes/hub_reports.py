@@ -405,6 +405,18 @@ def project_new():
     return _draft_created(report)
 
 
+def _selected_report_ids(field):
+    raw_ids = request.form.getlist(field)
+    if not raw_ids or any(not value.isascii() or not value.isdecimal() or len(value) > 19
+                          or not 0 < int(value) < 2**63 for value in raw_ids):
+        abort(400, description='Select valid campus reports and try again.')
+    ids = [int(value) for value in raw_ids]
+    if len(ids) != len(set(ids)):
+        abort(400, description='Select each campus report only once.')
+
+    return ids
+
+
 @reports_bp.route('/annual/new', methods=['POST'])
 @login_required
 @role_required('coordinator')
@@ -412,7 +424,7 @@ def annual_new():
     """Annual draft reuses underlying records instead of re-encoding them."""
     title = request.form.get('title', '').strip()[:200]
     year = request.form.get('year', type=int) or local_now().year
-    ids = request.form.getlist('source_report_id', type=int)
+    ids = _selected_report_ids('source_report_id')
     if not 2000 <= year <= 9998 or not ids:
         abort(400, description='Choose a reporting year and at least one quarterly report.')
     tracking.reserve_sqlite_writer()
@@ -424,13 +436,19 @@ def annual_new():
         HubReport.status.in_(('endorsed', 'submitted'))).all())
     if not title or len(sources) != len(set(ids)) or any(not row.frozen for row in sources):
         abort(400, description='Enter a title and choose endorsed quarterly reports for this campus and year.')
+    try:
+        reports.validate_consolidation_sources(sources)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+    activities = reports.annual_activities(sources)
     existing = HubReport.query.filter_by(campus_id=campus_id, year=year, scope='annual').filter(
         HubReport.status != 'superseded').order_by(
         (HubReport.status == 'draft').desc(), HubReport.id.desc()).with_for_update().first()
     if existing:
+        if set(existing.activity_ids or []) != set(activities):
+            abort(409, description='The existing annual report covers different activities. Open it to review the saved selection.')
         flash('Opened the existing annual report. Its saved activities are unchanged.', 'info')
         return _draft_created(existing)
-    activities = reports.annual_activities(sources)
     activity_ids = list(activities)
     if not activity_ids:
         abort(409, description='The selected reports contain no activities to reuse.')
@@ -505,13 +523,7 @@ def consolidate():
         abort(400, description='Choose a valid year, period and saved package.')
     if not 2000 <= year <= 9998 or quarter not in (None, 1, 2, 3, 4):
         abort(400, description='Choose a valid reporting period.')
-    raw_ids = request.form.getlist('report_id')
-    if not raw_ids or any(not value.isascii() or not value.isdecimal() or len(value) > 19
-                          or not 0 < int(value) < 2**63 for value in raw_ids):
-        abort(400, description='Select valid campus reports and try again.')
-    ids = [int(value) for value in raw_ids]
-    if len(ids) != len(set(ids)):
-        abort(400, description='Select each campus report only once.')
+    ids = _selected_report_ids('report_id')
 
     def prior_request():
         if not key:
