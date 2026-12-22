@@ -392,6 +392,16 @@ def reported_volunteer_suggestion(report, now=None):
     return len(present)
 
 
+def _present_counts(event_ids):
+    if not event_ids:
+        return {}
+    return dict(db.session.query(Attendance.event_id, db.func.count(Attendance.id))
+        .join(Registration, Registration.id == Attendance.registration_id)
+        .filter(Attendance.event_id.in_(event_ids), Attendance.status == 'present',
+                Registration.event_id == Attendance.event_id, Registration.status != 'cancelled')
+        .group_by(Attendance.event_id).all())
+
+
 def draft_inputs(report):
     """Return private document choices and editable suggestions for included activities."""
     from app.services.hub_documents import private_file
@@ -464,7 +474,7 @@ def draft_inputs(report):
         if reason and len(reason) <= 2000 and (status == 'not_applicable'
                                     or (status == 'required' and verified_ids == set(ids))):
             reasons[kind] = dict(status=status, reason=reason, activities=len(ids))
-    present = Attendance.query.filter(Attendance.event_id.in_(ids), Attendance.status == 'present').count()
+    present = sum(_present_counts(ids).values())
     return files, expected, present if events else None, dict(
         expected_sources=list(plan_sources.values()) if expected else [], reason_suggestions=reasons)
 
@@ -609,9 +619,7 @@ def build_frozen(report):
     for item in items:
         totals[item.category] = totals.get(item.category, 0) + 1
     activities = []
-    present_by_activity = dict(db.session.query(Attendance.event_id, db.func.count(Attendance.id))
-        .filter(Attendance.event_id.in_(events), Attendance.status == 'present')
-        .group_by(Attendance.event_id).all()) if events else {}
+    present_by_activity = _present_counts(list(events))
     for activity_id, item in by_id.items():
         event = events.get(activity_id)
         if event is None:

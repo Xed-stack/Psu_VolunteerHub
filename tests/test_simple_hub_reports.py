@@ -896,3 +896,17 @@ def test_matching_session_names_require_separate_verified_files(app):
     assert not reports.evidence_gaps(a.id) and reports.evidence_gaps(b.id)
     assert client.post(f'/hub/reports/{report.id}/endorse').status_code == 409
     assert not report.frozen and report.status == 'draft'
+
+
+def test_cancelled_registration_is_removed_from_draft_and_frozen_counts(app):
+    a, b = make_event(app), make_event(app)
+    report = make_report(app, events=[a, b])
+    assert reports.draft_inputs(report)[2] == 2
+    Registration.query.filter_by(event_id=b.id).one().status = 'cancelled'
+    db.session.commit()
+    assert reports.draft_inputs(report)[2] == 1
+    client = login(app.test_client(), app, 'coordinator_a')
+    assert client.post(f'/hub/reports/{report.id}/endorse').status_code == 302
+    assert report.frozen['overall_count'] == 2 and report.frozen['attendance_verified'] == 1
+    assert {row['activity_id']: row['recorded_present'] for row in report.frozen['activities']} == {a.id: 1, b.id: 0}
+    assert Attendance.query.filter_by(event_id=b.id).count() == 1
