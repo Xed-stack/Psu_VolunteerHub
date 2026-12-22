@@ -1,4 +1,5 @@
 """Public browsing and volunteer-only joining use isolated SQLite fixtures."""
+from tests.html_helpers import review_version
 from datetime import datetime, timedelta
 from html import unescape
 import re
@@ -109,7 +110,7 @@ def test_join_confirmation_is_database_backed_and_refresh_safe(app, client, rest
     if restore:
         db.session.add(Registration(user_id=uid, event_id=1, status='cancelled'))
     db.session.commit()
-    response = client.post('/opportunities/register/1?search=Coding&campus=1', data={'accept_agreement': 'yes'})
+    response = client.post('/opportunities/register/1?search=Coding&campus=1', data={'review_version': review_version(client, '/opportunities/register/1'), 'accept_agreement': 'yes'})
     saved = Registration.query.filter_by(user_id=uid, event_id=1).one()
     assert response.location == f'/workspace/registrations/{saved.id}?search=Coding&campus=1'
     body = client.get(response.location).get_data(as_text=True)
@@ -132,14 +133,14 @@ def test_consent_validation_preserves_only_submitted_choices(app, client):
     db.session.commit()
     initial = client.get('/opportunities/register/1').get_data(as_text=True)
     assert not re.search(r'<input[^>]*name="accept_[^"]+"[^>]* checked', initial)
-    response = client.post('/opportunities/register/1', data={'accept_agreement': 'yes'})
+    response = client.post('/opportunities/register/1', data={'review_version': review_version(client, '/opportunities/register/1'), 'accept_agreement': 'yes'})
     body = response.get_data(as_text=True)
     assert response.status_code == 400 and 'data-consent-errors' in body
     assert re.search(r'<input[^>]*name="accept_agreement"[^>]* checked', body)
     assert re.search(r'<input[^>]*name="accept_nda"[^>]*aria-invalid="true"', body)
     assert 'accept_nda-error' in body and 'registration-consent.js' in body
     assert Registration.query.count() == 0
-    response = client.post('/opportunities/register/1', data={'accept_agreement': 'yes', 'accept_nda': 'yes'})
+    response = client.post('/opportunities/register/1', data={'review_version': review_version(client, '/opportunities/register/1'), 'accept_agreement': 'yes', 'accept_nda': 'yes'})
     assert response.status_code == 302
     record = Registration.query.one()
     assert record.nda_version == 'nda-qa' and record.nda_accepted_at is not None
@@ -176,7 +177,7 @@ def test_details_missing_long_and_escaped_content_and_zero_capacity(app, client)
     with app.app_context():
         authenticated = app.test_client()
         _login_as(authenticated, _create_user(app))
-        assert authenticated.post('/opportunities/register/1', data={'accept_agreement': 'yes'}).status_code == 302
+        assert authenticated.post('/opportunities/register/1', data={'review_version': review_version(authenticated, '/opportunities/register/1'), 'accept_agreement': 'yes'}).status_code == 302
     assert Registration.query.filter_by(event_id=1).one().status == 'confirmed'
 
 

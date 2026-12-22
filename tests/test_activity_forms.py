@@ -1,5 +1,6 @@
 """Simplified activity forms preserve drafts, campus scope and legacy consent."""
 import io
+from tests.html_helpers import review_version
 from datetime import datetime,timedelta
 from pathlib import Path
 from PIL import Image
@@ -90,7 +91,7 @@ def test_create_ignores_removed_fields_and_cover_is_saved_in_details(client,app,
     assert FormDraft.query.filter_by(user_id=actors['coordinator'],key='activity:new').count()==0
     sign_in(client,actors,'volunteer')
     assert client.post(f'/opportunities/register/{published.id}').status_code==400
-    assert client.post(f'/opportunities/register/{published.id}',data={'accept_agreement':'yes'}).status_code==302
+    assert client.post(f'/opportunities/register/{published.id}',data={'review_version': review_version(client, f'/opportunities/register/{published.id}'), 'accept_agreement':'yes'}).status_code==302
     reg=Registration.query.filter_by(event_id=published.id,user_id=actors['volunteer']).one()
     assert reg.policy_accepted_at and reg.policy_version and reg.nda_accepted_at is None
 

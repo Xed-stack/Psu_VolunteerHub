@@ -1,4 +1,5 @@
 """Activity journeys retain context, evidence states and authorization."""
+from tests.html_helpers import review_version
 from datetime import timedelta
 from html import unescape
 import re
@@ -153,7 +154,7 @@ def test_registered_detail_and_withdrawal_keep_filtered_origin(client, actors):
     path = f'/registrations/{reg.id}/cancel'+query
     html = unescape(client.get(path).text)
     assert 'Back to Registration' in html and f'/workspace/registrations/{reg.id}?' in html
-    response = client.post(path)
+    response = client.post(path, data={'review_version': review_version(client, path)})
     assert urlsplit(response.location).path == f'/workspace/registrations/{reg.id}'
     assert parse_qs(urlsplit(response.location).query)['return_to'] == [origin]
     assert reg.status == 'cancelled'
@@ -168,17 +169,17 @@ def test_join_lands_on_registration_and_fresh_get_excludes_consent(client, actor
     origin='/opportunities?search=100%25_&campus=1&campus=2'
     query='?'+urlencode({'return_to':origin,'campus':[1,2]},doseq=True)
     url=f'/opportunities/register/{event.id}'+query
-    assert client.post(url,data={'accept_agreement':'yes'}).status_code == 400
+    assert client.post(url,data={'review_version': review_version(client, url), 'accept_agreement':'yes'}).status_code == 400
     fresh=client.get(url).text
     assert not re.search(r'<input\b[^>]*\schecked(?:\s|>|=)',fresh) and 'data-no-draft' in fresh
     assert 'href="#participation-agreement"' in fresh
     assert 'id="participation-agreement"' in fresh
     assert 'name="nda_version" value="private-version"' in fresh
     assert 'private-version' not in re.sub(r'<input\b[^>]*>', '', fresh)
-    stale = client.post(url, data={'accept_agreement': 'yes', 'accept_nda': 'yes', 'nda_version': 'old'})
+    stale = client.post(url, data={'review_version': review_version(client, url), 'accept_agreement': 'yes', 'accept_nda': 'yes', 'nda_version': 'old'})
     assert stale.status_code == 400
     assert not Registration.query.filter_by(event_id=event.id, user_id=actors['volunteer']).first()
-    response=client.post(url,data={'accept_agreement':'yes','accept_nda':'yes'})
+    response=client.post(url,data={'review_version': review_version(client, url), 'accept_agreement':'yes','accept_nda':'yes'})
     reg=Registration.query.filter_by(event_id=event.id,user_id=actors['volunteer']).one()
     assert urlsplit(response.location).path == f'/workspace/registrations/{reg.id}'
     assert parse_qs(urlsplit(response.location).query)['campus']==['1','2']

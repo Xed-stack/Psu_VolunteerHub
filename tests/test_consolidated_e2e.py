@@ -4,6 +4,7 @@ Every check uses create_app('testing') with in-memory SQLite and a disposable
 upload folder. No running server, configured database, migration, seeding of a
 real database, or write outside pytest's tmp_path is involved.
 """
+from tests.html_helpers import review_version
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -993,7 +994,7 @@ def test_volunteer_registration_and_attendance_rules(hub):
         detail = volunteer.get(f'/opportunities/{link.event_id}')
         assert detail.status_code == 200
         signup = volunteer.post(f'/opportunities/register/{link.event_id}',
-                                data={'accept_agreement': 'yes'})
+                                data={'review_version': review_version(volunteer, f'/opportunities/register/{link.event_id}'), 'accept_agreement': 'yes'})
         assert signup.status_code == 302
         registration = Registration.query.filter_by(event_id=link.event_id).one()
         assert registration.status == 'confirmed'

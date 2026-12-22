@@ -2,6 +2,7 @@ import pytest
 import re
 import io
 import csv
+from tests.html_helpers import review_version
 from html import unescape
 from hashlib import sha256
 from urllib.parse import parse_qs, urlsplit
@@ -891,7 +892,7 @@ class TestVolunteerFeatures:
         _login_as(client, uid)
         with app.app_context():
             eid = Event.query.first().id
-        resp = client.post(f'/opportunities/register/{eid}', data={'accept_agreement': 'yes'}, follow_redirects=True)
+        resp = client.post(f'/opportunities/register/{eid}', data={'review_version': review_version(client, f'/opportunities/register/{eid}'), 'accept_agreement': 'yes'}, follow_redirects=True)
         assert resp.status_code == 200
         with app.app_context():
             r = Registration.query.filter_by(user_id=uid).first()
@@ -924,7 +925,7 @@ class TestVolunteerFeatures:
         with app.app_context():
             assert Registration.query.filter_by(user_id=uid).count() == 0
         response = client.post('/opportunities/register/1', data={
-            'accept_agreement': 'yes', 'accept_nda': 'yes'}, follow_redirects=True)
+            'review_version': review_version(client, '/opportunities/register/1'), 'accept_agreement': 'yes', 'accept_nda': 'yes'}, follow_redirects=True)
         assert response.status_code == 200
         with app.app_context():
             registration = Registration.query.filter_by(user_id=uid, event_id=1).one()
@@ -949,7 +950,7 @@ class TestVolunteerFeatures:
             db.session.get(Event, 1).date = start
             db.session.commit()
         response = getattr(client, method)(
-            '/opportunities/register/1', data={'accept_agreement': 'yes'})
+            '/opportunities/register/1', data={'accept_agreement': 'yes', 'review_version': review_version(client, '/opportunities/register/1') if method == 'post' and seconds_before_start > 0 else ''})
         if seconds_before_start > 0:
             assert response.status_code == (200 if method == 'get' else 302)
         else:
@@ -1014,6 +1015,7 @@ class TestVolunteerFeatures:
         with app.app_context():
             assert Registration.query.filter_by(user_id=uid).count() == 0
         body = client.get('/opportunities/register/1').get_data(as_text=True)
+        data['review_version'] = review_version(client, '/opportunities/register/1')
         data['csrf_token'] = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', body).group(1)
         assert client.post('/opportunities/register/1', data=data).status_code == 302
         with app.app_context():
@@ -1025,12 +1027,12 @@ class TestVolunteerFeatures:
         with app.app_context():
             event = Event.query.first()
             event_id = event.id
-        client.post(f'/opportunities/register/{event_id}', data={'accept_agreement': 'yes'})
+        client.post(f'/opportunities/register/{event_id}', data={'review_version': review_version(client, f'/opportunities/register/{event_id}'), 'accept_agreement': 'yes'})
         with app.app_context():
             registration = Registration.query.filter_by(
                 user_id=uid, event_id=event_id).first()
             registration_id = registration.id
-        response = client.post(f'/registrations/{registration_id}/cancel', data={'reason': 'Academic Conflict'})
+        response = client.post(f'/registrations/{registration_id}/cancel', data={'review_version': review_version(client, f'/registrations/{registration_id}/cancel'), 'reason': 'Academic Conflict'})
         assert response.status_code == 302
         with app.app_context():
             registration = db.session.get(Registration, registration_id)
@@ -1893,7 +1895,7 @@ class TestNotifications:
         _login_as(client, vid)
         # Event id 1 (Youth Coding Mentor) has campus_id=1.
         resp = client.post('/opportunities/register/1',
-                           data={'accept_agreement': 'yes'},
+                           data={'review_version': review_version(client, '/opportunities/register/1'), 'accept_agreement': 'yes'},
                            follow_redirects=True)
         assert resp.status_code == 200
         with app.app_context():
@@ -3120,7 +3122,7 @@ class TestOutsiderVolunteers:
             db.session.get(User, uid).sex = 'male'
             db.session.commit()
         _login_as(client, uid)
-        resp = client.post(f'/opportunities/register/{eid}', data={'accept_agreement': 'yes'}, follow_redirects=True)
+        resp = client.post(f'/opportunities/register/{eid}', data={'review_version': review_version(client, f'/opportunities/register/{eid}'), 'accept_agreement': 'yes'}, follow_redirects=True)
         assert resp.status_code == 200
         with app.app_context():
             reg = Registration.query.filter_by(
@@ -3157,7 +3159,7 @@ class TestOutsiderVolunteers:
             assert ExternalParticipant.query.filter_by(
                 id_number='EXT-X').first() is None
 
-    def test_guest_cancellation_reaches_only_the_owning_campus_queue(self, client, app):
+    def test_guest_withdrawal_is_direct_and_audited(self, client, app):
         from app.routes.events import _external_token
 
         eid = self._event_id(app)
@@ -3169,16 +3171,15 @@ class TestOutsiderVolunteers:
             token = _external_token(registration)
         response = client.post(
             f'/external/registrations/{token}/cancel',
-            data={'reason': 'Academic Conflict'},
+            data={'review_version': review_version(client, f'/external/registrations/{token}'), 'reason': 'Academic Conflict'},
         )
         assert response.status_code == 302
         with app.app_context():
-            assert db.session.get(
-                Registration, registration.id).cancellation_request is not None
-        response = client.get('/coordinator/cancellation-requests')
-        assert response.status_code == 200
-        assert 'External Volunteer' in response.get_data(as_text=True)
-        with app.app_context():
+            withdrawn = db.session.get(Registration, registration_id)
+            assert withdrawn.status == 'cancelled'
+            assert withdrawn.cancellation_request is None
+            assert AuditLog.query.filter_by(
+                action='external_withdrawn', target_id=registration_id).count() == 1
             assert CancellationRequest.query.join(Registration).join(Event).filter(
                 Event.campus_id == 2).count() == 0
 
@@ -3270,7 +3271,7 @@ class TestOutsiderVolunteers:
         _login_as(client, uid)
         eid = self._event_id(app)
         resp = client.post(f'/opportunities/register/{eid}',
-                           data={'accept_agreement': 'yes'},
+                           data={'review_version': review_version(client, f'/opportunities/register/{eid}'), 'accept_agreement': 'yes'},
                            follow_redirects=True)
         assert resp.status_code == 200
         with app.app_context():

@@ -39,6 +39,7 @@
           <p class="guest-registration__note">Confirm withdrawal to release your place immediately.</p>
           <form data-no-draft method="post" action="{{ url_for('events.external_registration_cancel', token=token) }}">
             {% include 'partials/csrf_field.html' %}
+    <input type="hidden" name="review_version" value="{{ review_version }}">
             <button class="button button--secondary" type="submit">Confirm withdrawal</button>
           </form>
         </section>

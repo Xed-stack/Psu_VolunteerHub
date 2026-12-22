@@ -1,3 +1,4 @@
+from tests.html_helpers import review_version
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
@@ -32,7 +33,7 @@ def test_join_and_withdraw(app, client):
     with app.app_context():
         assert 'Private terms' in client.get(join).text
         assert client.post(join).status_code == 400
-        data = {'accept_agreement': 'yes', 'accept_nda': 'yes', 'nda_version': 'old'}
+        data = {'review_version': review_version(client, join), 'accept_agreement': 'yes', 'accept_nda': 'yes', 'nda_version': 'old'}
         assert client.post(join, data=data).status_code == 400
         assert not Registration.query.count()
         data['nda_version'] = 'N1'
@@ -44,9 +45,10 @@ def test_join_and_withdraw(app, client):
         assert event.title in client.get('/workspace/registrations?view=upcoming').text
         cancel = f'/registrations/{registration.id}/cancel?' + context
         assert 'Confirm Withdrawal' in client.get(cancel).text
-        assert 'return_to=' in client.post(cancel).location
+        assert 'return_to=' in client.post(cancel, data={'review_version': review_version(client, cancel)}).location
         assert event.title in client.get('/workspace/registrations?view=withdrawn').text
         assert client.post(cancel).status_code == 409
+        data['review_version'] = review_version(client, join)
         client.post(join, data=data)
         client.post(join, data=data)
         assert Registration.query.one().status == 'confirmed'
@@ -81,7 +83,7 @@ def test_signed_link_withdrawal(app, client):
     invalid = client.get(path + 'bad')
     assert invalid.status_code == 404 and 'PRIVATE-123' not in invalid.text
     assert 'Confirm withdrawal' in client.get(path).text
-    assert client.post(path + '/cancel').status_code == 302
+    assert client.post(path + '/cancel', data={'review_version': review_version(client, path)}).status_code == 302
     assert 'Withdrawn' in client.get(path).text
     assert client.post(path + '/cancel').status_code == 409
 
@@ -122,8 +124,9 @@ def test_competing_for_final_place(app, tmp_path):
     def join(uid):
         browser = app.test_client()
         _login_as(browser, uid)
+        version = review_version(browser, '/opportunities/register/1')
         gate.wait(timeout=10)
-        return browser.post('/opportunities/register/1', data={'accept_agreement': 'yes'}).location
+        return browser.post('/opportunities/register/1', data={'review_version': version, 'accept_agreement': 'yes'}).location
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(join, ids))
@@ -203,7 +206,7 @@ def test_failed_join_does_not_claim_confirmation(app, client, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(db.session, 'commit', unavailable)
-        response = client.post('/opportunities/register/1', data={'accept_agreement': 'yes'},
+        response = client.post('/opportunities/register/1', data={'review_version': review_version(client, '/opportunities/register/1'), 'accept_agreement': 'yes'},
                                headers={'X-Volunteer-Join': '1'})
         assert response.status_code == 503
     assert not client.get('/api/v1/volunteer/registrations?event_id=1').json['registrations']
@@ -213,3 +216,41 @@ def test_expired_recovery_preserves_destination(client):
     result = client.get('/auth/reset-password/invalid?next=/opportunities/1', follow_redirects=True)
     assert 'invalid or has expired' in result.text
     assert '/auth/login?next=/opportunities/1' in result.text
+
+
+def test_schedule_and_restored_registration_require_current_review(app, client):
+    _login_as(client, _create_user(app))
+    event = db.session.get(Event, 1)
+    join = '/opportunities/register/1'
+    stale = review_version(client, join)
+    event.date += timedelta(days=7)
+    event.cancellation_deadline = event.date - timedelta(days=1)
+    db.session.commit()
+
+    def signup(version):
+        return client.post(join, data=dict(accept_agreement='yes', review_version=version))
+
+    assert signup(stale).status_code == 400
+    assert not Registration.query.count()
+    assert signup(review_version(client, join)).status_code == 302
+    reg = Registration.query.one()
+    path = f'/registrations/{reg.id}/cancel'
+    old = review_version(client, path)
+    event.cancellation_deadline -= timedelta(hours=1)
+    db.session.commit()
+    assert client.post(path, data=dict(review_version=old)).status_code == 409
+    current = dict(review_version=review_version(client, path))
+    assert client.post(path, data=current).status_code == 302
+    assert signup(review_version(client, join)).status_code == 302
+    assert client.post(path, data=current).status_code == 409
+    assert Registration.query.one().status == 'confirmed'
+
+
+def test_closed_deadline_is_disclosed_before_joining(app, client):
+    _login_as(client, _create_user(app))
+    event = db.session.get(Event, 1)
+    event.cancellation_deadline = local_now() - timedelta(minutes=1)
+    db.session.commit()
+    body = client.get('/opportunities/register/1').text
+    assert 'Withdrawal is closed' in body and 'Philippine Time' in body
+    assert body.index('Withdrawal is closed') < body.index('name="accept_agreement"')

@@ -1,6 +1,7 @@
 """Behavioral acceptance for the connected UI and activity workflow."""
 import io
 import zipfile
+from tests.html_helpers import review_version
 from datetime import timedelta
 import pytest
 from app.models import db
@@ -198,7 +199,7 @@ def test_direct_withdrawal_does_not_create_request(client, app, actors):
         db.session.commit()
         reg_id = registration.id
     sign_in(client, actors, 'volunteer')
-    assert client.post(f'/registrations/{reg_id}/cancel').status_code == 302
+    assert client.post(f'/registrations/{reg_id}/cancel', data={'review_version': review_version(client, f'/registrations/{reg_id}/cancel')}).status_code == 302
     with app.app_context():
         row = db.session.get(Registration, reg_id)
         assert row.status == 'cancelled'

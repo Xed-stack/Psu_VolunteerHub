@@ -20,7 +20,8 @@ def schedule_version(event):
 
     signer = URLSafeSerializer(current_app.secret_key, salt='activity-schedule')
     return signer.dumps([event.id, event.campus_id, event.date.isoformat(),
-                         event.end_date.isoformat() if event.end_date else None])
+                         event.end_date.isoformat() if event.end_date else None,
+                         (event.cancellation_deadline or event.date).isoformat()])
 
 
 def activity_ended(event, now=None):

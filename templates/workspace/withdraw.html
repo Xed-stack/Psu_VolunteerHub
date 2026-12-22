@@ -9,6 +9,7 @@
   {{ heading('Withdraw from Activity', registration.event.title, detail_url, 'Back to Registration') }}
   <form method="post" class="journey-surface" data-no-draft>
     {% include 'partials/csrf_field.html' %}
+    <input type="hidden" name="review_version" value="{{ review_version }}">
     <div class="mb-5 border-l-3 border-gold bg-slate-50 p-4">
       <strong>Withdrawal Deadline</strong>
       <p>{{ (registration.event.cancellation_deadline or registration.event.date).strftime('%d %b %Y, %I:%M %p') }} · Philippine time</p>

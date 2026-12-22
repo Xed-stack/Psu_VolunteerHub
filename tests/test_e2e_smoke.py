@@ -6,6 +6,7 @@ document so ``planning_verified`` is True, which exercises the campus-call-open
 gate that previously blocked the whole flow.
 """
 
+from tests.html_helpers import review_version
 from datetime import datetime, timedelta
 
 from app.models import db
@@ -100,7 +101,7 @@ def test_e2e_smoke_flow(hub):
         detail = volunteer.get(f'/opportunities/{link.event_id}')
         assert detail.status_code == 200
         registered = volunteer.post(f'/opportunities/register/{link.event_id}',
-                                    data={'accept_agreement': 'yes'})
+                                    data={'review_version': review_version(volunteer, f'/opportunities/register/{link.event_id}'), 'accept_agreement': 'yes'})
         assert registered.status_code in (200, 302), registered.get_data(as_text=True)[:400]
 
         # 9. Coordinator records attendance + evidence on a past activity for reporting.

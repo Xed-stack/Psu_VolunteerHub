@@ -92,3 +92,10 @@ def form_values(form):
                 entries = [control.text if tag == 'textarea' else control.attrs.get('value', '')]
             values.setdefault(name, []).extend(entries)
     return values
+
+
+def review_version(client, path):
+    response = client.get(path)
+    assert response.status_code == 200
+    field, = parse_html(response.text).all('input', name='review_version')
+    return field.attrs['value']

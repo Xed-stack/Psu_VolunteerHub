@@ -73,6 +73,34 @@ def volunteer_status(registration):
     return 'Confirmed' if registration.status == 'completed' else (registration.status or 'pending').title()
 
 
+def _review_version(event, registration, action):
+    from app.models.audit import AuditLog
+    from app.services.activity_workflow import schedule_version
+    from itsdangerous import URLSafeSerializer
+
+    identity = None
+    if registration:
+        acceptance = db.session.query(func.max(AuditLog.id)).filter_by(
+            action='participation_agreement_accepted', target_type='Registration',
+            target_id=registration.id).scalar()
+        identity = [registration.id, registration.status, str(registration.policy_accepted_at), acceptance]
+    signer = URLSafeSerializer(current_app.secret_key, salt='volunteer-review')
+    return signer.dumps([action, current_user.get_id(), schedule_version(event), identity])
+
+
+def _withdrawal_review(registration_id, **scope):
+    query = Registration.query.filter_by(id=registration_id, **scope)
+    if request.method == 'POST':
+        event_id = query.with_entities(Registration.event_id).first_or_404()[0]
+        Event.query.filter_by(id=event_id).populate_existing().with_for_update().first_or_404()
+        query = query.populate_existing().with_for_update()
+    registration = query.first_or_404()
+    version = _review_version(registration.event, registration, 'withdraw')
+    if request.method == 'POST' and request.form.get('review_version') != version:
+        abort(409, description='The registration or schedule changed. Review it again before withdrawing.')
+    return registration, version
+
+
 def _cancellation_state(registration, now=None):
     from app.services.activity_workflow import local_now
     deadline = registration.event.cancellation_deadline or registration.event.date
@@ -334,7 +362,7 @@ def register_for_event(event_id):
 
 def _join(event_id):
     _reserve_registration_write()
-    event = (Event.query.filter_by(id=event_id).with_for_update().first() if request.method == 'POST'
+    event = (Event.query.filter_by(id=event_id).populate_existing().with_for_update().first() if request.method == 'POST'
              else capacity_query(Event.query).options(joinedload(Event.campus)).filter_by(id=event_id).first())
     if event is None:
         return render_template('events/unavailable.html'), 404
@@ -348,7 +376,7 @@ def _join(event_id):
         flash('This activity cannot accept registrations until its participation agreement is published.', 'error')
         return redirect(details_url)
     existing_query = Registration.query.filter_by(user_id=current_user.id, event_id=event_id)
-    existing = (existing_query.with_for_update() if request.method == 'POST' else existing_query).first()
+    existing = (existing_query.populate_existing().with_for_update() if request.method == 'POST' else existing_query).first()
     if existing and existing.status != 'cancelled':
         flash('You are already registered for this event.', 'warning')
         return redirect(details_url)
@@ -365,10 +393,15 @@ def _join(event_id):
         flash('No available slots for this event.', 'error')
         return redirect(details_url)
     errors = {}
+    version = _review_version(event, existing, 'join')
+    deadline = event.cancellation_deadline or event.date
     accepted_agreement = request.method == 'POST' and request.form.get('accept_agreement') == 'yes'
     accepted_nda = request.method == 'POST' and request.form.get('accept_nda') == 'yes'
     if request.method == 'POST':
-        if (request.form.get('agreement_version', agreement['version']) != agreement['version']
+        if request.form.get('review_version') != version:
+            errors['accept_agreement'] = 'Review the current schedule and withdrawal deadline before joining.'
+            accepted_agreement = accepted_nda = False
+        elif (request.form.get('agreement_version', agreement['version']) != agreement['version']
                 or event.nda_required and request.form.get('nda_version', event.nda_version or '') != (event.nda_version or '')):
             errors['accept_agreement'] = 'Requirements changed. Review the current agreements and confirm again.'
             accepted_agreement = accepted_nda = False
@@ -380,6 +413,7 @@ def _join(event_id):
         return render_template(
             'events/registration_consent.html', event=event, agreement=agreement,
             overlaps=volunteer_schedule.conflicts(event, current_user.id),
+            review_version=version, withdrawal_open=local_now() < deadline,
             external=False, errors=errors, accepted_agreement=accepted_agreement,
             accepted_nda=accepted_nda, listing_query=listing_query), 400 if errors else 200
     if existing:
@@ -422,14 +456,14 @@ def _join(event_id):
 @role_required('volunteer')
 def cancel_registration(registration_id):
     _reserve_registration_write()
-    registration = Registration.query.filter_by(id=registration_id, user_id=current_user.id).with_for_update().first_or_404()
+    registration, version = _withdrawal_review(registration_id, user_id=current_user.id)
     state = _cancellation_state(registration)
     if not state['can_request']:
         flash(state['message'], 'error')
         return render_template('workspace/registration.html', registration=registration,
                                withdrawal=state, can_withdraw=False, now=local_now()), 409
     if request.method == 'GET':
-        return render_template('workspace/withdraw.html', registration=registration)
+        return render_template('workspace/withdraw.html', registration=registration, review_version=version)
     try:
         registration.status = 'cancelled'
         log_activity('volunteer_withdrawn', registration, {'event_id': registration.event_id})
@@ -541,6 +575,7 @@ def external_registration_manage(token):
         'events/external_registration_manage.html',
         registration=registration,
         token=token,
+        review_version=_review_version(registration.event, registration, 'withdraw'),
         can_cancel=_external_cancellation_available(registration),
         withdrawal=_cancellation_state(registration),
     )
@@ -553,7 +588,7 @@ def external_registration_cancel(token):
     except (BadSignature, SignatureExpired):
         return render_template('events/external_registration_unavailable.html'), 404
     _reserve_registration_write()
-    registration = Registration.query.filter_by(id=registration.id).populate_existing().with_for_update().first_or_404()
+    registration, _ = _withdrawal_review(registration.id)
     state = _cancellation_state(registration)
     if not state['can_request']:
         return render_template('events/external_registration_manage.html', token=token,

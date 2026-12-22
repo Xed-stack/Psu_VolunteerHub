@@ -1,5 +1,6 @@
 """Query budgets include real annual goals and large participation histories."""
 import logging
+from tests.html_helpers import review_version
 from datetime import datetime, timedelta
 import pytest
 from urllib.parse import parse_qs, urlsplit
@@ -161,15 +162,17 @@ def test_registration_cancellation_write_budgets_and_state(benchmark_app, email)
         version = person.auth_version
     with volunteer.session_transaction() as session:
         session.update(_user_id=str(person_id), _fresh=True, auth_version=version)
+    join_version = review_version(volunteer, f'/opportunities/register/{event_id}')
     with query_count(benchmark_app) as statements:
-        assert volunteer.post(f'/opportunities/register/{event_id}', data={'accept_agreement': 'yes'}).status_code == 302
+        assert volunteer.post(f'/opportunities/register/{event_id}', data={'review_version': join_version, 'accept_agreement': 'yes'}).status_code == 302
     assert len(statements) <= 15
     with benchmark_app.app_context():
         registration = Registration.query.filter_by(user_id=person_id, event_id=event_id).one()
         identity = registration.id
         assert registration.status == 'confirmed'
+    withdraw_version = review_version(volunteer, f'/registrations/{identity}/cancel')
     with query_count(benchmark_app) as statements:
-        assert volunteer.post(f'/registrations/{identity}/cancel', data={'reason': 'Academic Conflict'}).status_code == 302
+        assert volunteer.post(f'/registrations/{identity}/cancel', data={'review_version': withdraw_version, 'reason': 'Academic Conflict'}).status_code == 302
     assert len(statements) <= 15
     with benchmark_app.app_context():
         assert not CancellationRequest.query.filter_by(registration_id=identity).first()
