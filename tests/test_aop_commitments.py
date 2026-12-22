@@ -489,3 +489,26 @@ def test_old_activity_edit_cannot_remove_or_restore_goal_links(app, client):
     assert not linked_goal_ids(event) and event.title == 'Upcoming'
     assert client.post(edit_url(), headers=headers, data=dict(fields, aop_goal_ids=goal.id)).status_code == 200
     assert linked_goal_ids(event) == [str(goal.id)]
+
+
+def test_goal_revision_rejects_missing_invalid_and_commitment_ids(app, client):
+    director = _create_user(app, email='revise-director@test.com', role='director', campus_id=1)
+    coordinator = _create_user(app, email='revise-campus@test.com', role='coordinator', campus_id=1)
+    _login_as(client, director)
+    goal = publish(client)
+    _login_as(client, coordinator)
+    submit(client, goal, '2')
+    child = AnnualTarget.query.filter_by(director_target_id=goal.id).one()
+    _login_as(client, director)
+    base = '/annual-goals/proposals/new'
+    path = f'{base}?target_id={goal.id}'
+    form = client.get(path)
+    data = dict(values(), target_value=15, action='publish', version=hidden(form, 'version'),
+                target_version=hidden(form, 'target_version'))
+    for query in ('', '?target_id=bad', '?target_id=0', f'?target_id={child.id}',
+                  f'?target_id={goal.id}&target_id={child.id}'):
+        assert client.post(base + query, data=data).status_code in (400, 409)
+    assert AnnualTarget.query.filter_by(workflow_kind='director_goal').count() == 1
+    assert goal.target_value == 10 and child.target_value == 2
+    assert client.post(path, data=data).status_code == 302
+    assert goal.target_value == 15 and child.target_value == 2

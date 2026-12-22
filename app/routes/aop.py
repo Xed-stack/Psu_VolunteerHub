@@ -133,8 +133,19 @@ def edit_goal(proposal_id=None):
     proposal = db.get_or_404(AnnualGoalProposal, proposal_id) if proposal_id else None
     if proposal and (proposal.workflow_kind != 'director_goal' or proposal.campus_id is not None):
         abort(409, description='Historical AOP records are read-only.')
-    target_id = proposal.published_target_id if proposal else request.args.get('target_id', type=int)
+    target_id = proposal.published_target_id if proposal else None
+    if 'target_id' in request.args:
+        requested_id = request.args.get('target_id', type=int)
+        if (len(request.args.getlist('target_id')) != 1 or not requested_id
+                or not 0 < requested_id < 2**63 or (proposal and requested_id != target_id)):
+            abort(400, description='Choose a valid annual goal to revise.')
+        target_id = requested_id
+    if request.method == 'POST' and not target_id and (
+            request.form.get('target_version') or (not proposal and request.form.get('version'))):
+        abort(409, description='Reopen the original goal before saving the revision.')
     target = goal_record(target_id) if target_id else None
+    if target and target.id != target_id:
+        abort(400, description='Select the university goal to revise it.')
     if target and not proposal:
         proposal = AnnualGoalProposal.query.filter_by(published_target_id=target.id,
                                                       workflow_kind='director_goal').one()
