@@ -62,8 +62,9 @@ def _live_campuses(campuses):
 
 
 def _historical_filters():
+    from app.services.historical_reports import historical_campus
     return {
-        'campus_id': request.args.get('campus_id', type=int),
+        'campus_id': historical_campus(request.args),
         'start_year': request.args.get('start_year', type=int),
         'end_year': request.args.get('end_year', type=int),
         'activity_type': request.args.get('activity_type', '').strip() or None,

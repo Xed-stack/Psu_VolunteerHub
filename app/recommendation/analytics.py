@@ -70,14 +70,15 @@ class AnalyticsAggregator:
         to zero, then order units by participations descending. A person can
         contribute to several activity totals; these are not unique-person counts.
         """
+        from app.services.historical_reports import campus_unit
         query = db.session.query(
-            HistoricalActivity.unit_name,
+            Campus.name, HistoricalActivity.unit_name,
             db.func.count(HistoricalActivity.id),
             db.func.sum(HistoricalActivity.volunteer_count),
             db.func.sum(db.case((db.or_(
                 HistoricalActivity.year_conducted.is_(None),
                 HistoricalActivity.volunteer_count.is_(None)), 1), else_=0)),
-        )
+        ).outerjoin(Campus, HistoricalActivity.campus_id == Campus.id)
         if campus_id:
             query = query.filter(HistoricalActivity.campus_id == campus_id)
         if start_year:
@@ -86,13 +87,13 @@ class AnalyticsAggregator:
             query = query.filter(HistoricalActivity.year_conducted <= end_year)
         if activity_type:
             query = query.filter(HistoricalActivity.activity_type == activity_type)
-        rows = query.group_by(HistoricalActivity.unit_name).all()
+        rows = query.group_by(HistoricalActivity.campus_id, Campus.name, HistoricalActivity.unit_name).all()
         results = [{
-            'campus': unit,
+            'campus': campus_unit(campus, unit),
             'activities': int(activities),
             'participations': int(participations or 0),
             'incomplete_records': int(incomplete or 0),
-        } for unit, activities, participations, incomplete in rows]
+        } for campus, unit, activities, participations, incomplete in rows]
         results.sort(key=lambda row: row['participations'], reverse=True)
         return results
 

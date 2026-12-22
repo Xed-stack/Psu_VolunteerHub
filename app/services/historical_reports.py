@@ -10,9 +10,25 @@ from app.models.event import HistoricalActivity, Campus
 from app.reports import csv_safe
 
 
+def campus_unit(campus, unit):
+    if not campus or unit.casefold() == campus.casefold():
+        return unit
+    return f'{campus} / {unit}'
+
+
+def historical_campus(args):
+    values = args.getlist('campus_id')
+    if not values or values == ['']:
+        return None
+    campus = args.get('campus_id', type=int)
+    if len(values) != 1 or not campus or not 0 < campus < 2**63 or not db.session.get(Campus, campus):
+        abort(400, description='Choose a valid campus.')
+    return campus
+
+
 def historical_scope(args,user):
     query = HistoricalActivity.query
-    campus = user.campus_id if user.role == 'coordinator' else args.get('campus_id',type=int)
+    campus = user.campus_id if user.role == 'coordinator' else historical_campus(args)
     if user.role == 'coordinator' and not campus:
         abort(403)
     if campus:
@@ -37,9 +53,13 @@ def historical_scope(args,user):
     if search:
         query = query.filter(or_(HistoricalActivity.title.icontains(search,autoescape=True),
                                  HistoricalActivity.unit_name.icontains(search,autoescape=True)))
-    chart = [dict(name=name,count=count,known=known,missing=records-known) for name,count,known,records in query.with_entities(
-        HistoricalActivity.unit_name,func.sum(HistoricalActivity.volunteer_count),func.count(HistoricalActivity.volunteer_count),
-        func.count(HistoricalActivity.id)).group_by(HistoricalActivity.unit_name).order_by(HistoricalActivity.unit_name)]
+    groups = query.outerjoin(Campus, HistoricalActivity.campus_id == Campus.id).with_entities(
+        Campus.name, HistoricalActivity.unit_name, func.sum(HistoricalActivity.volunteer_count),
+        func.count(HistoricalActivity.volunteer_count), func.count(HistoricalActivity.id)
+    ).group_by(HistoricalActivity.campus_id, Campus.name, HistoricalActivity.unit_name
+    ).order_by(Campus.name, HistoricalActivity.unit_name)
+    chart = [dict(name=campus_unit(campus, unit), count=count, known=known, missing=records-known)
+             for campus, unit, count, known, records in groups]
     return query.order_by(HistoricalActivity.year_conducted.desc(),HistoricalActivity.title,HistoricalActivity.id),chart,types
 
 
@@ -48,7 +68,7 @@ def export_historical(format,args,user):
         abort(404)
     query, chart, _ = historical_scope(args,user)
     headers = ['Activity','Campus / unit','Year','Activity type','Reported participations','Source document','Source page']
-    values = [[r.title,r.unit_name,r.year_conducted or 'Unknown',r.activity_type or 'Not recorded',
+    values = [[r.title,campus_unit(r.campus.name if r.campus else None, r.unit_name),r.year_conducted or 'Unknown',r.activity_type or 'Not recorded',
                r.volunteer_count if r.volunteer_count is not None else 'Unknown',r.source_document,r.source_page] for r in query]
     campus_id = user.campus_id if user.role == 'coordinator' else args.get('campus_id',type=int)
     campus = db.session.get(Campus,campus_id) if campus_id else None

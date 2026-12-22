@@ -610,3 +610,20 @@ def test_annual_correction_requires_current_quarterly_coverage(app):
     revision = HubReport.query.filter_by(replaces_id=annual.id).one()
     assert client.post(f'{path}{revision.id}/endorse', headers=headers).status_code == 409
     assert revision.status == 'draft' and annual.status == 'returned'
+
+
+def test_history_separates_same_named_units_and_rejects_invalid_campus(app):
+    from app.models.event import HistoricalActivity
+
+    for i, key in enumerate(('campus_a', 'campus_b')):
+        db.session.add(HistoricalActivity(source_key=f'history-{i}', source_document='Annual',
+            source_page=1, source_row=i+1, unit_name='Engineering', campus_id=app.extra[key],
+            title='Service', volunteer_count=20+i, year_conducted=2025))
+    db.session.commit()
+    client = login(app.test_client(), app, 'director')
+    for url in ('/workspace/reports/historical/export/csv', '/reports/campus.csv'):
+        response = client.get(url + '?start_year=2025&end_year=2025')
+        assert response.status_code == 200
+        assert b'Lingayen / Engineering' in response.data and b'Urdaneta / Engineering' in response.data
+        for invalid in ('bad', '0', '999999', '1&campus_id=2'):
+            assert client.get(url + '?campus_id=' + invalid).status_code == 400
