@@ -112,7 +112,13 @@ def validate_endorsement_forms(report):
         missing = [FORM_LABELS[kind] for kind in FORM_KINDS if kind not in statuses]
         if missing:
             raise ValueError('Record a form decision for ' + ', '.join(missing) + '.')
-    return validate_form_statuses(statuses, require_reason=report.scope == 'quarterly')
+    from app.services.hub_documents import private_file
+    validate_form_statuses(statuses, require_reason=report.scope == 'quarterly')
+    if report.scope == 'quarterly':
+        for kind, form in statuses.items():
+            if form['status'] == 'required' and not private_file(form['document'].get('path')):
+                raise ValueError(f'{FORM_LABELS[kind]} is unavailable. Attach the file again before endorsement.')
+    return statuses
 
 
 def validate_form_statuses(statuses, require_reason=False):
@@ -194,6 +200,28 @@ def report_corrections(report):
     return gaps
 
 
+def _required_file_gap(decision, verifying_batch):
+    from app.services.hub_documents import private_file
+
+    doc = decision.document or {}
+    kind = decision.kind
+    if not doc:
+        return f'{kind}: required form has no document'
+    if doc.get('correction_requested_at'):
+        return None  # Already listed by correction_gaps.
+    if doc.get('milestone_id'):
+        upload = db.session.get(Milestone, doc['milestone_id'])
+        if (not upload or upload.event_id != decision.activity_id or upload.category != kind
+                or not private_file(upload.upload_path, 'milestones')):
+            return f'{kind}: the uploaded file is unavailable'
+    elif not private_file(doc.get('path')):
+        return f'{kind}: the attached file is unavailable'
+    if (kind in POST_ACTIVITY_FORMS and not doc.get('verified_at') and not verifying_batch
+            and not doc.get('replaces_milestone_id')):
+        return f'{kind}: verify the uploaded file'
+    return None
+
+
 def evidence_gaps(event_id, *, corrections_only=False, verifying_terminal=False):
     """List missing evidence. Coordinator decisions take priority over legacy uploads."""
     decisions = ActivityEvidenceDecision.query.filter_by(activity_id=event_id).filter(
@@ -208,8 +236,7 @@ def evidence_gaps(event_id, *, corrections_only=False, verifying_terminal=False)
         gaps.append('Terminal report not applicable needs a reason')
     required = [row for row in decisions if row.status == 'required']
     if required:
-        gaps.extend(f'{row.kind}: required form has no document' for row in required
-                    if not row.document)
+        gaps.extend(gap for row in required if (gap := _required_file_gap(row, verifying_terminal)))
     elif not evidence_count(event_id):
         gaps.append('No supporting evidence file recorded')
     return gaps
@@ -377,6 +404,7 @@ def draft_inputs(report):
         ActivityEvidenceDecision.activity_id.in_(ids)).all()}
     files, plans, plan_sources = {}, {}, {}
     for event in events:
+        reference = tracking.reference_for_activity(event.id)
         proposal = event.proposal_document or {}
         if event.proposal_record:
             source = proposal.get('path') or event.id
@@ -402,7 +430,7 @@ def draft_inputs(report):
                 continue
             if path and name and name.lower().endswith(('.pdf', '.docx')):
                 files.setdefault(kind, {})[key] = dict(activity_id=event.id, path=path,
-                    name=name, label=f'{event.title} · {name}')
+                    name=name, label=f'{event.title} · {reference} · {event.date:%d %b %Y} · {name}')
     expected = {}
     if events and all(event.proposal_record for event in events):
         for key, field in [('beneficiaries', 'beneficiary_count'), ('volunteers', 'volunteer_count')]:

@@ -67,7 +67,7 @@ def make_event(app, title='Quarter activity', campus_id=None):
                              uploaded_by_id=app.extra['users']['coordinator_a']))
     db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind='terminal_report',
         status='required', reason='Completed activity report',
-        document={'name': 'evidence.pdf', 'path': 'proposals/evidence.pdf'}))
+        document={'name': 'evidence.pdf', 'path': 'proposals/evidence.pdf', 'verified_at': '2026-11-12T08:00:00'}))
     registration = Registration(event_id=event.id,
                                 user_id=app.extra['users']['volunteer'], status='completed')
     db.session.add(registration)
@@ -464,8 +464,8 @@ def test_verify_terminal_and_create_private_quarterly_draft(app):
     selected = client.get(path).get_json()['selected']
     assert selected['terminal_report_suggestion'] == suggestion
     assert {item['id']: item['label'] for item in selected['reuse_options']['terminal_report']} == {
-        suggestion: f'{event.title} · {row.filename}',
-        f'milestone-{other_upload.id}': f'{other.title} · {other_upload.filename}',
+        suggestion: f'{event.title} · Legacy activity {event.id} · {event.date:%d %b %Y} · {row.filename}',
+        f'milestone-{other_upload.id}': f'{other.title} · Legacy activity {other.id} · {other.date:%d %b %Y} · {other_upload.filename}',
     }
     assert client.post(verify, data=payload).status_code == 409
     assert HubReport.query.count() == 1
@@ -496,6 +496,7 @@ def test_verify_terminal_and_create_private_quarterly_draft(app):
 
 def test_verify_and_create_requires_eligible_activity_and_unused_quarter(app):
     event = make_event(app)
+    ActivityEvidenceDecision.query.filter_by(activity_id=event.id).one().document = {'name': 'terminal.pdf'}
     row = Milestone.query.filter_by(event_id=event.id).one()
     row.upload_path = 'milestones/terminal.pdf'
     file = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / row.upload_path
@@ -736,6 +737,13 @@ def test_endorsement_rechecks_required_documents_and_freezes_endorsed_identity(a
         assert rejected.status_code == 409
         assert report.status == 'draft' and not report.frozen
 
+        report.form_statuses = {**report.form_statuses, 'terminal_report': {
+            'status': 'required', 'reason': 'Campus report',
+            'document': {'name': 'terminal.pdf', 'path': 'unavailable.pdf'}}}
+        db.session.commit()
+        assert coordinator.post(f'/hub/reports/{report.id}/endorse').status_code == 409
+        assert report.status == 'draft' and not report.frozen
+
         report.form_statuses = {**report.form_statuses, 'terminal_report': {'status': 'required', 'reason': 'Campus report',
             'document': {'name': 'evidence.pdf', 'path': 'evidence.pdf'}}}
         db.session.commit()
@@ -861,3 +869,30 @@ def test_unendorsed_evidence_hidden_from_director(app):
         assert director.get(f'/hub/documents/view/{token}').status_code == 403
         coordinator = login(app.test_client(), app, 'coordinator_a')
         assert coordinator.get(f'/hub/documents/view/{token}').status_code == 200
+
+
+def test_matching_session_names_require_separate_verified_files(app):
+    a, b = make_event(app), make_event(app)
+    report = make_report(app, events=[a, b])
+    client = login(app.test_client(), app, 'coordinator_a')
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'milestones'
+    folder.mkdir(exist_ok=True)
+    for event in (a, b):
+        upload = Milestone.query.filter_by(event_id=event.id).one()
+        upload.upload_path = f'milestones/{event.id}.pdf'
+        (folder / f'{event.id}.pdf').write_bytes(b'%PDF-1.4 example')
+        decision = ActivityEvidenceDecision.query.filter_by(activity_id=event.id).one()
+        decision.document = dict(milestone_id=upload.id, name=upload.filename)
+        db.session.commit()
+        assert event not in reports.eligible_activities(event.campus_id, 2026, 4)
+        assert client.post(f'/hub/reports/{report.id}/endorse').status_code == 409
+        assert client.post(f'/workspace/activities/{event.id}/documents/verify', data={
+            'kind': 'terminal_report', 'milestone_id': upload.id}).status_code == 302
+    choices = reports.draft_inputs(report)[0]['terminal_report']
+    assert len({option['label'] for option in choices.values()}) == 2
+    assert all('Nov 2026' in option['label'] for option in choices.values())
+    upload.upload_path = 'milestones/missing.pdf'
+    db.session.commit()
+    assert not reports.evidence_gaps(a.id) and reports.evidence_gaps(b.id)
+    assert client.post(f'/hub/reports/{report.id}/endorse').status_code == 409
+    assert not report.frozen and report.status == 'draft'
