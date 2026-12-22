@@ -88,14 +88,14 @@ def index():
         cards = [dict(goal=goal, university=aop.progress(goal, children),
                   campus=aop.progress(goal, children, campus_id) if campus_id else None)
              for goal in parents]
-    drafts = AnnualGoalProposal.query.filter(AnnualGoalProposal.workflow_kind != 'legacy')
-    if current_user.role == 'coordinator':
-        drafts = drafts.filter_by(campus_id=current_user.campus_id)
-    else:
-        drafts = drafts.filter_by(campus_id=None)
-    drafts = drafts.filter_by(status='draft').order_by(AnnualGoalProposal.created_at.desc()).all()
-    if current_user.role == 'admin':
-        drafts = []
+    drafts = []
+    if current_user.role == 'director':
+        drafts = aop.director_drafts(year)
+    elif current_user.role == 'coordinator':
+        drafts = AnnualGoalProposal.query.filter_by(
+            workflow_kind='campus_commitment', status='draft', campus_id=current_user.campus_id
+        ).filter(AnnualGoalProposal.director_target_id.in_([goal.id for goal in parents])
+        ).order_by(AnnualGoalProposal.created_at.desc()).all()
     page = max(1, request.args.get('page', 1, type=int))
     pages = max(1, (len(cards)+9)//10)
     page = min(page, pages)

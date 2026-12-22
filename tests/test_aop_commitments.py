@@ -359,3 +359,19 @@ def test_retired_shared_evidence_preserves_aop_history_without_conversion(app, c
     _login_as(client,director)
     response=client.get(f'/annual-goals/targets/{original.id}')
     assert response.status_code==200 and b'Retained Shared Evidence' in response.data
+
+
+def test_director_goal_drafts_only_resume_in_selected_year(app, client):
+    director = _create_user(app, email='year-drafts@test.com', role='director', campus_id=1)
+    _login_as(client, director)
+    for year in (2024, 2025):
+        data = dict(values(), year=year, title=f'Draft {year}', action='save',
+                    start_date=f'{year}-01-01', end_date=f'{year}-12-31')
+        assert client.post('/annual-goals/proposals/new', data=data).status_code == 302
+    for year in (2024, 2025):
+        path = f'/api/v1/workspaces/staff/aop?year={year}'
+        draft, = client.get(path).json['goal_drafts']
+        assert draft['title'] == f'Draft {year}' and f'year={year}' in draft['url']
+        resume = path + f"&goal_draft={draft['id']}"
+        assert client.get(resume).json['goal_editor']['values']['year'] == year
+        assert client.get(resume.replace(f'year={year}', 'year=2023')).status_code == 404

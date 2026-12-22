@@ -101,6 +101,13 @@ def notifications(goal, text, *, directors=False):
                json.dumps(dict(goal_id=goal.id, text=text)), notification_type='aop_goal', commit=False)
 
 
+def director_drafts(year):
+    drafts = AnnualGoalProposal.query.filter_by(
+        workflow_kind='director_goal', status='draft', campus_id=None
+    ).order_by(AnnualGoalProposal.created_at.desc())
+    return [draft for draft in drafts if str(draft.payload.get('year')) == str(year)]
+
+
 def goals(year):
     return AnnualTarget.query.join(AnnualIndicator).join(AnnualPlan).filter(
         AnnualTarget.workflow_kind == 'director_goal', AnnualTarget.is_active.is_(True),

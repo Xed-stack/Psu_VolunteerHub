@@ -147,8 +147,7 @@ def aop_workspace():
     editor = None
     drafts = []
     if current_user.role == 'director':
-        draft_rows = AnnualGoalProposal.query.filter_by(workflow_kind='director_goal',
-            status='draft', campus_id=None).order_by(AnnualGoalProposal.created_at.desc()).all()
+        draft_rows = aop_goals.director_drafts(year)
         drafts = [dict(id=item.id, title=item.payload.get('title') or 'Untitled goal',
             url=url_for('goals.workspace', year=year, goal_draft=item.id)) for item in draft_rows]
         requested_draft = request.args.get('goal_draft', type=int)
