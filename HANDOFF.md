@@ -1,5 +1,88 @@
 # PSU Volunteer Hub — Continuation Handoff
 
+## Current handoff, 23 December 2026
+
+### Resume here
+
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at `66c4aac8` after
+the masterlist and activity posting fixes. Deployment was not verified.
+Resume with **Batch 70** (capacity and stale edits), then **Batch 71** (venue
+changes). Both remain proposed. The pre-existing local `AGENTS.md` edit is unrelated.
+
+Batch 68 (`ecefbd0e`) rejects stale signup and withdrawal forms after schedule,
+deadline or registration changes. Batch 69 (`e2ebcd40`) notifies registered
+volunteers of withdrawal deadline changes.
+
+Keep the existing desktop style and three roles (Director, Coordinator,
+Volunteer). Departments submit by link without a separate account.
+
+1. Director opens the university annual call.
+2. Coordinator opens the campus call.
+3. Departments submit proposed activities.
+4. Coordinator includes accepted proposals in the campus masterlist and sends it for approval.
+5. Director confirms the masterlist once.
+6. Coordinator creates activities from approved proposals.
+
+### Published fixes — Masterlist approval and activity posting (`66c4aac8`)
+
+- Director approval forms mark required evidence with a red asterisk and explain
+  what to attach. A brief toast and persistent “Approval saved” label confirm
+  the save. Saving evidence alone leaves the masterlist awaiting confirmation.
+- Reviewed History now includes existing workflow actions for masterlists and
+  proposal revisions that reached the Director, even when finding reviews are
+  disabled. Campus-only drafts stay private. The annual call table distinguishes
+  missing campus commitments from approval state and revision coverage.
+- The Director’s annual call and Coordinator’s endorsed masterlist refresh on
+  return to a clean tab. Confirmed progress shows activity preparation available.
+- Save draft shows saving and saved states. An approved office outside the campus
+  department list stays linked to the proposal without blocking review through
+  an invalid department default. More activity settings has a reversible arrow.
+  An optional location no longer appears as a failed publication check.
+- 71 distinct targeted tests passed across runs, including regressions in
+  [masterlist review](tests/test_simple_hub.py) and [activity posting](tests/test_simple_hub_activities.py).
+  TypeScript and the React build passed. An isolated Lingayen walkthrough
+  verified evidence feedback, refreshed coverage, history, confirmed progress,
+  draft reopening, private review and publication. A test volunteer registered
+  successfully through the Flask test client. The settings toggle was checked
+  by keyboard at 390 px. No full-suite rerun or live-data verification was done.
+
+### Batch 70 proposed — Capacity and stale edits
+
+- A one-slot activity had one withdrawn volunteer and one confirmed replacement.
+  Saving just a venue correction returned 400 because the edit route counted
+  both rows. Use the same occupied-slot rule as signup (confirmed and completed).
+  Preserve withdrawal history and reject capacity below actual occupancy.
+- An older edit form successfully restored Hall A after Hall C was saved.
+  Check the original editable values on save, including venue. Preserve the
+  newer edit and prompt for a reload when a form is stale.
+
+Start with [Coordinator edits](app/routes/coordinator.py), [roster capacity](app/services/roster_identity.py)
+and [activity versions](app/services/activity_workflow.py).
+
+### Batch 71 proposed — Venue changes
+
+- A volunteer reviewed Hall A and was confirmed after the venue changed to Hall B.
+  Include the venue in the [signup review](app/routes/events.py) and require
+  a fresh review when it changes.
+- A move to Hall C sent no in-app notice to the confirmed volunteer. Notify
+  pending and confirmed account holders of the old and new venues. Combine
+  simultaneous schedule and venue changes in one notice. Skip unchanged saves.
+
+### Verification and next checks
+
+- Batches 68–69 passed 42 distinct targeted checks and a 1366 × 768 desktop
+  walkthrough using isolated Lingayen and Urdaneta data for 2026–2028.
+  The walkthrough used seeded reports and some authenticated API requests.
+- The subsequent audit passed nine checks covering approval, campus access,
+  multiple activities, report deduplication, exports and commitments. The local
+  `instance/impact69_check.py` probe reproduced all four defects. It prints
+  observations, so a passing probe does not establish that the defects are fixed.
+- Add regression assertions in `tests/test_coordinator_activities_refined.py`
+  and `tests/test_volunteer_journey.py`. Retest with two edit tabs, a withdrawn
+  volunteer, a replacement and a second campus. Repeat the desktop walkthrough.
+  Keep private forms and local QA files out of commits. The older full-suite
+  results below are historical. No full-suite rerun was performed for this audit.
+
 ## Current handoff, 18 December 2026
 
 ### Resume here
