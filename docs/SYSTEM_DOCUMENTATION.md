@@ -406,15 +406,13 @@ Database/             Database setup documentation
 ### Installation
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:DATABASE_URL="sqlite:///psu_local.db"
-$env:FLASK_APP="app:create_app"
-flask run --port 5000
+.\setup-windows.cmd
 ```
 
-Use MySQL/MariaDB and a dedicated application account for shared deployment.
+Run from the project root with Python and Node.js installed. See the
+[Windows setup guide](../README.md#one-command-windows-setup-sqlite) for
+requirements and database reuse. Use MySQL/MariaDB and a dedicated application
+account for shared deployment.
 
 ### Environment configuration
 

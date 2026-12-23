@@ -1,4 +1,4 @@
-"""Production startup must never initialize schema, demo accounts or events."""
+"""Local and production launchers must use their intended database lifecycle."""
 import runpy
 from pathlib import Path
 
@@ -56,10 +56,14 @@ def test_wsgi_always_selects_production(monkeypatch):
     assert calls == ['production'] and result['app'] is sentinel
 
 
-def test_direct_production_launch_refuses_development_server(monkeypatch, production_settings):
+def test_flask_cli_loads_package_factory(monkeypatch, production_settings):
+    from flask.cli import ScriptInfo
+
     monkeypatch.setenv('APP_ENV', 'production')
-    with pytest.raises(SystemExit, match='production WSGI'):
-        runpy.run_path(str(Path(__file__).resolve().parents[1] / 'app.py'), run_name='__main__')
+    instance = ScriptInfo(app_import_path='app:create_app').load_app()
+    assert instance.config['APP_ENV'] == 'production'
+    assert not instance.debug
+    assert 'seed-2026' in instance.cli.commands
 
 
 def test_development_keeps_local_demo_initialization(monkeypatch):
@@ -70,6 +74,25 @@ def test_development_keeps_local_demo_initialization(monkeypatch):
     with instance.app_context():
         assert application.User.query.count() == 6
         assert application.Event.query.count() == 9
+
+
+def test_windows_seed_builds_four_quarters_and_refuses_reseed(monkeypatch, tmp_path):
+    from app.models.simple_hub import ConsolidatedReport
+
+    database = tmp_path / 'demo.db'
+    monkeypatch.setattr(DevelopmentConfig, 'SQLALCHEMY_DATABASE_URI', 'sqlite:///' + database.as_posix())
+    monkeypatch.setattr(DevelopmentConfig, 'PRIVATE_UPLOAD_FOLDER', str(tmp_path / 'private'))
+    instance = application.create_app('development')
+    runner = instance.test_cli_runner()
+    args = ['seed-2026', '--database', str(database), '--yes']
+    result = runner.invoke(args=args)
+    assert result.exit_code == 0, result.exception or result.output
+    with instance.app_context():
+        reports = ConsolidatedReport.query.filter_by(year=2026, status='endorsed').all()
+        assert sorted(row.quarter for row in reports) == [1, 2, 3, 4]
+        assert all(row.selected_report_ids for row in reports)
+    repeat = runner.invoke(args=args)
+    assert repeat.exit_code != 0 and 'already exist' in repeat.output
 
 
 @pytest.mark.parametrize('code', [2002, 2003, 2006, 2013])

@@ -65,14 +65,14 @@ Use the existing deployment's Flask entry point/configuration; a development
 example is:
 
 ```powershell
-.venv/Scripts/python.exe -m flask --app app.py migrate-aop-commitments --database EXACT_DATABASE_NAME
+.venv/Scripts/python.exe -m flask --app app:create_app migrate-aop-commitments --database EXACT_DATABASE_NAME
 ```
 
 The default is a read-only dry run. It lists schema changes and archive row counts.
 There is deliberately no implicit apply. Only after a separately authorized review:
 
 ```powershell
-.venv/Scripts/python.exe -m flask --app app.py migrate-aop-commitments --database EXACT_DATABASE_NAME --apply
+.venv/Scripts/python.exe -m flask --app app:create_app migrate-aop-commitments --database EXACT_DATABASE_NAME --apply
 ```
 
 The upgrade requires the existing annual workflow schema and exact configured

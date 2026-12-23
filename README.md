@@ -15,6 +15,10 @@ goals and a full 2026 activity year, use the
 
 ## Load the 2026 dataset
 
+On Windows, use [one-command setup](#one-command-windows-setup-sqlite) for
+both the first launch and later starts. The manual commands below are for
+developers with dependencies and frontend assets already installed.
+
 `seed-2026` builds a complete 2026 cycle on an empty database: staff and
 volunteer accounts, the released annual call with campus commitments,
 proposals, masterlists with approval records, activities with attendance and
@@ -31,8 +35,8 @@ configured URL and `--database` must point at the same absolute path:
 
 ```bash
 DB="$(pwd)/instance/seed-2026.db"
-DATABASE_URL="sqlite:///$DB" python -m flask --app app.py seed-2026 --database "$DB" --yes
-DATABASE_URL="sqlite:///$DB" python -m flask --app app.py run
+DATABASE_URL="sqlite:///$DB" python -m flask --app app:create_app seed-2026 --database "$DB" --yes
+DATABASE_URL="sqlite:///$DB" python -m flask --app app:create_app run
 ```
 
 Sign in with `director@psu.edu`, a campus coordinator such as
@@ -114,64 +118,33 @@ On a new Windows machine, from the project root:
 .\setup-windows.cmd
 ```
 
-This creates `.venv`, installs `requirements.txt`, builds the React assets when
-Node.js is available, seeds `instance\seed-2026.db`, and starts the server at
-`http://127.0.0.1:5000`. Sign in with `director@psu.edu` / `password`.
-The app uses that local SQLite database and does not need the Railway/hosted
-service or a local MySQL server. First-time setup needs internet access only to
-download missing Python or npm packages; later runs reuse installed packages.
-Each run moves the existing local database to a timestamped backup and reseeds
-a fresh copy.
+Use the same command each time. It prepares `.venv`, installs missing
+dependencies, builds the React workspaces and opens the local server at
+`http://127.0.0.1:5000`. Use `Ctrl+C` to stop it. Pass `-Port 5001` to use
+port 5001 instead.
 
-Options: `-Port 5001`, `-Database path\to\file.db`, `-SkipFrontend`,
-`-SkipServer`. Without Node.js
-the server still starts, but staff React pages return 503 until the Vite build
-is run.
-
-To pull these changes onto another Windows laptop, use CMD from the repository:
-
-```bat
-git switch New-Flow
-git pull origin New-Flow
-setup-windows.cmd
-```
-
-Python and a supported Node.js installation must be on PATH. Git does not copy
-`.venv`, `node_modules`, local databases, or private uploads; setup installs/builds
-the dependencies and creates the local 2026 dataset. Manually uploaded files and
-existing database changes require their own transfer if they must be retained.
-
-After initial setup, start with the existing local database without resetting it:
-
-```bat
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
-```
-
-The CMD wrapper always passes `-Reset`; the PowerShell command above does not.
-
-### PowerShell with MySQL
+For another Windows computer, install Python 3.11, Node.js 22.12+ and Git.
+Open PowerShell and run:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:DATABASE_URL="mysql+pymysql://root:@localhost/psu_volunteer_hub"
-$env:FLASK_APP="app:create_app"
-flask run --port 5000
+git clone --branch New-Flow https://github.com/Xed-stack/Psu_VolunteerHub.git
+Set-Location Psu_VolunteerHub
+.\setup-windows.cmd
 ```
 
-Open `http://127.0.0.1:5000`.
+First setup needs internet access for packages. The launcher creates
+`instance\seed-2026.db` if missing and reuses it on later starts. Use
+`director@psu.edu`, `coordinator@psu.edu` or `student@psu.edu` with
+`password` on a newly seeded local database. No MySQL or Railway account
+is required. A clone does not include another computer's database or uploads.
 
-### Self-contained SQLite development setup
+Use `-Database path\to\file.db` for a separate local dataset. Only use
+`-Reset` to deliberately move the existing database to a timestamped backup
+and seed a fresh one. `-SkipServer` prepares the project without starting it.
+Use `-SkipFrontend` only when the current React assets are already built.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:DATABASE_URL="sqlite:///psu_local.db"
-$env:FLASK_APP="app:create_app"
-flask run --port 5000
-```
+The Windows launcher calls Flask's `app:create_app` factory. The isolated
+2025 report QA fixture is separate from the running Hub.
 
 For production, set a non-default `SECRET_KEY` and a MySQL `DATABASE_URL`. Do not commit either value.
 
@@ -203,10 +176,9 @@ not a complete HTTPS deployment; keep the WSGI port private behind the proxy.
   through an approved provisioning procedure before serving requests. Existing
   accounts and data are not deleted or repaired by this startup change.
 - `APP_ENV=production` also selects production for the default factory used by
-  Flask CLI and `app.py`; explicit factory arguments take precedence. Unknown
+  Flask CLI. Explicit factory arguments take precedence. Unknown
   environment names fail instead of falling back to development.
-- `python app.py` is development-only and refuses to run with production settings.
-  Local development defaults and explicit `create_app('testing')` keep their
+- Local development defaults and explicit `create_app('testing')` keep their
   existing initialization behavior. Demo commands remain explicit operator actions,
   not production startup steps.
 - For any new deployment, verify provisioning, HTTPS, persistent uploads, email

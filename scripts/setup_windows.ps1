@@ -3,8 +3,8 @@
     One-command Windows setup for PSU Volunteer Hub.
 
 .DESCRIPTION
-    Creates .venv, installs requirements.txt, builds the React assets when
-    Node.js is available, seeds a fresh 2026 SQLite database and starts the
+    Creates .venv, installs requirements.txt, builds the React assets,
+    seeds the 2026 SQLite database on first use and starts the
     development server on http://127.0.0.1:5000.
 
 .PARAMETER Port
@@ -131,13 +131,16 @@ if (-not $pythonDependenciesReady) {
 
 # --- Front-end assets -----------------------------------------------------
 if (-not $SkipFrontend) {
-    $npm = Get-Command npm -ErrorAction SilentlyContinue
+    $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
     if (-not $npm) {
         Stop-Setup "Node.js/npm was not found. The staff React workspaces require Node.js 20.19+ (or 22.12+). Install Node.js, reopen this window, and run setup-windows.cmd again."
     } else {
         $nodeVersion = ""
         try { $nodeVersion = (& node --version).Trim() } catch { $nodeVersion = "unknown" }
-        if ($nodeVersion -notmatch '^v(20\.(19|[2-9]\d|[1-9]\d{2,})|2[2-9]\.|[3-9]\d\.)') {
+        if ($nodeVersion -notmatch '^v(\d+)\.(\d+)\.\d+$' -or
+            -not (([int]$Matches[1] -eq 20 -and [int]$Matches[2] -ge 19) -or
+                  ([int]$Matches[1] -eq 22 -and [int]$Matches[2] -ge 12) -or
+                  [int]$Matches[1] -gt 22)) {
             Stop-Setup "Node.js $nodeVersion found. The staff React workspaces require Node.js 20.19+ or 22.12+. Install a supported version and run setup-windows.cmd again."
         }
         $vite = Join-Path $root "node_modules\.bin\vite.cmd"
@@ -238,7 +241,7 @@ $env:DATABASE_URL = "sqlite:///" + ($dbPath -replace "\\", "/")
 $env:APP_ENV = "development"
 if (-not (Test-Path $dbPath) -or $resetWasRequested) {
     Write-Host "Seeding 2026 data into $dbPath ..."
-    & $venvPython -m flask --app app.py seed-2026 --database $dbPath --yes
+    & $venvPython -m flask --app app:create_app seed-2026 --database $dbPath --yes
     if ($LASTEXITCODE -ne 0) {
         Stop-Setup "Seeding failed. The database file was preserved; use -Reset to move it aside before trying a fresh seed."
     }
@@ -257,5 +260,5 @@ if ($SkipServer) {
     exit 0
 }
 
-& $venvPython -m flask --app app.py run --host 127.0.0.1 --port $Port
+& $venvPython -m flask --app app:create_app run --host 127.0.0.1 --port $Port
 exit $LASTEXITCODE

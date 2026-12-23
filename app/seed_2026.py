@@ -569,10 +569,10 @@ def seed_year_2026(database):
                     evidence_name,
                     [f'Activity: {event.title}', f'Schedule: {start:%d %B %Y}',
                      'Attendance sheet, photo documentation and partner acknowledgment attached.'],
-                    'evidence')
+                    'milestones')
                 milestone = Milestone(
                     event=event, filename=f'{link.reference}-completion-report.pdf',
-                    upload_path='evidence/' + stored_evidence['path'],
+                    upload_path='milestones/' + stored_evidence['path'],
                     category='terminal_report',
                     uploaded_by_id=coordinators[campus.name].id,
                     uploaded_at=start + timedelta(days=2))
@@ -580,7 +580,9 @@ def seed_year_2026(database):
                 db.session.flush()
                 db.session.add(ActivityEvidenceDecision(
                     activity_id=event.id, kind='terminal_report', status='required',
-                    document={'name': milestone.filename, 'milestone_id': milestone.id},
+                    document={'name': milestone.filename, 'milestone_id': milestone.id,
+                              'verified_at': milestone.uploaded_at.isoformat(),
+                              'verified_by_id': milestone.uploaded_by_id},
                     decided_by_id=coordinators[campus.name].id))
         events[campus.name] = campus_events
 
@@ -894,10 +896,10 @@ def _seed_demo_workspaces(year, campuses, coordinators, volunteers, proposals, e
 
         proposal_copy = _store(
             f'Approved activity proposal — {campus.name}',
-            [f'Activity: {example.title}', f'Proposal reference: {proposal.reference}'], 'evidence')
+            [f'Activity: {example.title}', f'Proposal reference: {proposal.reference}'], 'milestones')
         milestone = Milestone(
             event_id=example.id, filename=f'{proposal.reference}-proposal.pdf', category='proposal',
-            upload_path='evidence/' + proposal_copy['path'], uploaded_by_id=coordinator.id,
+            upload_path='milestones/' + proposal_copy['path'], uploaded_by_id=coordinator.id,
             uploaded_at=example.date - timedelta(days=7))
         db.session.add(milestone)
         db.session.flush()
@@ -940,10 +942,10 @@ def _seed_demo_workspaces(year, campuses, coordinators, volunteers, proposals, e
             if month == 11:
                 file = _store('Community reading clinic activity proposal',
                               [f'Proposal reference: {proposal.reference}', f'Activity: {incomplete.title}'],
-                              'evidence')
+                              'milestones')
                 milestone = Milestone(
                     event_id=incomplete.id, filename='community-reading-clinic-proposal.pdf',
-                    category='proposal', upload_path='evidence/' + file['path'],
+                    category='proposal', upload_path='milestones/' + file['path'],
                     uploaded_by_id=coordinator.id, uploaded_at=start - timedelta(days=7))
                 db.session.add(milestone)
                 db.session.flush()
