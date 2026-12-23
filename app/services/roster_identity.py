@@ -10,6 +10,15 @@ def key(value):
     return ' '.join(normalize('NFKC', value or '').split()).casefold()
 
 
+OCCUPIED_STATUSES = ('confirmed', 'completed')
+
+
+def occupied_slots(event_id):
+    return Registration.query.filter(
+        Registration.event_id == event_id, Registration.status.in_(OCCUPIED_STATUSES)
+    ).count()
+
+
 def registration_capacity(event_id, email):
     """Check duplicate emails and occupied slots from the same locked roster."""
     rows = (db.session.query(Registration.status, User.email, ExternalParticipant.email)
@@ -20,7 +29,7 @@ def registration_capacity(event_id, email):
             .with_for_update().all())
     address = key(email)
     duplicate = bool(address) and any(key(user or guest) == address for _, user, guest in rows)
-    occupied = sum(status in ('confirmed', 'completed') for status, _, _ in rows)
+    occupied = sum(status in OCCUPIED_STATUSES for status, _, _ in rows)
     return duplicate, occupied
 
 

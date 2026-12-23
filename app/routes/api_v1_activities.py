@@ -9,6 +9,7 @@ from app.models.user import User
 from app.models.simple_hub import (ApprovalRecord, DepartmentProposal, HubActivityLink,
                                    HubReport, HubReportItem)
 from app.services import hub_reports
+from app.services.roster_identity import occupied_slots
 from app.services.activity_workflow import (schedule_version, attendance_close, attendance_open, attendance_start,
                                            external_registration_open, local_now)
 
@@ -190,7 +191,7 @@ def workspace_activities():
                 readonly_reason=('Cancelled activities cannot be edited.' if status == 'cancelled' else
                     'Started activities cannot be edited. Only upcoming published activities can be edited.'
                     if selected.date <= now else None),
-                registrations=Registration.query.filter_by(event_id=selected.id).count(),
+                registrations=occupied_slots(selected.id),
                 action=url_for('coordinator.edit_activity', event_id=selected.id,
                                aop_version=form['aop_version'], schedule_version=form['schedule_version']),
                 title=selected.title, description=selected.description, date=selected.date.isoformat(),

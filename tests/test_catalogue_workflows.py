@@ -19,8 +19,10 @@ def test_activity_edit_retains_archived_but_rejects_new_archived(client,actors):
     ActivityCategory.query.filter_by(name=event.category).one().is_active=False
     db.session.commit()
     path=f'/coordinator/events/{event.id}/edit'
-    assert b'(Archived)' in client.get(path).data
+    from app.services.activity_workflow import activity_edit_version
+    assert b'(Archived)' in client.get(path + '?resume=1').data
     form=details(event,sdgs);form['required_skills']=[skills[0].name]
+    form['schedule_version'] = activity_edit_version(event)
     assert client.post(path,data=form).status_code==302
     assert not event.required_skills_rel[0].is_active
     form['required_skills']=[skills[1].name]

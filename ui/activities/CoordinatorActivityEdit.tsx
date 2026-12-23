@@ -23,7 +23,7 @@ export function CoordinatorActivityEdit({ data, csrf, reference, status }: {
   const file = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const focusError = useRef(false);
-  const savedKey = `psu-activity-edit:${data.action}`;
+  const savedKey = `psu-activity-edit:${new URL(data.action, location.href).pathname}`;
   const [saved, setSaved] = useState(() => {
     try { const at = Number(sessionStorage.getItem(savedKey)); sessionStorage.removeItem(savedKey); return at > Date.now() - 300000; }
     catch { return false; }
@@ -69,7 +69,7 @@ export function CoordinatorActivityEdit({ data, csrf, reference, status }: {
     });
     if (draft.date && new Date(`${draft.date}+08:00`).getTime() <= Date.now()) result.date = 'Choose a future start date and time (UTC+8).';
     if (draft.end_date && draft.date && draft.end_date <= draft.date) result.end_date = 'End date and time must be later than Start (UTC+8).';
-    if (Number(draft.slots) < (data.registrations || 0)) result.slots = `Volunteer slots cannot be fewer than ${data.registrations} existing registrations.`;
+    if (Number(draft.slots) < (data.registrations || 0)) result.slots = `Enter at least ${data.registrations} volunteer slots.`;
     if (data.sdgs.length && !draft.sdg_ids.length) result.sdg_ids = 'Select at least one Sustainable Development Goal.';
     return result;
   }
@@ -173,7 +173,7 @@ export function CoordinatorActivityEdit({ data, csrf, reference, status }: {
           {field('location', 'Location', input('location'))}
           {field('cancellation_days', 'Withdrawal closes (days before start) *', input('cancellation_days', 'number', { required: true, min: 0, max: 365, step: 1 }), 'Days prior to start date when volunteers may withdraw (0–365).')}
         </div><div className="ae-grid ae-grid--three">
-          {field('slots', 'Volunteer slots *', input('slots', 'number', { required: true, min: Math.max(1, data.registrations || 0), max: data.max_slots, step: 1 }), `Existing registrations: ${data.registrations ?? 0}. Maximum slots: ${data.max_slots}.`)}
+          {field('slots', 'Volunteer slots *', input('slots', 'number', { required: true, min: Math.max(1, data.registrations || 0), max: data.max_slots, step: 1 }), `Occupied slots: ${data.registrations ?? 0}. Maximum slots: ${data.max_slots}.`)}
           {field('target_participants', 'Total participant target', input('target_participants', 'number', { min: 1, step: 1 }), 'Optional. Enter a positive whole number.')}
           {field('expected_partner_participants', 'Expected partner participants', input('expected_partner_participants', 'number', { min: 0, max: 999999999, step: 1, placeholder: 'Optional' }), 'External partner headcount, if applicable.')}
         </div>

@@ -3291,12 +3291,16 @@ class TestCoordinatorEventEditing:
     def test_own_campus_edit_succeeds(self, app, client):
         cid = self._coord(app, 1)
         _login_as(client, cid)
-        resp = client.post('/coordinator/events/1/edit', data={
-            'title': 'Updated Title', 'description': 'Updated desc',
-            'date': '2030-01-01', 'location': 'New Loc',
-            'category': 'Education & Literacy', 'slots': 25,
-            'required_skills': 'Teaching'}, follow_redirects=True)
-        assert resp.status_code == 200
+        path = '/coordinator/events/1/edit'
+        page = parse_html(client.get(path + '?resume=1').text)
+        version = next(node.attrs['value'] for node in page.all('input')
+                       if node.attrs.get('name') == 'schedule_version')
+        event = db.session.get(Event, 1)
+        fields = dict(title='Updated Title', description='Updated desc', location='New Loc',
+                      date=event.date.isoformat(), end_date=(event.date + timedelta(hours=1)).isoformat(),
+                      category=event.category, slots=25)
+        assert b'Reload the activity' in client.post(path, data=fields).data
+        assert client.post(path, data=dict(fields, schedule_version=version)).status_code == 302
         with app.app_context():
             e = db.session.get(Event, 1)
             assert e.title == 'Updated Title'

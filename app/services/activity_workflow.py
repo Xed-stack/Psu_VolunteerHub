@@ -24,6 +24,24 @@ def schedule_version(event):
                          (event.cancellation_deadline or event.date).isoformat()])
 
 
+def activity_edit_version(event):
+    """Keep editable content out of the URL and signup review tokens."""
+    from itsdangerous import Signer
+    from app.services.activity_fields import primary_agency
+
+    audience = event.audience or {}
+    values = [
+        schedule_version(event), event.title, event.description, event.location,
+        event.category, event.slots, event.target_participants, event.conducting_department,
+        primary_agency(event), audience.get('expected_partner_participants'),
+        audience.get('expected_partner_agency_id'), event.cover_image_path,
+        sorted((skill.id, skill.name) for skill in event.required_skills_rel),
+        sorted(goal.id for goal in event.sdgs),
+    ]
+    signer = Signer(current_app.secret_key, salt='activity-edit')
+    return signer.get_signature(json.dumps(values)).decode('ascii')
+
+
 def activity_ended(event, now=None):
     """Older activities without an end time close at their scheduled start."""
     return (now or local_now()) >= (event.end_date or event.date)

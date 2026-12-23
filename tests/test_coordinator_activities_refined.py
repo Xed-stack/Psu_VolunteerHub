@@ -141,6 +141,56 @@ def test_report_handoff_distinguishes_draft_and_frozen_membership(app):
     assert readiness(late)['report_label'] == 'View frozen report'
 
 
+def test_edit_counts_occupied_slots_and_rejects_stale_venue(app):
+    from app.models.event import ExternalParticipant, Registration, SdgGoal
+
+    event = make_event(app, attendance=False)
+    event.date = (local_now() + timedelta(days=14)).replace(second=0, microsecond=0)
+    event.end_date = event.date + timedelta(hours=1)
+    event.location = 'Hall A'
+    event.slots = 1
+    withdrawn = Registration.query.filter_by(event_id=event.id).one()
+    withdrawn.status = 'cancelled'
+    replacement = Registration(event_id=event.id, status='confirmed',
+                               external_participant=ExternalParticipant(id_number='replacement'))
+    waiting = Registration(event_id=event.id, status='pending',
+                           external_participant=ExternalParticipant(id_number='waiting'))
+    db.session.add_all([replacement, waiting])
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}'
+
+    def form():
+        return client.get(url).json['selected']['workflow']['edit']
+
+    def save(action, **changes):
+        fields = dict(title=event.title, description=event.description, category=event.category,
+                      slots=1, location='Hall A', date=event.date.isoformat(),
+                      end_date=event.end_date.isoformat(), aop_goals_present='1',
+                      sdg_ids=[s.id for s in SdgGoal.query.limit(1)])
+        return client.post(action, headers={'Accept': 'application/json'}, data={**fields, **changes})
+
+    original = form()
+    assert original['registrations'] == 1
+    assert save(original['action'], location='Hall C').status_code == 200
+    assert withdrawn.status == 'cancelled' and replacement.status == 'confirmed'
+    stale = save(original['action'], title='Older edit')
+    assert stale.status_code == 400 and 'Reload' in stale.json['error']
+    assert event.location == 'Hall C' and event.title == 'Activity'
+    current = form()
+    assert save(current['action'], location='Hall C', title='Revised').status_code == 200
+    assert save(current['action'], location='Hall C', title='Older edit').status_code == 400
+    assert event.title == 'Revised'
+    event.slots = 2
+    waiting.status = 'completed'
+    db.session.commit()
+    full = form()
+    assert full['registrations'] == 2
+    rejected = save(full['action'])
+    assert rejected.status_code == 400 and '2' in rejected.json['error']
+    assert event.slots == 2 and event.location == 'Hall C'
+
+
 def test_schedule_changes_reject_stale_actions_and_preserve_attendance(app):
     from datetime import datetime
     from app.models.event import Registration, SdgGoal

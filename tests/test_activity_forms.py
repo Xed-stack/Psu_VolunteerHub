@@ -103,8 +103,8 @@ def test_edit_preserves_legacy_policies_acceptances_and_cleared_skills(client,ac
     event.nda_required=True;event.nda_text='Authored NDA';event.nda_version='authored-nda-v1';event.required_skills_rel=skills;event.sdgs=sdgs
     event.audience={'departments':['Historical department'],'volunteer_ids':[actors['volunteer']]}
     accepted=datetime.utcnow();reg=Registration(event_id=event.id,user_id=actors['volunteer'],status='confirmed',policy_accepted_at=accepted,policy_version='authored-policy-v1',nda_accepted_at=accepted,nda_version='authored-nda-v1');db.session.add(reg);db.session.commit()
-    from app.services.activity_workflow import schedule_version
-    form['schedule_version'] = schedule_version(event)
+    from app.services.activity_workflow import activity_edit_version
+    form['schedule_version'] = activity_edit_version(event)
     path=f'/coordinator/events/{event.id}/edit'
     response=client.post(path,data=dict(form,required_skills=[],participation_agreement_text='Overwrite',nda_required='',nda_text='Overwrite NDA'))
     assert response.status_code==302
@@ -113,7 +113,7 @@ def test_edit_preserves_legacy_policies_acceptances_and_cleared_skills(client,ac
     assert reg.policy_accepted_at==accepted and reg.nda_version=='authored-nda-v1'
     assert event.audience['volunteer_ids']==[actors['volunteer']] and not event.required_skills_rel
     event.sdgs=sdgs;db.session.commit()
-    form['schedule_version'] = schedule_version(event)
+    form['schedule_version'] = activity_edit_version(event)
     response=client.post(path,data=dict(form,sdg_ids=[],required_skills=[]))
     assert b'Select at least one Sustainable Development Goal.' in response.data
     page=parse_html(response.text)
