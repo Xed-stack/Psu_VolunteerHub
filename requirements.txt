@@ -31,7 +31,7 @@ email-validator==2.2.0
 pytest>=8.2.2,<10
 pytest-cov>=5.0.0,<8
 djlint==1.44.2
-cssbeautifier==1.15.4
+cssbeautifier>=1.15.4,<3
 
 # Production
 gunicorn==22.0.0

@@ -8,6 +8,7 @@ from threading import Thread
 from urllib.parse import urlsplit, parse_qs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.event import Event, Registration
@@ -20,7 +21,7 @@ from werkzeug.serving import make_server
 def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     app=create_app('testing')
-    out=Path('.qa-overhaul-temp/activity-journeys/browser');out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'activity-journeys/browser';out.mkdir(parents=True,exist_ok=True)
     checks=[];errors=[];cookies={};events={}
     with app.app_context():
         for role in ['volunteer','coordinator','director']:

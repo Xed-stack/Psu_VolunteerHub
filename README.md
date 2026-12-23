@@ -143,8 +143,22 @@ Use `-Database path\to\file.db` for a separate local dataset. Only use
 and seed a fresh one. `-SkipServer` prepares the project without starting it.
 Use `-SkipFrontend` only when the current React assets are already built.
 
+Each launch checks all packages in `requirements.txt` and runs `pip check`
+before preparing the database. An existing environment with compatible
+packages can be reused offline.
+
 The Windows launcher calls Flask's `app:create_app` factory. The isolated
 2025 report QA fixture is separate from the running Hub.
+
+### Optional developer tools
+
+After setup, install the extras only if you run browser QA or regenerate
+the historical CSV from PDF. The second command downloads Chromium for QA.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-tools.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+```
 
 For production, set a non-default `SECRET_KEY` and a MySQL `DATABASE_URL`. Do not commit either value.
 
@@ -361,6 +375,13 @@ paragraphs below are historical records, not today's deployment-readiness status
 ```powershell
 python -m pytest tests -q
 ```
+
+Run pytest without `--basetemp` for normal use. The ignored `tmp/tests/`
+folder holds the pytest cache, numbered temporary runs and browser QA output
+under `qa/`. Pytest cleans successful temporary fixtures and retains failed
+fixtures from up to two recent runs. Keep databases, uploads and other
+permanent files outside this folder. The standalone 2025 report demo keeps
+its database and credentials in `.qa-report-year-temp/`.
 
 Historical full local verification on 18 October 2026 completed with `277 passed`,
 zero failures, using isolated SQLite test databases. This includes the Admin

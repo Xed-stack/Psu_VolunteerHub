@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Thread
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User
@@ -14,7 +15,7 @@ from werkzeug.serving import make_server
 
 
 def main():
-    out = Path('.qa-overhaul-temp/aop-goals-typography')
+    out = QA_ROOT / 'aop-goals-typography'
     out.mkdir(parents=True, exist_ok=True)
     app = create_app('testing')
     app.config.update(WTF_CSRF_ENABLED=True)

@@ -6,6 +6,7 @@ from datetime import datetime,timedelta
 from pathlib import Path
 from threading import Thread
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.event import Event,Registration,Attendance
@@ -18,7 +19,7 @@ from werkzeug.serving import make_server
 def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     app=create_app('testing');app.config['WTF_CSRF_ENABLED']=True
-    out=Path('.qa-external-advance-temp');out.mkdir(exist_ok=True)
+    out=QA_ROOT / 'external-advance';out.mkdir(parents=True,exist_ok=True)
     with app.app_context():
         now=local_now();user=User.query.filter_by(role='coordinator').first()
         user.first_use_guide_dismissed_at=datetime.utcnow()

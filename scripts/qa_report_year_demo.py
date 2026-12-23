@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app.report_demo import DEMO_ROOT, LOGIN_EMAILS
 from playwright.sync_api import sync_playwright, expect
 
@@ -15,8 +16,8 @@ def main():
     parser.add_argument('--credentials', type=Path, default=DEMO_ROOT / 'annual-reports-2025-credentials.json')
     args = parser.parse_args()
     password = json.loads(args.credentials.read_text())['password']
-    output = DEMO_ROOT / 'screenshots'
-    output.mkdir(exist_ok=True)
+    output = QA_ROOT / 'report-year'
+    output.mkdir(parents=True, exist_ok=True)
     checks, errors = [], []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)

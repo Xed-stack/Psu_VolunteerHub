@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 
 from playwright.sync_api import sync_playwright
 from sqlalchemy import create_engine
@@ -99,7 +100,7 @@ def main():
                     with page.expect_navigation():
                         page.locator('#campus-guidance [data-guidance="pending_attendance"] button').first.click()
                     assert 'equivalent unread reminder' in page.locator('body').inner_text()
-                    page.screenshot(path=str(Path(__file__).resolve().parents[1] / '.qa-prescriptive-director.png'), full_page=True)
+                    page.screenshot(path=str(QA_ROOT / 'prescriptive-director.png'), full_page=True)
                     results.append(dict(action='Director send, duplicate feedback, keyboard expansion and focus', passed=True))
                 if role == 'coordinator':
                     page.goto(base + '/notifications')
@@ -115,7 +116,7 @@ def main():
                     page.get_by_role('link', name='Previous Page', exact=True).click()
                     page.wait_for_load_state()
                     assert page.locator('[aria-current="page"]').inner_text() == '1'
-                    page.screenshot(path=str(Path(__file__).resolve().parents[1] / '.qa-prescriptive-coordinator.png'), full_page=True)
+                    page.screenshot(path=str(QA_ROOT / 'prescriptive-coordinator.png'), full_page=True)
                     results.append(dict(action='Inbox destination and follow-up pagination', passed=True))
                 context.close()
             context = browser.new_context(java_script_enabled=False, viewport=dict(width=390, height=1000))

@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Thread
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User
@@ -22,7 +23,7 @@ def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     app=create_app('testing')
     app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM']=None
-    out=Path('.qa-overhaul-temp/report-filter-outcomes')
+    out=QA_ROOT / 'report-filter-outcomes'
     out.mkdir(parents=True,exist_ok=True)
     cookies,checks,errors={ },[],[]
     with app.app_context():

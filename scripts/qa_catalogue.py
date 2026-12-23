@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Thread
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User, Skill, Interest
@@ -14,7 +15,7 @@ from werkzeug.serving import make_server
 
 
 def main():
-    out=Path('.qa-overhaul-temp/catalogue/screenshots');out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'catalogue/screenshots';out.mkdir(parents=True,exist_ok=True)
     app=create_app('testing');logging.getLogger('werkzeug').setLevel(logging.ERROR)
     with app.app_context():
         for role in ['director','coordinator','volunteer']:

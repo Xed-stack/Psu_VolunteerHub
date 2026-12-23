@@ -1,12 +1,15 @@
 """Capture before/after reports using existing private-preview data only."""
 import argparse
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from playwright.sync_api import sync_playwright
 
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--stage',choices=['before','after'],required=True);args=parser.parse_args()
-    out=Path('.qa-overhaul-temp/report-journeys')/args.stage;out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'report-journeys'/args.stage;out.mkdir(parents=True,exist_ok=True)
     base='http://127.0.0.1:5000'
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)

@@ -8,6 +8,7 @@ from threading import Thread
 from urllib.parse import urlsplit,parse_qs
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User
@@ -19,7 +20,7 @@ from werkzeug.serving import make_server
 
 def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
-    out=Path('.qa-overhaul-temp/minimal-filters/after');out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'minimal-filters/after';out.mkdir(parents=True,exist_ok=True)
     app=create_app('testing');cookies={};checks=[];errors=[]
     with app.app_context():
         for role in ['director','coordinator','volunteer']:

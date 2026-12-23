@@ -113,20 +113,14 @@ if (-not $pipAvailable) {
 
 # --- Python dependencies --------------------------------------------------
 $requirements = Join-Path $root "requirements.txt"
-try {
-    & $venvPython -c "import flask, flask_sqlalchemy, flask_wtf, pymysql, dotenv" *> $null
-    $pythonDependenciesReady = $LASTEXITCODE -eq 0
-} catch {
-    $pythonDependenciesReady = $false
+Write-Host "Checking requirements.txt and installing missing or incompatible packages ..."
+& $venvPython -m pip install --disable-pip-version-check --quiet -r $requirements
+if ($LASTEXITCODE -ne 0) {
+    Stop-Setup "Python setup failed. Check the pip error above. New or changed packages need internet access."
 }
-if (-not $pythonDependenciesReady) {
-    Write-Host "Installing Python dependencies (internet access is needed on first setup) ..."
-    & $venvPython -m pip install --disable-pip-version-check -r $requirements
-    if ($LASTEXITCODE -ne 0) {
-        Stop-Setup "Python dependencies are missing and could not be downloaded. Connect to the internet and retry, or install requirements.txt into .venv first. The app does not need the hosted service."
-    }
-} else {
-    Write-Host "Python dependencies are already available."
+& $venvPython -m pip check
+if ($LASTEXITCODE -ne 0) {
+    Stop-Setup "The virtual environment has conflicting or missing packages. Resolve the pip check errors above and retry."
 }
 
 # --- Front-end assets -----------------------------------------------------

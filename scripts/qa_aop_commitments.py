@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.event import Event
@@ -18,7 +19,7 @@ from werkzeug.serving import make_server
 
 
 def main():
-    out = Path('.qa-overhaul-temp/aop-commitments').resolve()
+    out = QA_ROOT / 'aop-commitments'
     out.mkdir(parents=True, exist_ok=True)
     app = create_app('testing')
     app.config.update(WTF_CSRF_ENABLED=True, PRIVATE_UPLOAD_FOLDER=str(out/'private'))

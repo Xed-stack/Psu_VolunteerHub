@@ -6,6 +6,7 @@ import sys
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
 from app import create_app
@@ -61,12 +62,12 @@ def main():
                 assert page.locator('#account-new_password').get_attribute('type') == 'text'
                 if width in (1440, 390):
                     page.evaluate('document.activeElement.blur(); window.scrollTo(0, 0)')
-                    page.screenshot(path=f'.qa-profile-settings-{width}.png', full_page=True)
+                    page.screenshot(path=QA_ROOT / f'profile-settings-{width}.png', full_page=True)
                     if width == 1440:
                         for section in ('name', 'campus', 'password'):
                             page.locator('#change-'+section+' summary').click()
                         page.evaluate('document.activeElement.blur(); window.scrollTo(0, 0)')
-                        page.screenshot(path='.qa-profile-settings-preview.png')
+                        page.screenshot(path=QA_ROOT / 'profile-settings-preview.png')
                 checks.append(dict(width=width, keyboard=True, overflow=False))
             page.locator('#account-campus_id').select_option(campus_id)
             assert page.locator('#account-college_affiliation').input_value() == ''

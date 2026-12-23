@@ -7,6 +7,7 @@ import sys
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
 from app import create_app
@@ -81,7 +82,7 @@ def main():
                     assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1'), (width, page.url)
                     checks.append(dict(width=width, path=path, keyboard_pagination=True, overflow=False))
                 if width in (1440, 390):
-                    page.screenshot(path=str(Path(__file__).resolve().parents[1]/f'.qa-performance-pagination-{width}.png'), full_page=True)
+                    page.screenshot(path=str(QA_ROOT / f'performance-pagination-{width}.png'), full_page=True)
             context.clear_cookies()
             context.add_cookies([dict(name=app.config['SESSION_COOKIE_NAME'], value=cookies['coordinator'], url=base)])
             page.goto(base+f'/attendance?event_id={activity_id}')

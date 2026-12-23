@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User
@@ -20,7 +21,7 @@ from playwright.sync_api import sync_playwright,expect
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--stage',choices=['before','after'],default='after');args=parser.parse_args()
-    out=Path('.qa-overhaul-temp/documents-announcements')/args.stage;out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'documents-announcements'/args.stage;out.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(prefix='docs-qa-',dir=out.resolve()) as tmp:
         app=create_app('testing');app.config['PRIVATE_UPLOAD_FOLDER']=tmp
         logging.getLogger('werkzeug').setLevel(logging.ERROR)

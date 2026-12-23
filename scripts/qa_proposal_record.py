@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Thread
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.workspace import FormDraft,PartnerAgency,ActivityProposal
@@ -24,7 +25,7 @@ def main():
     parser.add_argument('--port',type=int,default=5002,help='Loopback port for the isolated preview.')
     parser.add_argument('--interactions-only',action='store_true',help='Skip repeated viewport screenshots while debugging interactions.')
     args=parser.parse_args()
-    out=Path('.qa-overhaul-temp/proposal-remake').resolve();out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'proposal-remake';out.mkdir(parents=True,exist_ok=True)
     app=create_app('testing')
     app.config.update(PRIVATE_UPLOAD_FOLDER=str(out/'private'),WTF_CSRF_ENABLED=True)
     logging.getLogger('werkzeug').setLevel(logging.ERROR)

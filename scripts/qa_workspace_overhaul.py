@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Thread
 from datetime import datetime, timedelta
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User
@@ -18,7 +19,7 @@ from werkzeug.serving import make_server
 def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     app = create_app('testing')
-    artifact = Path('.qa-overhaul-temp/browser')
+    artifact = QA_ROOT / 'browser'
     artifact.mkdir(parents=True, exist_ok=True)
     app.config['PRIVATE_UPLOAD_FOLDER'] = str((artifact / 'uploads').resolve())
     with app.app_context():

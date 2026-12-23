@@ -1,6 +1,7 @@
 """Shared pytest fixtures for the consolidated Simple Hub tests."""
 
 import io
+import os
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,18 @@ from app.models.event import Campus
 from app.models.user import User
 from app.models.simple_hub import ImplementingUnit
 from app.services.activity_workflow import local_now
+
+
+def pytest_addoption(parser, pluginmanager):
+    if pluginmanager.is_blocked('cacheprovider'):
+        parser.addini('cache_dir', 'Unused when the pytest cache is disabled')
+
+
+def pytest_configure(config):
+    if not config.option.basetemp and not os.environ.get('PYTEST_DEBUG_TEMPROOT'):
+        temp_root = config.rootpath / 'tmp' / 'tests'
+        temp_root.mkdir(parents=True, exist_ok=True)
+        os.environ['PYTEST_DEBUG_TEMPROOT'] = str(temp_root)
 
 
 @pytest.fixture

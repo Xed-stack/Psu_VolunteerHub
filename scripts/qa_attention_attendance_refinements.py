@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Thread
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.event import Event, Registration, Attendance, ExternalParticipant
@@ -20,7 +21,7 @@ from werkzeug.serving import make_server
 def main():
     app=create_app('testing');app.config.update(WTF_CSRF_ENABLED=True,FINDING_REVIEWS_ENABLED=True)
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
-    out=Path('.qa-overhaul-temp/attention-attendance-refinements');out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'attention-attendance-refinements';out.mkdir(parents=True,exist_ok=True)
     checks=[];errors=[];cookies={}
     with app.app_context():
         for role,campus in [('director',1),('coordinator',1),('other',2)]:

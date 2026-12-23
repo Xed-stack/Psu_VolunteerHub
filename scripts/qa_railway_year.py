@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
+from scripts.qa_paths import QA_ROOT
 
 from app import create_app
 from app.models import db
@@ -23,7 +24,7 @@ from werkzeug.serving import make_server
 
 def main():
     from secrets import token_hex
-    folder=ROOT/'.qa-railway-year-browser-temp'/token_hex(5)
+    folder=QA_ROOT / 'railway-year' / token_hex(5)
     folder.mkdir(parents=True)
     source=folder/'source.sqlite'
     TestingConfig.SQLALCHEMY_DATABASE_URI='sqlite:///'+source.as_posix()

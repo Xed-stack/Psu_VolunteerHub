@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Thread
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.event import Event, ExternalParticipant, Registration
@@ -18,7 +19,7 @@ def main():
     app = create_app('testing')
     app.config.update(WTF_CSRF_ENABLED=True, FINDING_REVIEWS_ENABLED=True)
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
-    out = Path('.qa-overhaul-temp/coordinator-needs-desktop')
+    out = QA_ROOT / 'coordinator-needs-desktop'
     out.mkdir(parents=True, exist_ok=True)
     checks, errors, cookies = [], [], {}
     with app.app_context():

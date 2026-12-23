@@ -8,6 +8,7 @@ from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.event import Event
@@ -20,7 +21,7 @@ from tests.test_annual_goals import target
 
 def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
-    out=Path('.qa-overhaul-temp/staff-overview/after');out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'staff-overview/after';out.mkdir(parents=True,exist_ok=True)
     app=create_app('testing')
     cookies={}
     with app.app_context():

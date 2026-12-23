@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
@@ -66,8 +67,8 @@ def main():
                 link.focus()
                 assert link.evaluate('(element) => element.matches(":focus-visible")')
                 if width in (1440, 390):
-                    page.screenshot(path=str(Path(__file__).resolve().parents[1] /
-                                             f'.qa-campus-summary-{width}.png'), full_page=True)
+                    page.screenshot(path=str(QA_ROOT /
+                                             f'campus-summary-{width}.png'), full_page=True)
                 with page.expect_navigation():
                     link.press('Enter')
                 assert 'University goal evidence' in page.locator('h1').inner_text()

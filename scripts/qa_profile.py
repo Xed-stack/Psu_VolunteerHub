@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Thread
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User, Skill, Interest, VolunteerProfile
@@ -16,7 +17,7 @@ from werkzeug.serving import make_server
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--stage',choices=['before','after'],default='after');args=parser.parse_args()
-    out=Path('.qa-overhaul-temp/profile-workspace')/args.stage;out.mkdir(parents=True,exist_ok=True)
+    out=QA_ROOT / 'profile-workspace'/args.stage;out.mkdir(parents=True,exist_ok=True)
     app=create_app('testing');app.config['PRIVATE_UPLOAD_FOLDER']=str((out.parent/'private').resolve());logging.getLogger('werkzeug').setLevel(logging.ERROR)
     with app.app_context():
         interest=Interest.query.first();active=Skill.query.filter_by(is_active=True).first()

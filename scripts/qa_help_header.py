@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Thread
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User
@@ -16,7 +17,7 @@ from playwright.sync_api import sync_playwright
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--stage',choices=['before','after'],default='after');parser.add_argument('--output-root',default='.qa-overhaul-temp/help-header');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--stage',choices=['before','after'],default='after');parser.add_argument('--output-root',default=str(QA_ROOT / 'help-header'));args=parser.parse_args()
     out=Path(args.output_root)/args.stage;out.mkdir(parents=True,exist_ok=True)
     app=create_app('testing');logging.getLogger('werkzeug').setLevel(logging.ERROR);cookies={};checks=[];errors=[]
     if 'refined-header' in args.output_root:

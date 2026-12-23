@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.qa_paths import QA_ROOT
 from app import create_app
 from app.models import db
 from app.models.user import User
@@ -21,7 +22,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--stage', choices=['before', 'after'], default='after')
     args = parser.parse_args()
-    out = Path('.qa-overhaul-temp/notifications-drafts') / args.stage
+    out = QA_ROOT / 'notifications-drafts' / args.stage
     out.mkdir(parents=True, exist_ok=True)
     app = create_app('testing')
     logging.getLogger('werkzeug').setLevel(logging.ERROR)

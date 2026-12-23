@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# Optional browser QA and historical PDF extraction tools.
+playwright==1.62.0
+pdfplumber>=0.11,<0.12
