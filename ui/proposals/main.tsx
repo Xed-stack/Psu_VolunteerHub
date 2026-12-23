@@ -146,6 +146,19 @@ function OverviewApp() {
   const filters = selectedState();
 
   useEffect(() => {
+    const readOnly = data?.role === 'coordinator' && data.tab === 'masterlist'
+      && data.selected?.status === 'Endorsed';
+    const coverage = data?.role === 'director' && data.tab === 'call';
+    if (!readOnly && !coverage) return;
+    function refreshVisible() {
+      if (!document.hidden && !root?.querySelector('[data-inline-dirty="true"], dialog[open]'))
+        setRefresh(count => count + 1);
+    }
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => document.removeEventListener('visibilitychange', refreshVisible);
+  }, [data]);
+
+  useEffect(() => {
     if (!root) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
@@ -633,10 +646,10 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           <th scope="col">Unit coverage</th><th scope="col">Masterlist state</th><th scope="col">Approval coverage</th><th scope="col">Next action</th></tr></thead>
           <tbody>{coverage.length ? coverage.map(row => <tr key={row.url}><th scope="row">{row.campus}</th>
             <td className="pc-mono">{row.reference} v{row.version}</td>
-            <td>{row.commitment ?? 'Not recorded'}</td>
+            <td>{row.commitment ?? 'No commitment submitted'}</td>
             <td>{row.units_verified} / {row.units_total} units</td>
             <td><span className={`pc-badge pc-badge--${row.status === 'confirmed' ? 'success' : 'info'}`}>{row.status === 'confirmed' ? 'Institutional approval confirmed' : 'Endorsed'}</span></td>
-            <td>{row.covered} / {row.total} covered</td>
+            <td>{row.covered} of {row.total} {row.total === 1 ? 'revision' : 'revisions'} covered</td>
             <td><a className="pc-button pc-button--secondary" href={row.url} aria-label={`Review masterlist ${row.reference} v${row.version} for ${row.campus}`}>Review masterlist</a></td>
           </tr>) : <tr><td colSpan={7}>No endorsed campus masterlists for this annual call.</td></tr>}</tbody>
         </table>
@@ -1379,7 +1392,7 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
       <td>{item.approval_identifier || 'Not recorded'}<small className="dm-row-meta">{item.decision_date ? formatDate(item.decision_date) : 'Date not recorded'}</small></td>
       <td>{item.evidence_url ? <a href={item.evidence_url}>{item.evidence?.name || 'View approval evidence'}</a> : <span className="pc-badge pc-badge--warning">Missing coverage</span>}</td>
       </tr>{actions.record_approval && <tr><td colSpan={4}><details id={`dm-map-${item.proposal_id}`} className="dm-map" open={item === uncovered[0]}>
-        <summary>{item.covered ? 'Replace evidence' : 'Map authorization'} for {item.reference} v{item.version}</summary>
+        <summary>{item.covered ? 'Approval saved · Replace evidence' : 'Map authorization'} for {item.reference} v{item.version}</summary>
         <ApprovalEvidenceForm key={selected.id} item={item} single={selected.items?.length === 1} reference={selected.reference} preview={actions.approval_suggestions} action={actions.record_approval} csrf={csrf}
           documents={selected.shared_documents} suggestions={sharedSuggestions} />
       </details></td></tr>}

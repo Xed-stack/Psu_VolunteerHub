@@ -274,6 +274,18 @@
 .proposals-call-board .pc-notice p { margin: 8px 0 0; }
 
 /* ===== Campus & masterlist section ===== */
+.dm-approval-fields label .dm-required { color: #b42318; }
+.dm-saved { color: #156d2f; font-weight: 600; }
+.flash.flash--approval {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1000;
+  max-width: calc(100vw - 2rem);
+  background: #156d2f;
+  border-color: #156d2f;
+  color: white;
+}
 .proposals-call-board .pc-section { margin-top: 24px; }
 .proposals-call-board .pc-card-head {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;

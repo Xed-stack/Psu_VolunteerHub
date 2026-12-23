@@ -1160,6 +1160,7 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
       <p role="status" className="ac-hint">{backup}</p>
       <ActionForm action={data.action} csrf={csrf} allowDraft label="Save for review"
         nextStep={<>
+          {!saved.pristine && !backup && <span role="status">Draft saved. Finish the details and select Save for review to preview and publish.</span>}
           {needsDetails && <button type="button" className="workflow-next"
             onClick={() => focusStep(next.field)}>Next: {next.label}</button>}
           <label className="ac-review-check">
@@ -1245,7 +1246,7 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         {data.capture_checks.map(key => <label key={key}><input type="checkbox" name="capture_confirmed" value={key} required />
           I checked {key.replaceAll('_', ' ')} against the approved proposal.</label>)}
         </div></details>
-        <details className="ac-advanced"><summary>Additional details · Cover, skills, annual goals and audience</summary>
+        <details className="ac-advanced"><summary>More activity settings</summary>
         <div className="ac-advanced-body">
         <label>Activity cover image<input name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" /></label>
         {data.cover && <p>Saved cover: {data.cover}</p>}
@@ -1570,7 +1571,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   ];
   const publicationChecks = [
     { label: 'Schedule & Philippine time (UTC+8) configured', ok: !!selected.date && !!selected.end_date },
-    { label: `Location and volunteer slots (${selected.slots}) configured`, ok: !!selected.location && selected.slots > 0 },
+    { label: `Volunteer slots (${selected.slots}) configured`, ok: selected.slots > 0 },
     { label: 'Implementing unit assigned', ok: !!(readiness?.unit || selected.department) },
     { label: workflow?.publish_url ? 'Publication prerequisites passed' : 'Linked approval and publication prerequisites', ok: !!workflow?.publish_url },
   ];

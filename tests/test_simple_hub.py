@@ -141,7 +141,10 @@ def test_proposal_progress_revision_and_draft_visibility(app):
     new_id = make_proposal(app, call_id, status='confirmed', version=2, replaces_id=old_id)
     assert [step['state'] for step in coordinator.get(query.replace(f'record={old_id}', f'record={new_id}')).json['selected']['progress']] == ['upcoming', 'upcoming']
     director = login(app.test_client(), app, 'director')
-    assert director.get(query).json['selected']['progress'][0]['state'] == 'upcoming'
+    assert director.get(query).status_code == 404
+    revised.status = 'endorsed'
+    db.session.commit()
+    assert director.get(query).json['selected']['progress'][0]['state'] == 'done'
     other = login(app.test_client(), app, 'coordinator_b')
     assert other.get(query).status_code == 404
 
@@ -694,6 +697,46 @@ def test_approval_pdf_preview_is_director_only_and_never_saves_evidence(app):
     assert director.post(url, data={'document': pdf()}).json['values'] == {}
     assert not ApprovalDocument.query.count() and not ApprovalRecord.query.count()
     assert masterlist.status == 'endorsed'
+
+
+@pytest.mark.parametrize('reviews', [False, True])
+def test_director_history_and_coverage_after_confirmation(app, reviews):
+    app.config['FINDING_REVIEWS_ENABLED'] = reviews
+    call_id, memo_id = make_call(app)
+    call = db.session.get(ProposalCall, call_id)
+    call.memorandum_id = memo_id
+    db.session.commit()
+    year = tracking.cycle_for(call)
+    pid = make_proposal(app, call_id, 'accepted')
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    coordinator.post('/hub/masterlists', data=dict(call_id=call_id, proposal_id=pid))
+    batch = ProposalMasterlist.query.one()
+    path = f'/hub/masterlists/{batch.id}'
+    history = f'/workspace/follow-up?period=all&year={year}&review_tab=reviewed'
+    director = login(app.test_client(), app, 'director')
+    assert batch.reference not in director.get(history).text
+    login(coordinator, app, 'coordinator_a')
+    assert coordinator.post(path+'/endorse').status_code == 302
+    login(director, app, 'director')
+    fields = dict(proposal_id=pid, approving_authority='Board', approval_identifier='AUTH-1',
+                  decision_date='2026-11-20')
+    assert director.post(path+'/approval', data=fields).status_code == 400
+    assert director.post(path+'/approval', data=dict(fields, supporting_document=pdf())).status_code == 302
+    assert director.post(path+'/confirm', data=dict(confirmation_reference='AUTH-1')).status_code == 302
+    result = director.get(history)
+    assert 'Confirmed institutional approval' in result.text
+    assert 'Recorded institutional approval evidence' in result.text
+    assert 'Created masterlist from accepted proposals' in director.get(history+'&page=2').text
+    assert batch.reference not in director.get(history.replace(f'year={year}',f'year={year+1}')).text
+    assert batch.reference not in director.get(history+f'&campus_id={app.extra["campus_b"]}').text
+    if reviews:
+        assert 'Confirmed institutional approval' in director.get(history+'&export=csv').text
+    api = f'/api/v1/workspaces/proposals?year={year}'
+    coverage = director.get(api+'&tab=call').json['rows'][0]['coverage'][0]
+    assert coverage['status'] == 'confirmed' and coverage['covered'] == coverage['total'] == 1
+    login(coordinator, app, 'coordinator_a')
+    selected = coordinator.get(api+f'&tab=masterlist&record={batch.id}').json['selected']
+    assert selected['status'] == 'Confirmed' and selected['coverage'] == dict(covered=1,total=1)
 
 
 def test_confirm_with_evidence_is_atomic_and_cannot_repeat(app):

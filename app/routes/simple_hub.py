@@ -1101,6 +1101,8 @@ def approval_document(masterlist_id):
         abort(400, description=str(exc))
     db.session.add(ApprovalDocument(reference=reference, document=document,
                                     uploaded_by_id=current_user.id))
+    tracking.record_action(masterlist.reference, masterlist.version, 'endorsed',
+                           'Saved shared approval document', reason=reference, actor_id=current_user.id)
     db.session.commit()
     flash('Shared approval document saved. Select it for every proposal it covers.', 'success')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
@@ -1161,7 +1163,7 @@ def approval_record(masterlist_id):
         if document:
             _remove_unsaved_approval(docs.private_file(document['path']))
         raise
-    _approval_notice('Approval evidence recorded. This records external authorization only.')
+    _approval_notice('Approval saved.', category='approval')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
 
@@ -1334,10 +1336,11 @@ def _finish_approval_evidence(masterlist, identifier):
     db.session.commit()
 
 
-def _approval_notice(saved_message):
+def _approval_notice(saved_message, category='success'):
     if request.form.get('confirm_masterlist') == '1':
         saved_message = 'Evidence saved and institutional approval confirmed. The campus Coordinator was notified.'
-    flash(saved_message, 'success')
+        category = 'success'
+    flash(saved_message, category)
 
 
 def _confirm_masterlist(masterlist, reference):
@@ -1428,7 +1431,15 @@ def activity_start():
         elif payload.get('_hub_proposal_version', proposal.version) != proposal.version:
             abort(409, description='The approved proposal changed. Start a new draft from the current version.')
         payload.setdefault('title', [proposal.title or Path(proposal.document['name']).stem])
-        payload.setdefault('conducting_department', [proposal.department_name])
+        if saving:
+            from app.routes.workspace import audience_departments
+            departments = audience_departments()
+            if proposal.department_name in departments:
+                payload.setdefault('conducting_department', [proposal.department_name])
+            elif payload.get('conducting_department') == [proposal.department_name]:
+                payload.pop('conducting_department')
+        else:
+            payload.setdefault('conducting_department', [proposal.department_name])
         payload.update(_full_proposal=1, _hub_proposal_id=proposal.id,
                        _hub_proposal_version=proposal.version, _proposal=proposal.document,
                        _hub_campus=current_user.campus.name if current_user.campus else None,

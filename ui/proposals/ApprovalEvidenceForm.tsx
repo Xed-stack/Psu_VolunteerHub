@@ -49,6 +49,8 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
   const filled = useRef<Partial<Details>>({});
   const [feedback, setFeedback] = useState('');
   const [uploadNew, setUploadNew] = useState(inlineUpload);
+  const [shared, setShared] = useState(Boolean(item?.batch_document_id));
+  const needsFile = !item?.covered && !item?.has_individual_approval_document && !shared;
   const [approvalId, setApprovalId] = useState('');
   const [referenceOverride, setReferenceOverride] = useState<string | null>(null);
   const inferredReference = referenceOverride === null && Boolean(approvalId.trim());
@@ -67,6 +69,9 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
     const form = select.form;
     if (!form) return;
     if (inlineUpload) setUploadNew(!select.value);
+    setShared(Boolean(select.value));
+    const supporting = form.elements.namedItem('supporting_document');
+    if (supporting instanceof HTMLInputElement) supporting.setCustomValidity('');
     clearUntouchedSuggestions(form);
     const file = form.elements.namedItem('supporting_document');
     if (!select.value || item?.has_individual_approval_document
@@ -134,8 +139,12 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
     }}>
     {uploadNew && <label>Shared approval PDF<input name="shared_document" type="file" accept=".pdf"
       onChange={event => void readPdf(event.currentTarget)} required /></label>}
-    {item && <label>Supporting document<input name="supporting_document" type="file" accept=".pdf,.docx"
-      onChange={event => void readPdf(event.currentTarget)} /></label>}
+    {item && <label><span>Supporting evidence {needsFile && <span className="dm-required" aria-hidden="true">*</span>}</span>
+      <input name="supporting_document" type="file" accept=".pdf,.docx" required={needsFile}
+        onInvalid={({ currentTarget }) => currentTarget.setCustomValidity(documents?.length
+          ? 'Attach supporting evidence or select a shared document before saving.'
+          : 'Attach supporting evidence before saving approval.')}
+        onChange={({ currentTarget }) => { currentTarget.setCustomValidity(''); void readPdf(currentTarget); }} /></label>}
     {(uploadNew || item) && <p className="pc-field-hint">Choose a PDF up to 10 MB to suggest labeled approval details. Use YYYY-MM-DD for the decision date.</p>}
     <label>Approving authority<input name="approving_authority" required maxLength={120} defaultValue={item?.approval_authority || ''} /></label>
     <label>Approval identifier<input name="approval_identifier" required maxLength={120} defaultValue={item?.approval_identifier || ''} /></label>
@@ -175,6 +184,7 @@ export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestion
     <input type="hidden" name="csrf_token" value={csrf} />
     <input type="hidden" name="proposal_id" value={item.proposal_id} />
     <ApprovalFields preview={preview} item={item} documents={documents} suggestions={suggestions} />
+    {item.covered && <p className="dm-saved">Approval saved</p>}
     <div className="dm-evidence-actions">
       <button className={single && !item.covered ? 'pc-button pc-button--quiet' : 'pc-button'} type="submit">Save approval evidence</button>
       {single && !item.covered && <ConfirmWithEvidence reference={reference} count={1} />}

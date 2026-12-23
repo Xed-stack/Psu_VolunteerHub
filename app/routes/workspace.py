@@ -1204,6 +1204,9 @@ def follow_up():
     data = report_data()
     reviewed_count = (finding_reviews.history_query(finding_reviews.canonical(request.args)).count()
                       if finding_reviews.available() and current_user.role=='coordinator' else None)
+    if current_user.role == 'director':
+        actions = finding_reviews.proposal_history(data)
+        reviewed_count = actions.count()
     now = data['now']
     items = follow_up_items(data)
     if finding_reviews.available() and current_user.role=='coordinator':
@@ -1246,19 +1249,27 @@ def follow_up():
     phases = {'current':sum(1 for i in items if i['phase']=='current'),
               'past':sum(1 for i in items if i['phase']=='past'),
               'annual':sum(1 for i in items if i['phase']=='annual')}
-    pages = max(1,(len(items)+4)//5)
+    show_actions = queue_tab == 'reviewed' and current_user.role == 'director'
+    if show_actions:
+        category_counts = {key: reviewed_count if key == 'annual' else 0 for key in category_counts}
+    total = (reviewed_count if show_actions and not finding_type and review_group in ('', 'annual')
+             else len(items))
+    pages = max(1,(total+4)//5)
     if page > pages:
         page = pages
     page_items = items[(page-1)*5:page*5]
-    first_row = (page-1)*5+1 if items else 0
-    last_row = min(page*5,len(items))
+    if show_actions and total:
+        from app.routes.finding_reviews import reviewed_rows
+        page_items = reviewed_rows(None, actions, data['year'], (page-1)*5, 5)
+    first_row = (page-1)*5+1 if total else 0
+    last_row = min(page*5,total)
     return render_template('workspace/follow_up.html', **data, items=page_items,
                            finding_type=finding_type,finding_label=FINDING_LABELS.get(finding_type),reviews_ready=finding_reviews.available(),
                            reviewed_count=reviewed_count,
                            review_group=review_group,groups=finding_reviews.GROUPS,finding_labels=FINDING_LABELS,
                            category_counts=category_counts,
                            queue_tab=queue_tab, queue_counts=queue_counts,
-                           total=len(items), page=page, pages=pages, phases=phases,
+                           total=total, page=page, pages=pages, phases=phases,
                            first_row=first_row, last_row=last_row)
 
 

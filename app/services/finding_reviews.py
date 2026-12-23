@@ -204,6 +204,35 @@ def resolve(key, token='', completed=False):
     return item_for(live,saved,inactive_evidence(saved,data) if not live else None)
 
 
+def proposal_history(data):
+    from sqlalchemy import case, literal
+    from app.models.event import Campus
+    from app.models.simple_hub import (WorkflowAction as Action, ProposalCall, DepartmentProposal,
+                                       ProposalMasterlist as Batch, ProposalMasterlistItem as Item)
+    from app.services.hub_tracking import call_cycle
+
+    def actions(model, kind, status):
+        return db.session.query(Action.id.label('id'), Action.created_at.label('at'),
+            literal(kind).label('kind'), model.id.label('record_id'), status.label('status'),
+            Campus.name.label('campus')).select_from(Action).join(model, and_(
+                Action.reference == model.reference, Action.version == model.version)
+            ).join(ProposalCall, model.call_id == ProposalCall.id).join(Campus, model.campus_id == Campus.id).filter(
+                call_cycle() == data['year'], Campus.id.in_([row['id'] for row in data['campus_chart']]),
+                Campus.id == ProposalCall.campus_id)
+
+    visible = ('endorsed', 'confirmed', 'returned')
+    batches = actions(Batch, 'masterlist', Batch.status).filter(Batch.status.in_(visible))
+    included = db.session.query(Item.id).join(Batch).filter(
+        Item.proposal_id == DepartmentProposal.id, Item.proposal_version == DepartmentProposal.version,
+        Batch.call_id == DepartmentProposal.call_id, Batch.campus_id == DepartmentProposal.campus_id
+    ).correlate(DepartmentProposal)
+    published = included.filter(Batch.status.in_(('endorsed', 'confirmed'))).exists()
+    proposals = actions(DepartmentProposal, 'submissions',
+        case((published, DepartmentProposal.status), else_='returned')).filter(
+            included.filter(Batch.status.in_(visible)).exists())
+    return batches.union_all(proposals)
+
+
 def history_query(data):
     return FindingReviewEvent.query.join(FindingReview,FindingReview.id==FindingReviewEvent.review_id).filter(
         FindingReview.id.in_(scoped_query(data,history=True).with_entities(FindingReview.id).statement),FindingReviewEvent.action=='closed')

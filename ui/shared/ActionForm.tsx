@@ -12,6 +12,7 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
   saveBar?: ReactNode; hasChanges?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const feedback = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
@@ -32,7 +33,11 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
     event.preventDefault();
     if (disabled || submitting.current || (confirm && !window.confirm(confirm))) return;
     const form = event.currentTarget;
-    const body = new FormData(form, (event.nativeEvent as SubmitEvent).submitter);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const draft = allowDraft && submitter instanceof HTMLButtonElement && submitter.name === 'save_draft';
+    const body = new FormData(form, submitter);
+    if (draft) body.set('save_draft', 'yes');
+    setSavingDraft(Boolean(draft));
     submitting.current = true;
     setBusy(true);
     setErrors([]);
@@ -65,12 +70,13 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
       setErrors(['Could not reach the server. Check your connection and try again.']);
     } finally {
       submitting.current = false;
+      setSavingDraft(false);
       setBusy(false);
       requestAnimationFrame(() => feedback.current?.focus());
     }
   }
 
-  const save = <button type="submit" name={submitName} value={submitValue} disabled={busy || disabled}>{busy ? 'Saving…' : label}</button>;
+  const save = <button type="submit" name={submitName} value={submitValue} disabled={busy || disabled}>{busy && !savingDraft ? 'Saving…' : label}</button>;
   return <form ref={formRef} className={className} method="post" action={action} encType="multipart/form-data"
     data-managed-dirty={hasChanges !== undefined || undefined} data-inline-dirty={hasChanges}
     autoComplete="off" onChange={() => { dirty.current = true; if (formRef.current) formRef.current.dataset.inlineDirty = 'true'; }} onSubmit={submit} aria-busy={busy}>
@@ -82,7 +88,7 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
       <div className="attendance-save workflow-actions">{saveBar}{save}</div></> : <>{children}{allowDraft ?
         <div className="ac-compose-actions workflow-actions">
           {nextStep}
-          <button type="submit" className="ac-secondary" name="save_draft" value="yes" formNoValidate disabled={busy || disabled}>Save draft</button>
+          <button type="submit" className="ac-secondary" name="save_draft" value="yes" formNoValidate disabled={busy || disabled}>{savingDraft ? 'Saving draft…' : 'Save draft'}</button>
           {save}
         </div> : saveContext ? <div className="workflow-actions">{saveContext}{save}</div> : save}</>}
   </form>;

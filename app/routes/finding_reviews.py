@@ -39,6 +39,40 @@ def source_available(snapshot):
     return bool(event and (current_user.role!='coordinator' or event.campus_id==current_user.campus_id))
 
 
+def reviewed_rows(query, actions, year, offset, limit):
+    from sqlalchemy import literal, null
+    from app.models.simple_hub import WorkflowAction
+    from app.models.user import User
+
+    if query is not None:
+        findings = query.with_entities(FindingReviewEvent.id.label('id'),
+            FindingReviewEvent.created_at.label('at'), literal('finding').label('kind'),
+            null().label('record_id'), null().label('status'), null().label('campus'))
+        actions = findings.union_all(actions)
+    sources = actions.subquery()
+    rows = db.session.query(sources).order_by(sources.c.at.desc(), sources.c.id.desc(),
+        sources.c.kind).offset(offset).limit(limit).all()
+    events = {event.id: event for event in query.filter(FindingReviewEvent.id.in_(
+        [row.id for row in rows if row.kind == 'finding']))} if query is not None else {}
+    workflow = {event.id: (event, name or event.actor_label) for event, name in
+        db.session.query(WorkflowAction, User.name).outerjoin(User, User.id == WorkflowAction.actor_id)
+        .filter(WorkflowAction.id.in_([row.id for row in rows if row.kind != 'finding']))}
+    results = []
+    for row in rows:
+        if row.kind == 'finding':
+            results.append(events[row.id])
+            continue
+        action, actor = workflow[row.id]
+        ref = f'{action.reference} v{action.version}'
+        visible = row.status in ('confirmed', 'endorsed')
+        results.append(dict(code=ref, title=action.action, campus_name=row.campus,
+            phase='annual', stage_label='Campus masterlist' if row.kind == 'masterlist' else 'Proposal',
+            date_label=review_pht(row.at), actor=actor,
+            action_label='View masterlist' if row.kind == 'masterlist' else 'View proposal',
+            url=url_for('workspaces.annual', tab=row.kind, year=year, record=row.record_id) if visible else None))
+    return results
+
+
 def queue_view(args):
     data=service.canonical(args)
     tab=args.get('review_tab','reviewed' if current_user.role=='coordinator' else 'active')
@@ -53,17 +87,21 @@ def queue_view(args):
     page=args.get('page',1,type=int)
     if page is None or page<1:abort(400)
     director=current_user.role=='director'
+    action_count=0
     page_size=5 if current_user.role in ('director','coordinator') else 25
     presentation={}
     if director:
         active_rows=service.active_items(data)
         history=service.history_query(data)
-        presentation['tab_counts']=dict(active=len(active_rows),reviewed=history.count())
+        actions=service.proposal_history(data)
+        action_count=actions.count()
+        presentation['tab_counts']=dict(active=len(active_rows),reviewed=history.count()+action_count)
         queue_counts = dict(active=len(active_rows), your_action=sum(row['status'] != 'follow_up_sent' for row in active_rows), waiting=sum(row['status'] == 'follow_up_sent' for row in active_rows))
         if tab=='active':
             presentation['category_counts']={key:sum(row['group']==key for row in active_rows) for key in service.GROUPS}
         else:
             presentation['category_counts']={key:history.filter(FindingReview.finding_type.in_(codes)).count() for key,(_,codes) in service.GROUPS.items()}
+            presentation['category_counts']['annual']+=action_count
         sort=args.get('sort','actionable')
         if sort not in ('actionable','campus','title'):abort(400,description='Choose a listed review order.')
         presentation['sort']=sort
@@ -89,12 +127,16 @@ def queue_view(args):
             presentation['category_counts']={key:query.filter(FindingReview.finding_type.in_(codes)).count() for key,(_,codes) in service.GROUPS.items()}
         if group:query=query.filter(FindingReview.finding_type.in_(service.GROUPS[group][1]))
         if code:query=query.filter(FindingReview.finding_type==code)
-        total=query.count();pages=max(1,(total+page_size-1)//page_size);page=min(page,pages)
+        include_actions=action_count > 0 and not code and group in ('','annual')
+        total=query.count()+(action_count if include_actions else 0)
+        pages=max(1,(total+page_size-1)//page_size);page=min(page,pages)
         ordered=query.order_by(FindingReviewEvent.created_at.desc(),FindingReviewEvent.id.desc())
-        items=ordered.offset((page-1)*page_size).limit(page_size).all()
+        items=(reviewed_rows(query, actions, data['year'], (page-1)*page_size, page_size)
+               if include_actions else ordered.offset((page-1)*page_size).limit(page_size).all())
         if director:
             presentation['reminder_count']=0
-            if args.get('export'):export_items=ordered.all()
+            if args.get('export'):
+                export_items=reviewed_rows(query, actions, data['year'], 0, total) if include_actions else ordered.all()
     if director and args.get('export'):
         if args['export']!='csv':abort(400,description='Choose CSV for finding exports.')
         stream=io.StringIO()
@@ -102,12 +144,16 @@ def queue_view(args):
         writer.writerow(['Campus','Finding','Activity','Scope','Evidence','Review Status'])
         from app.reports import csv_safe
         for row in export_items:
+            if tab=='reviewed' and isinstance(row,dict):
+                writer.writerow([csv_safe(value) for value in (row['campus_name'],row['title'],row['code'],
+                    row['date_label'],row['actor'],'Reviewed')])
+                continue
             snap=row['snapshot'] if tab=='active' else row.content['snapshot']
             values=[snap['campus'],snap['title'],snap.get('event_title',''),snap['scope'],snap['evidence'],
                     row['status'].replace('_',' ').title() if tab=='active' else 'Reviewed']
             writer.writerow([csv_safe(value) for value in values])
         return Response(stream.getvalue(),mimetype='text/csv',headers={'Content-Disposition':f'attachment; filename="needs-attention-{data["year"]}-{tab}.csv"'})
-    review_keys={row.id:row.finding_key for row in FindingReview.query.filter(FindingReview.id.in_([i.review_id for i in items])).all()} if tab=='reviewed' else {}
+    review_keys={row.id:row.finding_key for row in FindingReview.query.filter(FindingReview.id.in_([i.review_id for i in items if not isinstance(i,dict)])).all()} if tab=='reviewed' else {}
     if current_user.role in ('director', 'coordinator'):
         if not director:
             active_generated = service.generated(data)
@@ -119,6 +165,9 @@ def queue_view(args):
         events = {row['event'].id: row['event'] for row in data['rows']}
         normalized = []
         for row in items:
+            if tab=='reviewed' and isinstance(row,dict):
+                normalized.append(row)
+                continue
             snap = row['snapshot'] if tab == 'active' else row.content['snapshot']
             href = (url_for('finding_reviews.detail', key=row['key'], source=row['token'], return_to=request.full_path.rstrip('?'))
                     if tab == 'active' else url_for('finding_reviews.detail', key=review_keys[row.review_id], occurrence=row.id, return_to=request.full_path.rstrip('?')))

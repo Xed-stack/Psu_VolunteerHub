@@ -283,6 +283,43 @@ def test_external_agency_requirement_and_tracking(app):
     assert any(row.action == 'Published activity for volunteers' for row in actions)
 
 
+def test_resume_incomplete_posting_publish_and_register(app):
+    from app.models.event import Registration
+    from tests.html_helpers import review_version
+
+    proposal = make_confirmed(app)
+    coordinator = login(app.test_client(), app, 'coordinator_a')
+    url = f'/api/v1/workspaces/activities?year={tracking.cycle_for(proposal.call)}&compose={proposal.id}'
+    headers = {'Accept': 'application/json'}
+    form = coordinator.get(url).json['start']['form']
+    fields = dict(proposal_id=proposal.id, proposal_version=proposal.version,
+                  posting_snapshot=form['posting_snapshot'], title='Campus training')
+    result = coordinator.post(form['action'], headers=headers, data=dict(fields, save_draft='yes'))
+    assert result.status_code == 200 and 'redirect_url' in result.json
+    assert HubActivityLink.query.count() == 0
+    resumed = coordinator.get(url).json['start']['form']
+    assert resumed['values']['title'] == ['Campus training']
+    assert 'conducting_department' not in resumed['values']
+    start = (datetime.utcnow() + timedelta(days=10)).replace(second=0, microsecond=0)
+    fields.update(posting_snapshot=resumed['posting_snapshot'], date=start.isoformat(timespec='minutes'),
+        end_date=(start+timedelta(hours=2)).isoformat(timespec='minutes'), location='Hall A',
+        category=resumed['categories'][0], description='Community training', slots=15,
+        participant_type='Volunteer', cancellation_days=2, proposal_reviewed='yes',
+        sdg_ids=[goal['id'] for goal in resumed['sdgs'][:1]], capture_confirmed=resumed['capture_checks'])
+    fields['pr.partnership_status'] = 'none'
+    reviewed = coordinator.post(form['action'], headers=headers, data=fields)
+    assert reviewed.status_code == 200, reviewed.json
+    link = HubActivityLink.query.one()
+    assert link.event.lifecycle_status == 'draft'
+    assert link.unit == proposal.department_name
+    assert coordinator.post(f'/hub/activities/{link.id}/publish').status_code == 302
+    volunteer = login(app.test_client(), app, 'volunteer')
+    join = f'/opportunities/register/{link.event_id}'
+    assert volunteer.post(join, data=dict(accept_agreement='yes',
+        review_version=review_version(volunteer, join))).status_code == 302
+    assert Registration.query.filter_by(event_id=link.event_id, user_id=app.extra['users']['volunteer']).one().status == 'confirmed'
+
+
 def test_posting_snapshot_rejects_stale_save_and_allows_correction(app):
     client = login(app.test_client(), app, 'coordinator_a')
     proposal = make_confirmed(app)

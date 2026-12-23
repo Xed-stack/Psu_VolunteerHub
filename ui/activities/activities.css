@@ -64,6 +64,29 @@
 .ac-compose-actions .ac-review-check input { flex: none; }
 .ac-compare .ac-compose-form { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 .ac-compare .ac-advanced-body { grid-template-columns: minmax(0, 1fr); }
+.ac-compose-form .ac-advanced > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+  padding: .5rem .875rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--navy);
+  list-style: none;
+}
+.ac-compose-form .ac-advanced > summary::-webkit-details-marker { display: none; }
+.ac-compose-form .ac-advanced > summary:hover { background: #edf4ff; }
+.ac-compose-form .ac-advanced > summary:focus-visible { outline: 2px solid #00408b; outline-offset: 3px; }
+.ac-compose-form .ac-advanced > summary::after {
+  content: "";
+  width: .5rem;
+  height: .5rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.ac-compose-form .ac-advanced[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .ac-compare .ac-compose-form :is(label, input:not([type=checkbox]), textarea, select) { min-width: 0; max-width: 100%; }
 .ac-compare .ac-compose-form :is(input:not([type=checkbox]), select, summary) { min-height: 44px; }
 .ac-compare .ac-compose-form :is(.ac-hint, label:has(textarea), label:has(input[type=checkbox])) { grid-column: 1/-1; }
