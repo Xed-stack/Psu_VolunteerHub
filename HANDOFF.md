@@ -4,8 +4,8 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at `66c4aac8` after
-the masterlist and activity posting fixes. Deployment was not verified.
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at `f3e08d00` after
+the Windows startup and 2026 seed fixes. Deployment was not verified.
 Resume with **Batch 70** (capacity and stale edits), then **Batch 71** (venue
 changes). Both remain proposed. The pre-existing local `AGENTS.md` edit is unrelated.
 
@@ -22,6 +22,31 @@ Volunteer). Departments submit by link without a separate account.
 4. Coordinator includes accepted proposals in the campus masterlist and sends it for approval.
 5. Director confirms the masterlist once.
 6. Coordinator creates activities from approved proposals.
+
+### Published fixes — Entry points and Windows setup (`f3e08d00`)
+
+- On another Windows computer, install Git, Python 3.11 and Node.js 22.12+
+  with npm. Clone `New-Flow` and run `.\setup-windows.cmd` from the project
+  root for both first setup and later starts. See the [Windows setup guide](README.md#one-command-windows-setup-sqlite).
+- The launcher prepares dependencies, builds React and serves the Hub at
+  `http://127.0.0.1:5000` by default. Use `-Port 5001` if needed and available.
+  It creates `instance\seed-2026.db` on first use and reuses it on later runs.
+  A clone excludes local databases and uploads. Use `-Database` for a separate
+  dataset. Only use `-Reset` when intentionally backing up and reseeding.
+- [Windows setup](scripts/setup_windows.ps1) uses `npm.cmd`, checks the Node.js
+  version and calls Flask through `app:create_app` for seeding and serving.
+  The root `app.py` wrapper was removed. Production retains [wsgi:app](wsgi.py).
+  [The 2025 report demo](scripts/report_demo.py) remains an isolated QA fixture.
+- [The 2026 seed](app/seed_2026.py) now stores sample evidence in the private
+  `milestones` folder and records verification for completed terminal reports.
+  This fixes first-run consolidation without weakening evidence checks.
+- All 24 startup and Railway configuration tests passed. An isolated Windows
+  setup using installed dependencies built React and seeded 103 accounts,
+  97 activities, 46 campus reports, nine masterlists and 27 proposals.
+  All four quarterly consolidations included nine campuses. A second run
+  reused the database. The Flask test client returned HTTP 200 for `/`.
+  Setup used `-SkipServer`. The existing port 5001 process was left running
+  with its original launch settings. Verify its database before restarting.
 
 ### Published fixes — Masterlist approval and activity posting (`66c4aac8`)
 
