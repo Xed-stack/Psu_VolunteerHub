@@ -4,11 +4,11 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at `18f3218f` after
-the cleanup, dependency updates and Windows setup checks. Both include the
-Vite lockfile fix (`c4c7382c`). Deployment was not verified.
-Resume with **Batch 70** (capacity and stale edits), then **Batch 71** (venue
-changes). Both remain proposed. The pre-existing local `AGENTS.md` edit is unrelated.
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at `97479a8b` after
+Batch 70 fixed capacity counting and stale Coordinator edits. Deployment was
+not verified. The pre-existing local `AGENTS.md` edit is unrelated.
+
+Resume with **Batch 71** (venue changes during signup and volunteer notifications).
 
 Batch 68 (`ecefbd0e`) rejects stale signup and withdrawal forms after schedule,
 deadline or registration changes. Batch 69 (`e2ebcd40`) notifies registered
@@ -26,6 +26,7 @@ Volunteer). Departments submit by link without a separate account.
 
 ### Published fixes — Test folders and dependencies (`18f3218f`)
 
+- Both remotes include the Vite lockfile fix (`c4c7382c`).
 - Run `python -m pytest` from the root. Pytest now uses `tmp/tests/` for
   temporary files and cache, retaining failed test directories from up to
   two runs. Avoid pointing `--basetemp` at a shared folder because pytest
@@ -104,18 +105,23 @@ were preserved.
   successfully through the Flask test client. The settings toggle was checked
   by keyboard at 390 px. No full-suite rerun or live-data verification was done.
 
-### Batch 70 proposed — Capacity and stale edits
+### Batch 70 published — Capacity and stale edits (`97479a8b`)
 
-- A one-slot activity had one withdrawn volunteer and one confirmed replacement.
-  Saving just a venue correction returned 400 because the edit route counted
-  both rows. Use the same occupied-slot rule as signup (confirmed and completed).
-  Preserve withdrawal history and reject capacity below actual occupancy.
-- An older edit form successfully restored Hall A after Hall C was saved.
-  Check the original editable values on save, including venue. Preserve the
-  newer edit and prompt for a reload when a form is stale.
-
-Start with [Coordinator edits](app/routes/coordinator.py), [roster capacity](app/services/roster_identity.py)
-and [activity versions](app/services/activity_workflow.py).
+- The [activity API](app/routes/api_v1_activities.py) and [Coordinator save route](app/routes/coordinator.py)
+  now use the [signup occupancy rule](app/services/roster_identity.py). Only
+  confirmed and completed registrations occupy slots. Pending and withdrawn
+  rows remain in the roster history. Saves below actual occupancy are rejected.
+- The [edit version](app/services/activity_workflow.py) covers the original
+  editable values, including venue. Missing or stale versions prompt a reload
+  and preserve newer changes. Volunteer signup still uses its own review check.
+- The [Coordinator editor](ui/activities/CoordinatorActivityEdit.tsx) displays
+  occupied slots and keeps the save confirmation visible after reload by
+  tying it to the activity path, which stays the same when the version changes.
+- All 17 targeted tests, TypeScript and the React build passed. An isolated
+  Chromium check used two tabs at 1366 × 768 and 390 × 844. A one-slot activity
+  with a withdrawal and a confirmed replacement saved Hall C. The older tab
+  prompted a reload and could not restore Hall A. No live data was changed.
+  The full suite was not rerun.
 
 ### Batch 71 proposed — Venue changes
 
@@ -135,9 +141,10 @@ and [activity versions](app/services/activity_workflow.py).
   multiple activities, report deduplication, exports and commitments. The local
   `instance/impact69_check.py` probe reproduced all four defects. It prints
   observations, so a passing probe does not establish that the defects are fixed.
-- Add regression assertions in `tests/test_coordinator_activities_refined.py`
-  and `tests/test_volunteer_journey.py`. Retest with two edit tabs, a withdrawn
-  volunteer, a replacement and a second campus. Repeat the desktop walkthrough.
+- For Batch 71, extend `tests/test_coordinator_activities_refined.py` and
+  `tests/test_volunteer_journey.py`. Change the venue between signup review
+  and confirmation. Check notification recipients, combined schedule and venue
+  changes, unchanged saves and second-campus isolation. Repeat the desktop walkthrough.
   Keep private forms and local QA files out of commits. The older full-suite
   results below are historical. No full-suite rerun was performed for this audit.
 
