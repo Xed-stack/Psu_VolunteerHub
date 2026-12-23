@@ -4,8 +4,9 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at `f3e08d00` after
-the Windows startup and 2026 seed fixes. Deployment was not verified.
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at `18f3218f` after
+the cleanup, dependency updates and Windows setup checks. Both include the
+Vite lockfile fix (`c4c7382c`). Deployment was not verified.
 Resume with **Batch 70** (capacity and stale edits), then **Batch 71** (venue
 changes). Both remain proposed. The pre-existing local `AGENTS.md` edit is unrelated.
 
@@ -22,6 +23,38 @@ Volunteer). Departments submit by link without a separate account.
 4. Coordinator includes accepted proposals in the campus masterlist and sends it for approval.
 5. Director confirms the masterlist once.
 6. Coordinator creates activities from approved proposals.
+
+### Published fixes — Test folders and dependencies (`18f3218f`)
+
+- Run `python -m pytest` from the root. Pytest now uses `tmp/tests/` for
+  temporary files and cache, retaining failed test directories from up to
+  two runs. Avoid pointing `--basetemp` at a shared folder because pytest
+  clears it. The 44 browser QA scripts use [qa_paths.py](scripts/qa_paths.py)
+  to write under `tmp/tests/qa/`.
+- The Windows launcher installs or checks every dependency in
+  [requirements.txt](requirements.txt) and runs `pip check` before touching
+  the database on each start. The cssbeautifier range now accepts 2.0.3.
+  For optional browser and PDF checks, run
+  `python -m pip install -r requirements-tools.txt`, then
+  `python -m playwright install chromium`.
+- A clean Python 3.14.3 environment built React and seeded the 2026 demo
+  with `-SkipServer`. An offline rerun reused the database and the Flask
+  test client returned HTTP 200 for `/`. Dependency checks and 23 startup
+  and Railway tests passed. The seed test was deselected because setup
+  exercised seeding separately. Python 3.11 passed an offline dependency dry run.
+- Pytest collected 1,690 tests. The full suite was not run. Three workflow
+  tests and six browser landing checks passed. A separate profile check
+  failed the 44 px control-size assertion in `scripts/qa_profile_settings.py`
+  at line 55. This remains open.
+
+### Local cleanup only
+
+Removed 415 generated caches and 33 empty folders. Moved 167 old test folders
+intact to the ignored `output/qa-archive-20261223/`. **Do not recursively
+delete this archive.** Two archived folders, `.qa-publish-aop-staged` and
+`.qa-publish-needs-temp`, contain junctions to the project's `node_modules`.
+The operational database, uploads, dependencies and `.qa-report-year-temp/`
+were preserved.
 
 ### Published fixes — Entry points and Windows setup (`f3e08d00`)
 
