@@ -4,11 +4,13 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were last verified at `5b923f76`
-with the Batch 70 handoff. Batch 71 is local. Deployment was
+Both `origin/New-Flow` and `thesis/New-Flow` were last verified at `a9403526`
+with Batch 71 and the handoff. Deployment was
 not verified. The pre-existing local `AGENTS.md` edit is unrelated.
 
-Resume with **Batch 72**, the three-role usability audit, before redesigning screens.
+Resume with **Batch 73**, literal labels and consistent terminology. Use the
+[Batch 72 usability baseline](docs/batch-72-usability.md) for measured paths,
+proposed labels, accessibility findings and remaining coverage.
 
 ### Standing requirements for every batch
 
@@ -133,7 +135,7 @@ were preserved.
   prompted a reload and could not restore Hall A. No live data was changed.
   The full suite was not rerun.
 
-### Batch 71 local — Venue changes
+### Batch 71 published — Venue changes (`a9403526`)
 
 - [Volunteer signup](app/routes/events.py) checks the location reviewed before
   joining. A change clears consent and requires a fresh review. Withdrawal
@@ -151,10 +153,9 @@ were preserved.
 
 ### Usability roadmap
 
-- **72** — Walk the Director, Coordinator and Volunteer tasks from dashboard
-  to completion with disposable data. Record actual clicks, screens, repeated
-  fields, unclear labels and errors. Separate required decisions from avoidable
-  navigation. Document the baseline before proposing changes.
+- **72** — Measured six tasks in isolated Chromium sessions. Endorsement took
+  five activations, Director confirmation three, posting five from the confirmed
+  record and signup four from Home. Field entry is counted separately.
 - **73** — Use consistent, literal labels. Check that every status reflects
   the underlying record, especially missing data versus no submission.
 - **74–76** — Simplify Director review, Coordinator submission and posting,
