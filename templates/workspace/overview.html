@@ -22,7 +22,13 @@
     <p>{{ 'Review proposals, endorse masterlists and publish approved activities.' if coordinator else 'Review endorsed masterlists and consolidate campus reports.' }}</p>
     <div class="hub-actions">
       {% if coordinator %}<a class="btn btn--primary" href="{{ url_for('hub.proposals') }}">Review Proposals</a><a class="btn btn--outline" href="{{ url_for('hub.masterlists') }}">Masterlists</a><a class="btn btn--outline" href="{{ url_for('hub.activities') }}">Activity Drafts</a>
-      {% else %}<a class="btn btn--primary" href="{{ url_for('hub.masterlists') }}">Review Masterlists</a><a class="btn btn--outline" href="{{ url_for('hub_reports.index') }}">Campus Reports</a>{% endif %}
+      {% else %}
+        {% if pending_masterlist %}
+          <a class="btn btn--primary" href="{{ url_for('workspaces.annual', tab='masterlist', year=year, record=pending_masterlist.id, campus_id=campus_id) }}">Review {{ pending_masterlist.campus }} masterlist</a>
+        {% endif %}
+        <a class="btn {{ 'btn--outline' if pending_masterlist else 'btn--primary' }}" href="{{ url_for('workspaces.annual', tab='masterlist', year=year, campus_id=campus_id) }}">{{ 'View masterlists' if pending_masterlist else 'Review Masterlists' }}</a>
+        <a class="btn btn--outline" href="{{ url_for('hub_reports.index') }}">Campus Reports</a>
+      {% endif %}
     </div>
   </section>{% endif %}
   {% if director_overview or coordinator %}{{ achievement_panel(coordinator=coordinator) }}{% else %}{{ metrics() }}{% endif %}

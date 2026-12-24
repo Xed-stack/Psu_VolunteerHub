@@ -495,6 +495,43 @@ def test_acceptance_verifies_unit_and_tabs_share_membership(app):
     assert lists['selected']['readiness']['can_endorse']
 
 
+def test_director_dashboard_shortcut_only_for_one_pending_masterlist(app):
+    from urllib.parse import parse_qs, urlsplit
+    from tests.html_helpers import parse_html
+
+    call_id, _ = make_call(app)
+    year = tracking.cycle_for(db.session.get(ProposalCall, call_id))
+    campus = app.extra['campus_a']
+    pending = ProposalMasterlist(reference='ML-PENDING', call_id=call_id, campus_id=campus)
+    other = ProposalMasterlist(reference='ML-OTHER', call_id=call_id, campus_id=campus)
+    db.session.add_all([pending, other])
+    db.session.commit()
+    client = login(app.test_client(), app, 'director')
+
+    def shortcuts(period=year, scope=campus):
+        response = client.get(f'/workspace/overview?year={period}&campus_id={scope}')
+        assert response.status_code == 200
+        links = parse_html(response.text).all('a')
+        return [parse_qs(urlsplit(link.attrs['href']).query) for link in links
+                if link.text.startswith('Review ') and link.text.endswith(' masterlist')]
+
+    assert not shortcuts()
+    pending.status = 'endorsed'
+    db.session.commit()
+    link, = shortcuts()
+    assert link == dict(tab=['masterlist'], year=[str(year)], record=[str(pending.id)], campus_id=[str(campus)])
+    assert not shortcuts(year - 1)
+    assert not shortcuts(scope=app.extra['campus_b'])
+    other.status = 'endorsed'
+    db.session.commit()
+    assert not shortcuts()
+    pending.status = 'confirmed'
+    db.session.commit()
+    assert shortcuts()[0]['record'] == [str(other.id)]
+    login(client, app, 'coordinator_a')
+    assert not shortcuts()
+
+
 def test_masterlist_endorsement_freezes_versions(app):
     call_id, _ = make_call(app)
     first = make_proposal(app, call_id, status='accepted', name='Office A')

@@ -1143,7 +1143,20 @@ def overview():
         ).order_by(Event.date, Event.id).limit(5).all()
     from app.services import hub_tracking
     next_cycle = data['year'] + 1
+    pending_masterlist = None
+    if current_user.role == 'director':
+        from app.models.simple_hub import ProposalCall, ProposalMasterlist
+        campuses = {row['id']: row['name'] for row in data['campus_chart']}
+        pending = (ProposalMasterlist.query.join(ProposalCall)
+                   .filter(hub_tracking.call_cycle() == data['year'],
+                           ProposalMasterlist.campus_id.in_(campuses.keys()),
+                           ProposalMasterlist.status == 'endorsed')
+                   .with_entities(ProposalMasterlist.id, ProposalMasterlist.campus_id)
+                   .limit(2).all())
+        if len(pending) == 1:
+            pending_masterlist = dict(id=pending[0].id, campus=campuses[pending[0].campus_id])
     return render_template('workspace/overview.html', **data, **overview_context(data, findings),
+                           pending_masterlist=pending_masterlist,
                            follow_ups=findings, agenda=agenda,reviews_ready=reviews_ready,review_summary=review_summary,attention_summary=attention_summary,
                            next_cycle=next_cycle if next_cycle <= 2100 and not hub_tracking.call_published(next_cycle) else None)
 
