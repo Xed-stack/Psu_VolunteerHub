@@ -16,7 +16,8 @@
     </div>
     <p class="mb-5">Cancelling your registration frees your place immediately. You can sign up again if registration is open and a place is available.</p>
     <div class="form-actions withdrawal-actions">
-      <a class="text-link" href="{{ origin if origin.startswith((activities ~ '?', activities ~ '#')) else detail_url }}">Keep my registration</a>
+      {% set home = url_for('events.volunteer_dash') %}
+      <a class="btn btn--outline" href="{{ origin if origin == home or origin.startswith((home ~ '?', activities ~ '?', activities ~ '#')) else detail_url }}">Keep my registration</a>
       <button class="btn btn--danger" type="submit">Yes, cancel my registration</button>
     </div>
   </form>

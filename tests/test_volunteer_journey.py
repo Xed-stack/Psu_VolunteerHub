@@ -16,6 +16,45 @@ from tests.test_app import (app, client, _login_as, _create_user,
                             _seed_events, _seed_campuses)
 
 
+def test_home_signup_uses_review_and_only_shows_open_places(app, client):
+    uid = _create_user(app)
+    _login_as(client, uid)
+    event = db.session.get(Event, 1)
+    event.nda_required = True
+    event.nda_text = 'Private terms'
+    event.nda_version = 'N1'
+    db.session.get(Event, 2).lifecycle_status = 'cancelled'
+    db.session.get(Event, 3).lifecycle_status = 'draft'
+    db.session.get(Event, 4).slots = 0
+    db.session.commit()
+    page = client.get('/volunteer_dash').text
+    assert 'Activities open for signup' in page
+    review = '/opportunities/register/1?return_to=/volunteer_dash'
+    assert review in page
+    assert all(f'/opportunities/register/{i}?' not in page for i in (2, 3, 4))
+    assert 'Private terms' in client.get(review).text
+    assert client.post(review, data={'review_version': review_version(client, review),
+                                     'accept_agreement': 'yes'}).status_code == 400
+    assert not Registration.query.filter_by(user_id=uid).count()
+
+
+def test_home_cancellation_requires_review_and_obeys_deadline(app, client):
+    uid = _create_user(app)
+    _login_as(client, uid)
+    reg = Registration(event_id=1, user_id=uid, status='confirmed')
+    db.session.add(reg)
+    db.session.commit()
+    page = client.get('/volunteer_dash').text
+    assert '/opportunities/register/1?' not in page
+    cancel = f'/registrations/{reg.id}/cancel?return_to=/volunteer_dash'
+    assert cancel in page
+    assert 'Yes, cancel my registration' in client.get(cancel).text
+    assert reg.status == 'confirmed'
+    reg.event.cancellation_deadline = local_now() - timedelta(minutes=1)
+    db.session.commit()
+    assert cancel not in client.get('/volunteer_dash').text
+
+
 def test_join_and_withdraw(app, client):
     uid = _create_user(app, campus_id=1)
     event = db.session.get(Event, 1)

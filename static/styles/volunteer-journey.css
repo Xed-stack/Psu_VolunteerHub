@@ -65,6 +65,20 @@ body.role-page--volunteer, body.public-page, body.auth-page {
 .role-page--volunteer .v-next { border-inline-start: 4px solid #f8bd18; }
 .v-next div, .v-record > :first-child { flex: 1 1 260px; }
 .v-next h2 { font-size: 22px; margin-block: 4px; }
+.volunteer-workspace .v-choices li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding-block: 16px;
+}
+.v-choices li + li { border-block-start: 1px solid var(--v-line, #c2c6d4); }
+.v-choices li > div { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.v-choices h3 a { display: inline-flex; align-items: center; min-height: 44px; }
+.v-choices .btn { white-space: normal; min-height: 44px; }
+@media (max-width: 600px) {
+  .v-choices .btn { width: 100%; }
+}
 .v-record { padding-block: 14px; font-variant-numeric: tabular-nums; }
 .v-record a, .v-tabs a { color: var(--v-action); }
 .v-record a:hover { text-decoration: underline; }

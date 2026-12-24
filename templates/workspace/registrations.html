@@ -31,7 +31,7 @@
   {% if calendar or withdrawal.can_request %}
   <div class="v-registration-actions">
     {% if calendar %}<a class="btn btn--outline" href="{{ url_for('events.registration_calendar', registration_id=reg.id) }}" download>Download calendar file (.ics)</a>{% endif %}
-    {% if withdrawal.can_request %}<a class="text-link" href="{{ linked_url('events.cancel_registration',registration_id=reg.id,return_to=row_url) }}">Review withdrawal<span class="sr-only"> for {{ reg.event.title }}</span></a>{% endif %}
+    {% if withdrawal.can_request %}<a class="btn btn--outline" href="{{ linked_url('events.cancel_registration',registration_id=reg.id,return_to=row_url) }}">Cancel my registration<span class="sr-only"> for {{ reg.event.title }}</span></a>{% endif %}
   </div>
   {% endif %}
 </article>

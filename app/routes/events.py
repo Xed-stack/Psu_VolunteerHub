@@ -44,14 +44,21 @@ def _listing_query():
 
 
 def volunteer_suggestions(now, commit=False):
+    matches, _ = _volunteer_choices(now, commit)
+    return matches
+
+
+def _volunteer_choices(now, commit):
     joined = Registration.query.filter(Registration.user_id == current_user.id,
         Registration.status != 'cancelled').with_entities(Registration.event_id)
     candidates = capacity_query(Event.query).filter(
         Event.date > now, Event.lifecycle_status == 'approved', Event.slots > 0,
         ~Event.id.in_(joined)).options(joinedload(Event.campus),
         selectinload(Event.required_skills_rel)).order_by(Event.date, Event.id).all()
-    return get_recommendations(current_user.profile, [e for e in candidates if e.slots_remaining() > 0],
-                               top_n=3, campus_id=current_user.campus_id, commit=commit)
+    available = [event for event in candidates if event.slots_remaining() > 0]
+    matches = get_recommendations(current_user.profile, available, top_n=3,
+                                  campus_id=current_user.campus_id, commit=commit)
+    return matches, available[:3] if not matches else []
 
 
 def _reserve_registration_write():
@@ -491,11 +498,12 @@ def cancel_registration(registration_id):
 def volunteer_dash():
     now = local_now()
     try:
-        recommendations = volunteer_suggestions(now, commit=True)
+        recommendations, open_activities = _volunteer_choices(now, commit=True)
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception('Volunteer recommendations unavailable')
         recommendations = None
+        open_activities = []
     registrations = Registration.query.filter_by(user_id=current_user.id).join(Event).filter(
         Event.lifecycle_status == 'approved', Registration.status.in_(('pending', 'confirmed')),
         Event.date > now).options(joinedload(Registration.event)).order_by(Event.date, Registration.id)
@@ -519,7 +527,7 @@ def volunteer_dash():
     next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
     return render_template('workspace/volunteer.html', upcoming=upcoming, updates=updates,
                            next_withdrawal=_cancellation_state(upcoming[0], now) if upcoming else None,
-                           recommendations=recommendations,
+                           recommendations=recommendations, open_activities=open_activities,
                            calendar_year=year, calendar_month=month,
                            calendar_month_name=datetime(year, month, 1).strftime('%B %Y'),
                            calendar_weeks=calendar_weeks, calendar_events=events_by_day,

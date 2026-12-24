@@ -10,25 +10,57 @@
 <section class="v-next">
   {% if first %}
   <div><p>Next activity · {{ first.status|title }}</p><h2>{{ first.event.title }}</h2>
-    <p>{{ first.event.date.strftime('%a, %d %b %Y · %I:%M %p') }} Philippine time · {{ first.event.location or 'Location not recorded' }}</p>
+    <p>{{ first.event.date.strftime('%a, %d %b %Y · %I:%M %p') }} Philippine time · {{ first.event.location or 'Location not provided' }}</p>
     {% if next_withdrawal.can_request %}
-      <p>Withdraw before {{ next_withdrawal.deadline.strftime('%d %b %Y · %I:%M %p') }} Philippine time</p>
+      <p>Cancel your registration before {{ next_withdrawal.deadline.strftime('%d %b %Y · %I:%M %p') }} Philippine time</p>
     {% else %}<p>{{ next_withdrawal.message }}</p>{% endif %}
   </div>
   <a class="btn btn--primary" href="{{ url_for('workspace.registration',registration_id=first.id,return_to=request.full_path.rstrip('?')) }}">View registration</a>
+  {% if next_withdrawal.can_request %}<a class="btn btn--outline" href="{{ url_for('events.cancel_registration',registration_id=first.id,return_to=request.full_path.rstrip('?')) }}">Cancel my registration</a>{% endif %}
   {% if first.status == 'confirmed' %}<a class="btn btn--outline" href="{{ url_for('events.registration_calendar', registration_id=first.id) }}" download>Download calendar file (.ics)</a>{% endif %}
   {% else %}
   <div><h2>No upcoming activities</h2><p>Find an activity that fits your interests and schedule.</p></div>
   {% endif %}
   <a data-tour-id="opportunities" class="btn {{ 'btn--outline' if first else 'btn--primary' }}" href="{{ url_for('events.opportunities') }}">Find activities</a>
 </section>
+{% macro activity_choices() %}
+<section class="journey-surface" data-tour-id="recommendations">
+  {% if recommendations is none %}
+    <p role="status">Recommendations are unavailable. <a class="text-link" href="{{ query_url() }}">Try again</a></p>
+  {% elif recommendations or open_activities %}
+    {% if recommendations %}
+      <header class="section-top"><h2>Recommended for Your Interests</h2>{{ info_tip('Interest Matching','Positive interest matches use cosine similarity. Your preferred campus appears first; recommendations within each group retain their calculated ranking. Update your interests in Profile.',url_for('help_page')) }}</header>
+    {% else %}
+      <h2>Activities open for signup</h2>
+    {% endif %}
+    <ul class="v-choices">
+      {% for event in (recommendations|map(attribute='event') if recommendations else open_activities) %}
+        <li>
+          <div>
+            <p class="journey-meta">{{ event.campus.name if event.campus else 'University' }} · {{ event.category or 'General' }}</p>
+            <h3><a href="{{ url_for('events.opportunity_detail',event_id=event.id,return_to=request.full_path.rstrip('?')) }}">{{ event.title }}</a></h3>
+            <p>{{ event.date.strftime('%a, %d %b %Y · %I:%M %p') }} Philippine time</p>
+            <p>{{ event.location or 'Location not provided' }}</p>
+          </div>
+          <a class="btn btn--outline" href="{{ url_for('events.register_for_event',event_id=event.id,return_to=request.full_path.rstrip('?')) }}">Review before signing up<span class="sr-only"> for {{ event.title }}</span></a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <h2>No activities open for signup right now</h2>
+    <p>Check back later for new activities or available places.</p>
+  {% endif %}
+  <a class="text-link" data-tour-id="profile" href="{{ url_for('volunteer.profile_page',section='preferences') }}">Manage interests and skills</a>
+</section>
+{% endmacro %}
+{% if not first %}{{ activity_choices() }}{% endif %}
 <div class="v-columns">
   <section class="journey-surface" data-tour-id="calendar">
       <header class="section-top"><h2>{{ calendar_month_name }}</h2><nav class="form-actions" aria-label="Calendar Month"><a class="btn btn--outline" href="{{ url_for('events.volunteer_dash',view='calendar',calendar_year=previous_calendar[0],calendar_month=previous_calendar[1]) }}">Previous</a><a class="btn btn--outline" href="{{ url_for('events.volunteer_dash',view='calendar',calendar_year=next_calendar[0],calendar_month=next_calendar[1]) }}">Next</a></nav></header>
       <p class="scope-note">Your upcoming registrations, including those pending confirmation. All times are Philippine time.</p>
       <div class="volunteer-month-grid calendar-grid"><div class="calendar-weekdays">{% for day in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<span>{{ day }}</span>{% endfor %}</div>{% for week in calendar_weeks %}{% for day in week %}<div class="calendar-day {{ 'calendar-day--empty' if not day }}">{% if day %}<strong>{{ day }}</strong>{% for reg in calendar_events.get(day,[]) %}<a class="calendar-entry" href="{{ url_for('workspace.registration',registration_id=reg.id,return_to=request.full_path.rstrip('?')) }}">{{ reg.event.title }}<small>{{ reg.event.date.strftime('%I:%M %p') }}{% if reg.status == 'pending' %} · Pending confirmation{% endif %}</small></a>{% endfor %}{% endif %}</div>{% endfor %}{% endfor %}</div>
       <ul class="volunteer-month-agenda schedule-list" aria-label="Monthly Commitments">{% for day, registrations in calendar_events|dictsort %}{% for reg in registrations %}<li><span class="schedule-date"><strong>{{ day }}</strong>{{ reg.event.date.strftime('%b') }}</span><div><a class="text-link" href="{{ url_for('workspace.registration',registration_id=reg.id,return_to=request.full_path.rstrip('?')) }}">{{ reg.event.title }}</a><p>{{ reg.event.date.strftime('%A, %I:%M %p') }}{% if reg.status == 'pending' %} · Pending confirmation{% endif %}</p></div></li>{% endfor %}{% endfor %}</ul>
-      {% if not calendar_events %}<div class="journey-empty"><h3>No Commitments This Month</h3><p>Choose another month or find an activity that fits your schedule.</p><a class="text-link" href="{{ url_for('events.opportunities') }}">Browse Activities</a></div>{% endif %}
+      {% if not calendar_events %}<div class="journey-empty"><h3>No Commitments This Month</h3><p>Choose another month or find an activity that fits your schedule.</p><a class="text-link" href="{{ url_for('events.opportunities') }}">Find activities</a></div>{% endif %}
   </section>
   <div class="v-stack">
     <section class="journey-surface">
@@ -49,13 +81,6 @@
     </section>
   </div>
 </div>
-<section class="journey-surface" data-tour-id="recommendations">
-  {% if recommendations is none %}<p role="status">Recommendations are unavailable. <a class="text-link" href="{{ query_url() }}">Try again</a></p>
-  {% else %}
-      <header class="section-top"><h2>Recommended for Your Interests</h2>{{ info_tip('Interest Matching','Positive interest matches use cosine similarity. Your preferred campus appears first; recommendations within each group retain their calculated ranking. Update your interests in Profile.',url_for('help_page')) }}</header>
-      <ul class="activity-list journey-recommendations">{% for item in recommendations %}<li><span class="schedule-date"><strong>{{ item.event.date.strftime('%d') }}</strong>{{ item.event.date.strftime('%b') }}</span><div><p class="journey-meta">{{ item.event.campus.name if item.event.campus else 'University' }} · {{ item.event.category or 'General' }}</p><h3><a href="{{ url_for('events.opportunity_detail',event_id=item.event.id,return_to=request.full_path.rstrip('?')) }}">{{ item.event.title }}</a></h3><p>{{ item.event.date.strftime('%d %b %Y, %I:%M %p') }} · Philippine time</p><p>{{ item.event.location or 'Location not recorded' }}</p></div><a class="text-link" href="{{ url_for('events.opportunity_detail',event_id=item.event.id,return_to=request.full_path.rstrip('?')) }}">View Activity<span class="sr-only">: {{ item.event.title }}</span></a></li>{% else %}<li><div class="journey-empty"><h3>No Matching Activities Right Now</h3><p>Update your interests or browse all activities. Recommendations include positive interest matches only.</p><div class="form-actions"><a class="text-link" href="{{ url_for('events.opportunities') }}">Browse All Activities</a></div></div></li>{% endfor %}</ul>
-  {% endif %}
-  <a class="text-link" data-tour-id="profile" href="{{ url_for('volunteer.profile_page',section='preferences') }}">Manage interests and skills</a>
-</section>
+{% if first %}{{ activity_choices() }}{% endif %}
 </div>
 {% endblock %}
