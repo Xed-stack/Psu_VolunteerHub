@@ -189,10 +189,11 @@ def test_verified_terminal_pdf_suggests_only_clear_blank_actuals(app):
     client = login(app.test_client(), app, 'coordinator_a')
     url = f'/api/v1/workspaces/reports?year=2026&quarter=4&record={report.id}'
     selected = client.get(url).json['selected']
+    label = f'Quarter activity · Legacy activity {event.id} · {event.date:%d %b %Y} · terminal.pdf'
     assert selected['terminal_items'] == {str(item.id): {
-        'source_id': source, 'label': 'Quarter activity · terminal.pdf', 'role': 'participated', 'encounters': 0}}
+        'source_id': source, 'label': label, 'role': 'participated', 'encounters': 0}}
     assert selected['terminal_actual_suggestion'] == {
-        'source_id': source, 'label': 'Quarter activity · terminal.pdf',
+        'source_id': source, 'label': label,
         'values': {'beneficiaries': '12', 'beneficiary_groups': 'Readers', 'recommendations': 'Repeat'},
     }
     assert selected['actual']['services'] == 'Coordinator’s saved text'
@@ -602,9 +603,10 @@ def test_eligibility_and_attendance_lock_across_report_scopes(app, monkeypatch):
         report.scope = scope
         report.quarter = 4 if scope == 'quarterly' else None
         db.session.commit()
-        assert 'midnight' in coordinator_reports.readiness(report)[-1]['label']
+        reason = 'current endorsed quarterly report' if scope == 'annual' else 'midnight'
+        assert reason in coordinator_reports.readiness(report)[-1]['label']
         result = client.post(path, headers=headers)
-        assert result.status_code == 409 and 'midnight' in result.json['error']
+        assert result.status_code == 409 and reason in result.json['error']
         assert report.status == 'draft' and not report.frozen
     project = dict(title='Completed project', activity_id=event.id, year=2026)
     assert client.post('/hub/reports/project/new', data=project, headers=headers).status_code == 200

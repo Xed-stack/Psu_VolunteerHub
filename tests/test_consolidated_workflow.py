@@ -365,18 +365,37 @@ def test_activity_prefill_clearance_calendar_and_publication_gate(app, tmp_path)
     assert event.lifecycle_status == 'draft'
 
 
-def test_ended_but_incomplete_queue_is_derived(app):
+def test_ended_but_incomplete_queue_is_derived(app, monkeypatch):
+    from app.models.simple_hub import ActivityEvidenceDecision
+    now = datetime(2026, 11, 12, 12)
+    monkeypatch.setattr('app.routes.hub_reports.local_now', lambda: now)
+    monkeypatch.setattr('app.services.hub_reports.local_now', lambda: now)
     proposal = make_proposal(app, status='confirmed', receipt='queue-case')
-    ended = make_event(app, proposal, start=datetime.utcnow() - timedelta(days=2),
-        end=datetime.utcnow() - timedelta(days=1), status='approved', title='Ended outreach')
+    start = now - timedelta(days=2)
+    ended = make_event(app, proposal, start=start,
+        end=start + timedelta(hours=1), status='approved', title='Ended outreach')
     client = login(app.test_client(), app, 'coordinator_a')
-    page = client.get('/hub/activities').get_data(as_text=True)
-    assert 'Ended outreach' in page and 'Required evidence not recorded' in page
-    db.session.add(Milestone(event_id=ended.id, filename='evidence.pdf',
-                             upload_path='evidence.pdf', category='terminal_report'))
+    assert client.get('/hub/activities').location.endswith('/workspaces/activities')
+    url = '/hub/reports/incomplete'
+    page = client.get(url).get_data(as_text=True)
+    assert 'Ended outreach' in page and 'No supporting evidence file recorded' in page
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'milestones'
+    folder.mkdir(exist_ok=True)
+    (folder / 'evidence.pdf').write_bytes(b'%PDF-1.4')
+    upload = Milestone(event_id=ended.id, filename='evidence.pdf',
+                       upload_path='milestones/evidence.pdf', category='terminal_report')
+    db.session.add(upload)
     db.session.commit()
-    page = client.get('/hub/activities').get_data(as_text=True)
-    assert 'Ended outreach' not in page
+    assert 'Terminal report applicability not recorded' in client.get(url).get_data(as_text=True)
+    decision = ActivityEvidenceDecision(activity_id=ended.id, kind='terminal_report',
+        status='required', document={'milestone_id': upload.id})
+    db.session.add(decision)
+    db.session.commit()
+    assert 'verify the uploaded file' in client.get(url).get_data(as_text=True)
+    decision.document = dict(decision.document, verified_at=now.isoformat())
+    db.session.commit()
+    page = client.get(url).get_data(as_text=True)
+    assert 'Nothing Incomplete' in page and 'Ended outreach' not in page
 
 
 def test_owned_templates_parse(app):
