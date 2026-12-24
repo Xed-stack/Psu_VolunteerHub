@@ -84,7 +84,7 @@ def main():
                 desk.get_by_role('link',name='Review Findings',exact=False).click()
                 page.wait_for_url(lambda url:'/workspace/follow-up?' in url)
                 assert f'event_id={flag_id}' in page.url and 'period=all' in page.url
-                expect(page.get_by_role('heading',name='Needs Attention',exact=True)).to_be_visible()
+                expect(page.get_by_role('heading',name='Tasks and reviews',exact=True)).to_be_visible()
                 if enabled:
                     page.locator('.needs-back').click()
                     page.wait_for_url(lambda url:'/workspace/activities?' in url)

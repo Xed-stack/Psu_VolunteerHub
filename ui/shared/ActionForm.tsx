@@ -88,7 +88,7 @@ export function ActionForm({ action, csrf, label, children, className, confirm, 
       <div className="attendance-save workflow-actions">{saveBar}{save}</div></> : <>{children}{allowDraft ?
         <div className="ac-compose-actions workflow-actions">
           {nextStep}
-          <button type="submit" className="ac-secondary" name="save_draft" value="yes" formNoValidate disabled={busy || disabled}>{savingDraft ? 'Saving draft…' : 'Save draft'}</button>
+          <button type="submit" className="ac-secondary" name="save_draft" value="yes" formNoValidate disabled={busy || disabled}>{savingDraft ? 'Saving draft…' : 'Save and finish later'}</button>
           {save}
         </div> : saveContext ? <div className="workflow-actions">{saveContext}{save}</div> : save}</>}
   </form>;

@@ -74,7 +74,7 @@ def main():
             page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(base+f'/opportunities/{events["upcoming"]}')
             page.get_by_role('link',name='View Your Registration',exact=True).click();assert urlsplit(page.url).path==f'/workspace/registrations/{registration_id}'
-            page.get_by_role('link',name='Withdraw',exact=True).click();page.get_by_role('link',name='Keep Registration',exact=True).click()
+            page.get_by_role('link',name='Cancel my registration',exact=True).click();page.get_by_role('link',name='Keep my registration',exact=True).click()
             assert urlsplit(page.url).path==f'/workspace/registrations/{registration_id}'
             checks.append(['registered destination and withdrawal Back'])
             page.goto(base+f'/opportunities/{events["cancelled"]}');assert 'This activity has started.' not in page.locator('main').inner_text()
@@ -82,13 +82,13 @@ def main():
             checks.append(['cancelled and unlimited states'])
             origin='/opportunities?search=Journey&campus=1&campus=2'
             page.goto(base+origin);page.locator(f'.journey-activity-row a[href^="/opportunities/{events["join"]}?"]').first.click()
-            page.get_by_role('link',name='Review signup',exact=True).click()
+            page.get_by_role('link',name='Review before signing up',exact=True).click()
             page.locator('#accept_agreement').check();page.reload();assert not page.locator('#accept_agreement').is_checked()
             assert page.locator('.draft-status').count()==0
-            page.locator('#accept_agreement').check();page.locator('#accept_nda').check();page.get_by_role('button',name='Confirm signup',exact=True).click();page.wait_for_load_state('networkidle')
+            page.locator('#accept_agreement').check();page.locator('#accept_nda').check();page.get_by_role('button',name='Confirm my registration',exact=True).click();page.wait_for_load_state('networkidle')
             assert '/workspace/registrations/' in urlsplit(page.url).path
             assert parse_qs(urlsplit(page.url).query)['return_to']==[origin]
-            page.get_by_role('link',name='Withdraw',exact=True).click();page.get_by_role('button',name='Confirm Withdrawal',exact=True).click();page.wait_for_load_state('networkidle')
+            page.get_by_role('link',name='Cancel my registration',exact=True).click();page.get_by_role('button',name='Yes, cancel my registration',exact=True).click();page.wait_for_load_state('networkidle')
             assert '/workspace/registrations/' in urlsplit(page.url).path
             assert parse_qs(urlsplit(page.url).query)['return_to']==[origin]
             checks.append(['discovery → detail → consent refresh → join → withdrawal retains origin'])

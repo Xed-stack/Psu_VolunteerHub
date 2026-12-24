@@ -11,7 +11,7 @@ from tests.html_helpers import parse_html
     ('coordinator','/workspace/reports','Reports'),
     ('director','/workspace/catalogue/skills/new','Management'),
     ('director','/workspace/imports','Management'),
-    ('director','/help','Help and Guides'),
+    ('director','/help','How to use the Hub'),
 ])
 def test_selected_parent_and_role_links(app,client,role,path,expected):
     _login_as(client,_create_user(app,role=role,campus_id=1))

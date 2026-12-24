@@ -646,10 +646,10 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
     </section>
     <section className="pc-section" aria-labelledby="pc-campus-title">
       <div className="pc-card-head"><div><h2 id="pc-campus-title">Campus &amp; masterlist</h2>
-        <p>Check which proposals have approval evidence. Campus drafts stay private.</p></div></div>
+        <p>Check which proposals have proof of approval. Campus drafts stay private.</p></div></div>
       <div className="pc-table-panel"><div className="pc-table-wrap" tabIndex={0} role="region" aria-labelledby="pc-campus-title">
         <table><thead><tr><th scope="col">Campus</th><th scope="col">Masterlist</th><th scope="col">Commitment</th>
-          <th scope="col">Unit coverage</th><th scope="col">Masterlist state</th><th scope="col">Approval evidence</th><th scope="col">Next action</th></tr></thead>
+          <th scope="col">Verified units</th><th scope="col">Masterlist status</th><th scope="col">Proof of approval</th><th scope="col">Next action</th></tr></thead>
           <tbody>{coverage.length ? coverage.map(row => <tr key={row.url}><th scope="row">{row.campus}</th>
             <td className="pc-mono">{row.reference} v{row.version}</td>
             <td>{row.commitment ?? 'No commitment submitted'}</td>
@@ -660,7 +660,7 @@ function DirectorCallBoard({ data, csrf, tabUrl }: { data: ProposalWorkspace; cs
           </tr>) : <tr><td colSpan={7}>No endorsed campus masterlists for this annual call.</td></tr>}</tbody>
         </table>
       </div>
-      <div className="pc-table-foot"><span>One authorization document may cover several proposal revisions.</span>
+      <div className="pc-table-foot"><span>One approval document may cover several proposal revisions.</span>
         {data.reporting_deadline && <span className={`pc-badge pc-badge--${data.reporting_deadline.includes('not configured') ? 'warning' : 'info'}`}>{data.reporting_deadline}</span>}</div></div>
     </section>
   </div>;
@@ -1305,9 +1305,9 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
     </nav>
     <section aria-labelledby="director-masterlists-title">
       <div className="pc-card-head"><div><h2 id="director-masterlists-title">Endorsed campus masterlists</h2>
-        <p>Check the approval evidence for each proposal before approving the masterlist.</p></div></div>
+        <p>Check the proof of approval for each proposal before approving the masterlist.</p></div></div>
       <div className="pc-table-wrap" role="region" tabIndex={0} aria-labelledby="director-masterlists-title">
-        <table><thead><tr><th scope="col">Masterlist</th><th scope="col">Campus</th><th scope="col">State</th><th scope="col">Unit coverage</th><th scope="col">Endorsed by</th><th scope="col">Next action</th></tr></thead>
+        <table><thead><tr><th scope="col">Masterlist</th><th scope="col">Campus</th><th scope="col">State</th><th scope="col">Verified units</th><th scope="col">Endorsed by</th><th scope="col">Next action</th></tr></thead>
           <tbody>{data.rows.length ? data.rows.map(row => <tr key={row.id} className={selected?.id === row.id ? 'is-selected' : ''}>
             <th scope="row"><a href={openUrl(row.url)}>{row.reference} v{row.version}</a></th>
             <td>{row.campus}</td>
@@ -1332,13 +1332,13 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
       </div></div>
       <ol className="dm-progress" aria-label="Masterlist stages">
         <li>Draft prepared</li><li>Submitted to Director</li>
-        <li aria-current={selected.status === 'Endorsed' ? 'step' : undefined}>Approval evidence <small>{selected.coverage?.covered ?? 0} / {selected.coverage?.total ?? 0} covered</small></li>
+        <li aria-current={selected.status === 'Endorsed' ? 'step' : undefined}>Proof of approval <small>{selected.coverage?.covered ?? 0} / {selected.coverage?.total ?? 0} covered</small></li>
         <li aria-current={selected.status === 'Confirmed' ? 'step' : undefined}>{selected.status === 'Confirmed' ? 'Approved by Director' : 'Awaiting Director approval'}</li>
         <li>Activity preparation by Coordinator</li>
       </ol>
       <MasterlistDetails key={selected.id} selected={selected} csrf={csrf} />
     </section> : <section className="dm-placeholder"><span aria-hidden="true">▤</span><strong>Select an endorsed masterlist</strong>
-      <p>Review the proposals and approval evidence before approving the masterlist.</p></section>}
+      <p>Review the proposals and proof of approval before approving the masterlist.</p></section>}
   </div>;
 }
 
@@ -1359,10 +1359,10 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
   return <div className="dm-review">
     <section className="pc-card">
       <div className="pc-card-head"><div><h2>Receipt evidence review</h2><p>{selected.reference} · v{selected.version}</p></div>
-        <span className="pc-badge pc-badge--info">{selected.status === 'Confirmed' ? 'Approved by Director' : 'Review approval evidence'}</span></div>
+        <span className="pc-badge pc-badge--info">{selected.status === 'Confirmed' ? 'Approved by Director' : 'Review proof of approval'}</span></div>
       {uncovered.length && actions.record_approval ? <button type="button" className="pc-button" onClick={() =>
         focusStep(document.getElementById(`dm-map-${uncovered[0].proposal_id}`)?.querySelector('input:not([type=hidden])'), 'start')}>
-        Add approval evidence for {uncovered[0].reference}
+        Add proof of approval for {uncovered[0].reference}
       </button> : actions.confirm && <button type="button" className="pc-button" onClick={() =>
         focusStep(document.querySelector('.dm-review [name=confirmation_reference]'))}>Review approval details</button>}
       {preview ? <>
@@ -1370,14 +1370,14 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
           {documents.map(item => <option key={item.proposal_id} value={item.proposal_id}>{item.reference} · {item.evidence!.name}</option>)}
         </select></label>
         <div className="dm-document-toolbar"><span>{preview.name}</span><a className="pc-button pc-button--secondary" href={preview.download_url}>Download</a></div>
-        {/\.pdf$/i.test(preview.name) ? <PdfPreview title="Approval evidence preview" url={preview.file_url} />
+        {/\.pdf$/i.test(preview.name) ? <PdfPreview title="Approval document preview" url={preview.file_url} />
           : <p>Open the supporting document to review its contents.</p>}
         <p className="dm-document-footer"><a href={preview.file_url} target="_blank" rel="noopener noreferrer">Open full width</a></p>
-      </> : <p>No approval document saved yet. Add evidence beside each proposal below.</p>}
+      </> : <p>No approval document saved yet. Choose a proposal below to upload one.</p>}
     </section>
     <section className="pc-card" aria-labelledby="dm-matrix-title">
-      <div className="pc-card-head"><div><h2 id="dm-matrix-title">Approval evidence by proposal</h2>
-        <p>Each proposal revision needs approval evidence before you can approve this masterlist.</p></div>
+      <div className="pc-card-head"><div><h2 id="dm-matrix-title">Proof of approval by proposal</h2>
+        <p>Add proof of approval for each proposal version before approving this masterlist.</p></div>
         <span className={`pc-badge pc-badge--${uncovered.length ? 'warning' : 'success'}`}>{uncovered.length ? 'Coverage incomplete' : 'Fully covered'}</span></div>
     {actions.shared_document && <details className="proposal-entry-form"><summary>Add shared approval document</summary>
       <form className="proposal-action-form" method="post" action={actions.shared_document} encType="multipart/form-data">
@@ -1390,15 +1390,15 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     {actions.group_approval && <GroupedApprovalEvidenceForm key={selected.id} items={selected.items ?? []} reference={selected.reference}
       preview={actions.approval_suggestions} action={actions.group_approval} csrf={csrf} documents={selected.shared_documents} suggestions={sharedSuggestions} />}
     {selected.items?.length ? <div className="pc-table-wrap" role="region" tabIndex={0} aria-labelledby="dm-matrix-title"><table>
-      <thead><tr><th scope="col">Proposal &amp; revision</th><th scope="col">Approving authority</th><th scope="col">Authorization ID &amp; date</th><th scope="col">Supporting document</th></tr></thead>
+      <thead><tr><th scope="col">Proposal &amp; revision</th><th scope="col">Approved by</th><th scope="col">Approval reference and date</th><th scope="col">Approval document</th></tr></thead>
       <tbody>{selected.items.map(item => <React.Fragment key={item.proposal_id}><tr>
       <th scope="row">{item.title}<small className="dm-row-meta">{item.reference} v{item.version}</small>
         {item.document && <a href={item.document.view_url}>View proposal PDF</a>}</th>
       <td>{item.approval_authority || <span className="pc-badge pc-badge--warning">Not recorded</span>}</td>
       <td>{item.approval_identifier || 'Not recorded'}<small className="dm-row-meta">{item.decision_date ? formatDate(item.decision_date) : 'Date not recorded'}</small></td>
-      <td>{item.evidence_url ? <a href={item.evidence_url}>{item.evidence?.name || 'View approval evidence'}</a> : <span className="pc-badge pc-badge--warning">Evidence required</span>}</td>
+      <td>{item.evidence_url ? <a href={item.evidence_url}>{item.evidence?.name || 'View approval document'}</a> : <span className="pc-badge pc-badge--warning">Proof of approval needed</span>}</td>
       </tr>{actions.record_approval && <tr><td colSpan={4}><details id={`dm-map-${item.proposal_id}`} className="dm-map" open={item === uncovered[0]}>
-        <summary>{item.covered ? 'Approval saved · Replace evidence' : 'Record approval evidence'} for {item.reference} v{item.version}</summary>
+        <summary>{item.covered ? 'Approval saved · Replace document' : 'Record proof of approval'} for {item.reference} v{item.version}</summary>
         <ApprovalEvidenceForm key={selected.id} item={item} single={selected.items?.length === 1} reference={selected.reference} preview={actions.approval_suggestions} action={actions.record_approval} csrf={csrf}
           documents={selected.shared_documents} suggestions={sharedSuggestions} />
       </details></td></tr>}
@@ -1406,7 +1406,7 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     <p className="dm-matrix-foot">One document may cover several proposal revisions. {selected.coverage?.covered ?? 0} of {selected.coverage?.total ?? 0} revisions covered.</p>
     </section>
     {!!uncovered.length && <div className="dm-required"><strong>Required before continuing</strong>
-      <p>Add approval evidence for {uncovered.map(item => `${item.reference} v${item.version}`).join(', ')}.</p></div>}
+      <p>Add proof of approval for {uncovered.map(item => `${item.reference} v${item.version}`).join(', ')}.</p></div>}
     <section className="pc-card"><h2>Approval decision</h2>
     <div className="pc-actions">
     {actions.endorse && <PostAction action={actions.endorse} csrf={csrf} label="Submit masterlist to Director" />}
@@ -1418,7 +1418,7 @@ function MasterlistDetails({ selected, csrf }: { selected: NonNullable<ProposalW
     </div>
     {actions.record_approval && !actions.confirm && <p>{selected.readiness?.checks.some(check => check.key === 'duplicate')
       ? 'A proposal revision belongs to another active masterlist. Return this list for correction.'
-      : 'Add the missing evidence above before approving the masterlist.'}</p>}
+      : 'Add the missing proof of approval before approving the masterlist.'}</p>}
     {selected.confirmation_reference && <p><strong>Confirmation reference</strong> {selected.confirmation_reference}</p>}
     {selected.return_note && <p><strong>Director note</strong> {selected.return_note}</p>}
     {selected.previous_return_note && <p><strong>Previous correction request</strong> {selected.previous_return_note}</p>}
@@ -1436,7 +1436,7 @@ function PostAction({ action, csrf, label, field, disabled, suggestedValue }: {
     {field && <label>{field === 'note' ? 'Reason for return' : field === 'correction_response' ? 'How were the corrections addressed? (required, 3–2,000 characters)' : 'Confirmation reference'}
       {field === 'note' || field === 'correction_response' ? <textarea name={field} required minLength={3} maxLength={2000} rows={3} /> :
         <input name={field} required maxLength={120} defaultValue={suggestedValue} />}
-      {suggestedValue && <small>Suggested from the saved authorization. Edit if your confirmation has a different reference.</small>}</label>}
+      {suggestedValue && <small>Check the saved reference number. Change it if the masterlist has a different reference.</small>}</label>}
     <button className="pc-button" type="submit" disabled={disabled}>{label}</button>
   </form>;
 }

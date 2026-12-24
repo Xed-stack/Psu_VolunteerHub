@@ -96,7 +96,7 @@ def test_reference_card_counts_and_queue_links(client,app,actors,enabled):
         links=[a for a in section.all('a') if 'review_group=' in a.attrs.get('href','')]
         assert len(links)==4
         assert all('review_group=' in link.attrs['href'] for link in links)
-    if not enabled:assert context['review_summary'] is None and 'Reviewed History' not in section.text
+    if not enabled:assert context['review_summary'] is None and 'Completed reviews' not in section.text
 
 
 def test_moa_dates_stay_date_only_and_historical_same_day_allowed(client,actors,records):

@@ -94,14 +94,14 @@ TOPICS = [
     ],('dashboard','activities','profile'),('registration','participation-history'),keywords='matching skills interests ranking'),
     topic('registration','Joining an Activity','Review availability, agreements, and registration confirmation.','Activities and Participation',('volunteer',),[
         'Open the activity details and check the full schedule, campus, location, requirements, and available capacity.',
-        'Use the participation action when registration is available. Read the agreement and explicitly select required consent before Agree and Join.',
+        'Select Review before signing up. Read and accept the required agreements, then select Confirm my registration.',
         'Review the confirmation and your registration details. If already registered, use View Registration rather than registering again.',
         'Full, closed, or cancelled activities explain why joining is unavailable. Availability is rechecked on submission; another person may take the last slot.'
     ],('activities','registrations'),('agreements','withdrawal','participation-history')),
     topic('withdrawal','Withdrawing Before the Deadline','Find the exact withdrawal deadline and confirm your decision.','Activities and Participation',('volunteer',),[
-        'Open My Registrations and select the activity’s registration details.',
+        'Open My activities and select View registration for the activity.',
         'Read the exact withdrawal deadline shown in Philippine time. Each activity can have a different deadline.',
-        'When withdrawal is available, review the confirmation and submit it. Withdrawal is direct and does not require a cancellation-approval request.',
+        'Select Cancel my registration. Choose Keep my registration to stay signed up or Yes, cancel my registration to release your place immediately.',
         'After the deadline, read the closed-deadline explanation and contact the campus Coordinator if needed. Historical cancellation decisions remain read-only history.'
     ],('registrations',),('registration','getting-support'),('Refreshing or opening Help does not extend a withdrawal deadline.',)),
     topic('participation-history','Registration History and Attendance Evidence','Understand status, presence, completion, and unknown attendance.','Activities and Participation',('volunteer',),[
@@ -117,12 +117,12 @@ TOPICS = [
         'Re-enter passwords when needed. Never rely on draft saving to retain secret fields.'
     ],('profile',),('recommendations','saved-drafts','campus')),
     topic('create-activity','Preparing an Approved Activity for Posting','Start with a proposal and review each publication step.','Activity Management',('coordinator',),[
-        'On Home, find the confirmed proposal under Needs Attention and select Prepare Activity. You can also select a confirmed proposal on the Activities page.',
+        'On Home, select Prepare Activity. You can also open your approved masterlist and select Prepare activity beside the proposal.',
         'Compare the posting with the approved PDF or download the original file. Select an item under To review to go to that field. Save a draft if you need to finish later.',
         'Readable PSU-template proposals fill matching posting fields locally. Check capture results and complete missing posting details. Scanned or unreadable documents need manual entry; extraction does not verify approval or signatures.',
         'Complete future start/end times in Philippine time, location, category, required skills, SDGs, capacity, and optional cover.',
-        'Complete Activity Details and Registration and Partners, then review and publish. Budget, team lists, implementation plans, risks, and other detailed proposal sections do not need to be entered again.',
-        'Capacity controls volunteer registration places. The optional total participant target includes internal and external participants. The approved proposal stays staff-only.',
+        'Select Save and finish later to keep a draft. When ready, select Save and review activity. Check the preview, then select Post activity for volunteers.',
+        'Maximum volunteers limits signups. Expected total participants includes internal and external participants. Only staff can see the approved proposal.',
         'Earlier saved drafts retain their existing completion path. Use the Shorter Posting Form converts a saved draft without removing its existing input or attachment.'
     ],('create','drafts'),('audience','partners-moas','saved-drafts'),keywords='proposal extraction scanned cover image publish'),
     topic('audience','Departments and Activity Audiences','Choose whom to notify without restricting eligible registration.','Activity Management',('coordinator',),[
@@ -157,15 +157,15 @@ TOPICS = [
         'Activity records remain permanent. Ended events direct you to reports and printed corrections rather than attendance editing.'
     ],('staff-activities',),('attendance','reports')),
     topic('overview','University and Campus Overview','Read headline measures within their stated scope.','Reports and Annual Plans',STAFF,[
-        'When review management is enabled, Directors see Active Reviews and a category donut. Otherwise, the Overview shows generated Findings to Review. Directors start with conducted activities, verified attendees, campus annual achievement, and findings to review. Campus Accomplishments and Needs Attention lead the Overview; approved activities, all-time accounts, annual details, delivery and attendance charts remain below. Coordinators see their assigned campus.',
+        'When review management is enabled, Directors see Active Reviews and a category donut. Otherwise, the Overview shows generated Findings to Review. Directors start with conducted activities, verified attendees, campus annual achievement, and findings to review. The Overview shows campus accomplishments, approved activities and attendance charts. Coordinators see their assigned campus.',
         'Approved activities, conducted activities, verified attendees, and their period comparisons use the selected scope. Volunteer accounts are an account total, not a period attendance count.',
         'Repeated attendance across activities is different from unique volunteer accounts. Read each metric’s explanation before comparing them.',
         'Activity Delivery shows conducted activities over time. Sex-Disaggregated Verified Attendance separates Female, Male, Prefer Not to Say, and Not Recorded, including PSU and external participants. Only recorded presence on confirmed/completed registrations at conducted approved activities counts.',
         'Directors review Campus Accomplishments on Overview. Compare Campuses opens the report comparison for all campuses using the same period and other non-campus filters. Open its dropdown to select campuses; Activity Delivery shows a separate line for each compared campus. Applying comparison replaces the top Campus choice, while applying Report Filters clears comparison selections. Expand Campus Details retains the AOP, pending evidence, and campus links.',
-        'AOP achievement retains its reporting-year scope. Open campus details, Reports, or Needs Attention for the source records.'
+        'AOP achievement retains its reporting-year scope. Open campus details, Reports, or Tasks and reviews for the source records.'
     ],('overview','reports','follow-up'),('reports','annual-plans'),keywords='KPI metrics accounts attendance comparisons findings'),
     topic('finding-reviews','Finding Reviews and Completed Assessments','Record decisions without rewriting source evidence.','Reports and Annual Plans',STAFF,[
-        'When review management is enabled, Directors use Active and Reviewed on Needs Attention. Generated findings remain Needs Review until a Director records an assessment or follow-up.',
+        'Directors can open Tasks and reviews, then choose My tasks or Completed reviews. Generated findings remain Needs Review until a Director records an assessment or follow-up.',
         'Open Review to compare whole-activity or annual evidence. Participant filters in Reports do not create separate assessments. System-default absence is derived and remains distinct from recorded absence.',
         'Save Assessment retains active status. Notify Coordinator, Request Plan, Request Activity Plan, or Request Evidence appears only when the current finding supports corrective action. Follow-up Sent means a notification was created, not that it was read.',
         'Mark Reviewed and Close requires an assessment and closure reason. Closing never edits attendance, targets, annual evidence, or historical report totals. Completed assessments remain in Reviewed; a Director can explicitly reopen with a reason.',
@@ -190,11 +190,11 @@ TOPICS = [
         'Link approved activities explicitly. Their entire schedule must fall within the goal period in Philippine time. Credit begins when the activity ends, independently of attendance completeness.',
         'Keep attendance and reports complete using the existing recording window. Use AOP History for read-only historical evidence; historical records are separate from the new workflow.'
     ],('annual-plans','aop'),('reports','saved-drafts'),keywords='AOP commitment period start end completed activities'),
-    topic('follow-up','Needs Attention and Campus Follow-Up','Use evidence and the relevant next action.','Reports and Annual Plans',STAFF,[
-        'Open Needs Attention to review findings with their campus, period, and supporting records.',
-        'Coordinator Needs Attention uses a compact campus queue at desktop widths, with category counts, expandable evidence, and read-only completed recommendations.',
+    topic('follow-up','How to check tasks and reviews','Use evidence and the relevant next action.','Reports and Annual Plans',STAFF,[
+        'Open Tasks and reviews to review findings with their campus, period, and supporting records.',
+        'Choose My tasks to see what you need to do. Waiting for others shows work assigned to someone else.',
         'While attendance is open, use Record attendance. After it closes, use reports and printed corrections.',
-        'Needs Attention shows activity start and end times in Philippine time. Use Review Category to filter findings. Directors can use Remind Coordinator for ongoing attendance findings; equivalent unread reminders are not resent. The finding title opens its assessment and history when review management is enabled.',
+        'Activity times are shown in Philippine time. Use Review Category to filter findings. Directors can use Remind Coordinator for ongoing attendance findings; equivalent unread reminders are not resent. The finding title opens its assessment and history when review management is enabled.',
         'Check the underlying evidence before taking action; an alert does not make missing evidence a verified result.'
     ],('follow-up','overview'),('attendance','reports')),
     topic('accounts','Managing User Accounts','Review records and manage access with protected actions.','Management',('director',),[
@@ -229,7 +229,7 @@ ACTIONS = {
     'reports': ('Reports','workspace.reports',STAFF,{}),
     'annual-plans': ('AOP Goals','goals.workspace',STAFF,{}),
     'aop': ('Annual Plan Summary','workspace.aop',STAFF,{}),
-    'follow-up': ('Needs Attention','workspace.follow_up',STAFF,{}),
+    'follow-up': ('Tasks and reviews','workspace.follow_up',STAFF,{}),
     'accounts': ('User Accounts','admin.admin_dash',('director',),{}),
     'management': ('Management','workspace.management',('director',),{}),
     'catalogue': ('Skills and Activity Categories','catalogue.index',('director',),{}),

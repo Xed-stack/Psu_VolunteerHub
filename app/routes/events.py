@@ -138,7 +138,7 @@ def _opportunity_state(event, registration=None, now=None, registration_status=N
     elif event.slots > 0 and remaining <= 0:
         code, label = 'full', 'Full'
     else:
-        code, label = 'available', 'Open for joining'
+        code, label = 'available', 'Registration open'
     return {'code': code, 'label': label, 'remaining': remaining}
 
 

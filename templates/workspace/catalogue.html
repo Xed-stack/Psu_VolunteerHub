@@ -10,7 +10,7 @@
   <input type="hidden" name="tab" value="{{ state.tab }}">
   <label class="field grow">Search {{ 'Skills' if state.tab=='skills' else 'Categories' }}<input type="search" name="q" value="{{ state.q }}" placeholder="Enter part of a name…" autocomplete="off"></label>
   <div class="field"><label for="catalogue-status">Status</label><select id="catalogue-status" name="status"><option value="active" {{ 'selected' if state.status=='active' }}>Active</option><option value="archived" {{ 'selected' if state.status=='archived' }}>Archived</option></select></div>
-  <button class="btn btn--primary">Search</button><a class="text-link" href="{{ url_for('catalogue.index',tab=state.tab) }}">Reset Filters</a>
+  <button class="btn btn--primary">Search</button><a class="text-link" href="{{ url_for('catalogue.index',tab=state.tab) }}">Clear filters</a>
 </form>
 {% if state.tab=='skills' %}<a class="btn btn--primary mb-5" href="{{ url_for('catalogue.skill_form',**state) }}">Add Skill</a>
 {% else %}<form action="{{ url_for('catalogue.category_create') }}" method="post" class="mb-6 flex flex-wrap items-end gap-3" data-no-draft>

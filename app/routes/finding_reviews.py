@@ -197,7 +197,7 @@ def queue_view(args):
 @login_required
 @roles_required('director','admin','coordinator')
 def detail(key):
-    if not service.available():abort(503,description='Review management is unavailable. Return to Needs Attention.')
+    if not service.available():abort(503,description='Review management is unavailable. Return to Tasks and reviews.')
     occurrence=request.args.get('occurrence',type=int)
     if occurrence:
         event=db.session.get(FindingReviewEvent,occurrence)
@@ -249,7 +249,7 @@ def detail(key):
 @role_required('coordinator')
 def complete():
     """A Coordinator marks an own-campus generated finding complete."""
-    if not service.available():abort(503,description='Review management is unavailable. Return to Needs Attention.')
+    if not service.available():abort(503,description='Review management is unavailable. Return to Tasks and reviews.')
     key=request.form.get('key','')
     item=service.resolve(key,request.form.get('token',''),completed=True)
     snapshot=item['snapshot']
@@ -257,7 +257,7 @@ def complete():
     try:
         service.mutate(item,'complete',request.form)
         db.session.commit()
-        flash('Needs Attention item marked complete.','success')
+        flash('Task marked complete.','success')
     except ValueError as exc:
         db.session.rollback();flash(str(exc),'error')
     except IntegrityError:

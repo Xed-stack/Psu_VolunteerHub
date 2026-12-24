@@ -1164,7 +1164,7 @@ def finding_advice():
     event_id = request.args.get('event_id', type=int)
     code = request.args.get('finding_type', '')
     if not event_id or code not in FINDING_LABELS:
-        abort(400, description='Choose an activity finding from Needs Attention.')
+        abort(400, description='Choose an activity finding from Tasks and reviews.')
     event = owned_event(event_id)
     data = report_data()
     item = next((row for row in follow_up_items(data)

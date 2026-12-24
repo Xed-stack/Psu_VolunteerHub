@@ -44,7 +44,7 @@ def test_join_and_withdraw(app, client):
         assert client.get('/api/v1/volunteer/opportunities?event=1').json['selected']['state_code'] == 'registered'
         assert event.title in client.get('/workspace/registrations?view=upcoming').text
         cancel = f'/registrations/{registration.id}/cancel?' + context
-        assert 'Confirm Withdrawal' in client.get(cancel).text
+        assert 'Yes, cancel my registration' in client.get(cancel).text
         assert 'return_to=' in client.post(cancel, data={'review_version': review_version(client, cancel)}).location
         assert event.title in client.get('/workspace/registrations?view=withdrawn').text
         assert client.post(cancel).status_code == 409

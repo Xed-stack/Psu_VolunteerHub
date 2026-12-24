@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from tests.test_app import app, client, _create_user, _login_as
+from tests.html_helpers import review_version
 from app.models import db
 from app.models.event import Event, Registration, Attendance, CancellationRequest
 from app.models.audit import AuditLog
@@ -53,10 +54,14 @@ def test_dashboard_and_route_share_status_attendance_rules(app, client, record, 
     allowed = (status in ('pending', 'confirmed') and attendance is None
                and record.event.lifecycle_status == 'approved')
     detail = client.get(f'/workspace/registrations/{record.id}').get_data(as_text=True)
-    assert ('>Withdraw</a>' in detail) == allowed
+    assert ('>Cancel my registration</a>' in detail) == allowed
     response = client.get(f'/registrations/{record.id}/cancel')
     assert response.status_code == (200 if allowed else 409)
-    response = client.post(f'/registrations/{record.id}/cancel', data={})
+    path = f'/registrations/{record.id}/cancel'
+    if allowed:
+        assert 'Keep my registration' in response.text and 'Yes, cancel my registration' in response.text
+        assert client.post(path, data={}).status_code == 409
+    response = client.post(path, data={'review_version': review_version(client, path)} if allowed else {})
     assert response.status_code == (302 if allowed else 409)
     assert db.session.get(Registration, record.id).status == ('cancelled' if allowed else status)
     assert AuditLog.query.filter_by(action='volunteer_withdrawn').count() == int(allowed)
@@ -87,7 +92,8 @@ def test_existing_request_is_retained_and_cannot_be_repeated(client, record, dec
     db.session.commit()
     before = (cancellation.id, cancellation.status, cancellation.details, cancellation.review_note)
     endpoint = f'/registrations/{record.id}/cancel'
-    response = getattr(client, method)(endpoint, data={})
+    fields = {'review_version': review_version(client, endpoint)}
+    response = getattr(client, method)(endpoint, data=fields if method == 'post' else {})
     assert response.status_code == (200 if method == 'get' else 302)
     assert CancellationRequest.query.count() == 1
     assert before == (cancellation.id, cancellation.status, cancellation.details, cancellation.review_note)
@@ -96,7 +102,7 @@ def test_existing_request_is_retained_and_cannot_be_repeated(client, record, dec
     # A completed withdrawal cannot be repeated; a GET alone does not change
     # state, so it still offers the form until the POST succeeds.
     if method == 'get':
-        assert client.post(endpoint, data={}).status_code == 302
+        assert client.post(endpoint, data=fields).status_code == 302
     assert client.get(endpoint).status_code == 409
     assert client.post(endpoint, data={}).status_code == 409
     assert AuditLog.query.filter_by(action='volunteer_withdrawn').count() == 1
@@ -164,7 +170,8 @@ def test_owner_only_and_csrf(app, client, record):
     assert client.post(endpoint, data={'reason': 'Academic Conflict'}).status_code == 400
     body = client.get(endpoint).get_data(as_text=True)
     token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', body)[1]
-    assert client.post(endpoint, data={'csrf_token': token}).status_code == 302
+    assert client.post(endpoint, data={'csrf_token': token}).status_code == 409
+    assert client.post(endpoint, data={'csrf_token': token, 'review_version': review_version(client, endpoint)}).status_code == 302
     # A valid CSRF-post withdraws directly and writes one audit entry; no
     # CancellationRequest row is created by the retired review workflow.
     assert AuditLog.query.filter_by(action='volunteer_withdrawn').count() == 1

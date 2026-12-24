@@ -2,12 +2,12 @@
 {% from 'workspace/components.html' import heading with context %}
 {% from 'workspace/staff_overview_components.html' import scope_controls with context %}
 {% from 'workspace/finding_controls.html' import categories,snapshot_dates,reminder with context %}
-{% block title %}Needs Attention · PSU Volunteer Hub{% endblock %}
+{% block title %}Tasks and reviews · PSU Volunteer Hub{% endblock %}
 {% block content %}
-{{ heading('Needs Attention','Review evidence and record decisions without changing attendance or institutional results.',url_for('workspace.overview'),'Back to Overview') }}
+{{ heading('Tasks and reviews','Review evidence and record decisions without changing attendance or institutional results.',url_for('workspace.overview'),'Back to Overview') }}
 {{ scope_controls(false) }}
 <nav class="report-tabs" aria-label="Review Views">
-{% if current_user.role!='coordinator' %}<a href="{{ query_url(review_tab='active',page=1) }}" {{ 'aria-current=page' if review_tab=='active' }}>Active</a>{% else %}<a href="{{ query_url(remove=['review_tab'],page=1) }}">Needs Attention</a>{% endif %}
+{% if current_user.role!='coordinator' %}<a href="{{ query_url(review_tab='active',page=1) }}" {{ 'aria-current=page' if review_tab=='active' }}>Active</a>{% else %}<a href="{{ query_url(remove=['review_tab'],page=1) }}">Tasks and reviews</a>{% endif %}
 <a href="{{ query_url(review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if review_tab=='reviewed' }}>{{ 'Reviewed Recommendations' if current_user.role=='coordinator' else 'Reviewed' }}</a></nav>
 {{ categories() }}
 <section class="workspace-section"><h2>{{ total }} {{ 'Active Reviews' if review_tab=='active' else 'Completed Assessments' }}</h2>

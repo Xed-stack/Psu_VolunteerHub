@@ -44,7 +44,7 @@ def test_schedule_filter_applies_before_paging_and_preserves_join_choice(client,
     url = '/opportunities?search=Schedule+check'
     page = client.get(url)
     assert page.status_code == 200 and 'Schedule conflict' in page.text
-    assert 'Review signup Schedule check reading' in page.text
+    assert 'Review before signing up Schedule check reading' in page.text
     filtered = client.get(url + '&available=1')
     assert filtered.status_code == 200
     assert 'Schedule check later' in filtered.text and 'Schedule check overlap' not in filtered.text
@@ -133,7 +133,7 @@ def test_registration_actions_return_to_filtered_row(client, actors):
     origin = f'{listing}#registration-{reg.id}'
     links = re.findall(r'href="([^"]+)"', unescape(client.get(listing).text))
     for path, action in [(f'/workspace/registrations/{reg.id}', 'View my activities'),
-                         (f'/registrations/{reg.id}/cancel', 'Keep Registration')]:
+                         (f'/registrations/{reg.id}/cancel', 'Keep my registration')]:
         link = next(url for url in links if urlsplit(url).path == path)
         assert parse_qs(urlsplit(link).query)['return_to'] == [origin]
         assert f'href="{origin}">{action}</a>' in unescape(client.get(link).text)
@@ -198,7 +198,7 @@ def test_cancelled_detail_unlimited_capacity_and_safe_back(client, actors):
     event.lifecycle_status='cancelled';event.cancellation_reason='Authored closure reason';db.session.commit()
     html=client.get(f'/opportunities/{event.id}').text
     assert 'Authored closure reason' in html and 'This activity has started.' not in html
-    assert 'Review signup</a>' not in html
+    assert 'Review before signing up</a>' not in html
 
 
 def test_workspace_primary_action_and_registration_isolation(client, actors, monkeypatch):
@@ -260,18 +260,18 @@ def test_search_and_unavailable_activities_keep_a_route_back(client, actors):
     event = upcoming()
     empty = client.get('/opportunities?search=zzzz_nomatchingactivity')
     assert 'No opportunities match these filters' in empty.text
-    assert 'Reset Filters' in empty.text
+    assert 'Clear filters' in empty.text
     event.slots = 1
     db.session.add(Registration(event_id=event.id, user_id=actors['other'], status='confirmed'))
     db.session.commit()
     path = f'/opportunities/{event.id}'
     full = client.get(path)
     assert 'No slots are currently available' in full.text
-    assert 'Review signup' not in full.text
+    assert 'Review before signing up' not in full.text
     event.date = local_now() - timedelta(minutes=10)
     event.slots = 3
     db.session.commit()
     closed = client.get(path)
     assert 'This activity has started' in closed.text
-    assert 'Review signup' not in closed.text
+    assert 'Review before signing up' not in closed.text
     assert all('Browse Activities' in page.text for page in (full, closed))

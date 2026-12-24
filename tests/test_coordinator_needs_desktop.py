@@ -68,11 +68,11 @@ def test_coordinator_action_tabs_filter_and_highlight(client, app, actors):
     response, data = screen(client, app, '/workspace/follow-up?period=all&queue_tab=your_action')
     tabs = parse_html(response.text).one('nav', **{'class': 'na-tabs'}).all('a')
     assert len(tabs) == 4
-    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('Your Action')
+    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('My tasks')
     assert data['total'] == data['queue_counts']['your_action']
     response, data = screen(client, app, '/workspace/follow-up?period=all&queue_tab=waiting')
     tabs = parse_html(response.text).one('nav', **{'class': 'na-tabs'}).all('a')
-    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('Waiting for Another Role')
+    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('Waiting for others')
     assert data['total'] == data['queue_counts']['waiting'] == 0
     assert client.get('/workspace/follow-up?queue_tab=invalid').status_code == 400
 
@@ -96,7 +96,7 @@ def test_coordinator_reviewed_queue_uses_five_rows_and_read_only_actions(client,
     assert 'Export CSV' not in surface.text and 'Remind Coordinator' not in surface.text
     actions = surface.all('a', **{'class': 'na-action'})
     assert len(actions) == 5 and all(action.text == 'View assessment' for action in actions)
-    assert any(current.text.startswith('Reviewed History')
+    assert any(current.text.startswith('Completed reviews')
                for current in surface.all('a', **{'aria-current': 'page'}))
 
 

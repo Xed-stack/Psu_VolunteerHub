@@ -110,11 +110,11 @@ export function CoordinatorActivityEdit({ data, csrf, reference, status }: {
         if (destination.href === location.href) location.reload(); else location.assign(destination.href);
         return;
       }
-      const message = response.status === 401 || response.redirected ? 'Sign in again before saving. Your entered values are retained.'
-        : result.error || 'Could not save changes. Your entered values are retained. Try again.';
+      const message = response.status === 401 || response.redirected ? 'Sign in again before saving. Your changes are still on this page.'
+        : result.error || 'Could not save changes. Your changes are still on this page. Try again.';
       if (response.status === 409) setLocked(message);
       setFailure(message);
-    } catch { setFailure('Could not reach the server. Check your connection and retry. Your entered values are retained.'); }
+    } catch { setFailure('Could not reach the server. Check your connection and retry. Your changes are still on this page.'); }
     finally { submitting.current = false; setBusy(false); requestAnimationFrame(() => feedback.current?.focus()); }
   }
 
@@ -171,10 +171,10 @@ export function CoordinatorActivityEdit({ data, csrf, reference, status }: {
         </div></section>
         <section><h4>Location and capacity</h4><div className="ae-grid">
           {field('location', 'Location', input('location'))}
-          {field('cancellation_days', 'Withdrawal closes (days before start) *', input('cancellation_days', 'number', { required: true, min: 0, max: 365, step: 1 }), 'Days prior to start date when volunteers may withdraw (0–365).')}
+          {field('cancellation_days', 'Days before the activity when withdrawal closes *', input('cancellation_days', 'number', { required: true, min: 0, max: 365, step: 1 }), 'Days prior to start date when volunteers may withdraw (0–365).')}
         </div><div className="ae-grid ae-grid--three">
-          {field('slots', 'Volunteer slots *', input('slots', 'number', { required: true, min: Math.max(1, data.registrations || 0), max: data.max_slots, step: 1 }), `Occupied slots: ${data.registrations ?? 0}. Maximum slots: ${data.max_slots}.`)}
-          {field('target_participants', 'Total participant target', input('target_participants', 'number', { min: 1, step: 1 }), 'Optional. Enter a positive whole number.')}
+          {field('slots', 'Maximum volunteers *', input('slots', 'number', { required: true, min: Math.max(1, data.registrations || 0), max: data.max_slots, step: 1 }), `Occupied slots: ${data.registrations ?? 0}. Maximum slots: ${data.max_slots}.`)}
+          {field('target_participants', 'Expected total participants', input('target_participants', 'number', { min: 1, step: 1 }), 'Optional. Enter a positive whole number.')}
           {field('expected_partner_participants', 'Expected partner participants', input('expected_partner_participants', 'number', { min: 0, max: 999999999, step: 1, placeholder: 'Optional' }), 'External partner headcount, if applicable.')}
         </div>
         {!locked && <div className="ae-field"><label htmlFor={`${id}-cover`}>Replace activity cover</label><input ref={file} id={`${id}-cover`} name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" onChange={e => { setHasFile(!!e.target.files?.length); setSaved(false); setFailure(''); }} /><small>{data.cover ? `Current cover: ${data.cover}. Leave blank to keep it.` : 'Optional. Leave blank to keep your current activity cover.'}</small></div>}

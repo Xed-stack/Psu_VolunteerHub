@@ -46,7 +46,7 @@ def main():
                     page.set_viewport_size(dict(width=390,height=844));page.goto(base+path)
                     toggle=page.locator('[data-sidebar-toggle]').first;toggle.click();sidebar=page.locator('#roleSidebar')
                     expect(sidebar.locator('.role-brand')).to_be_focused()
-                    page.keyboard.press('Shift+Tab');expect(sidebar.get_by_role('button',name='Log Out',exact=True)).to_be_focused()
+                    page.keyboard.press('Shift+Tab');expect(sidebar.get_by_role('button',name='Sign out',exact=True)).to_be_focused()
                     page.keyboard.press('Tab');expect(sidebar.locator('.role-brand')).to_be_focused()
                     page.keyboard.press('Escape');expect(toggle).to_be_focused()
                     assert sidebar.evaluate('(el)=>el.inert')
@@ -74,8 +74,8 @@ def main():
                     page.locator('.role-user small').evaluate('(el)=>el.textContent="Pangasinan State University — Campus Coordination and Volunteer Services"')
                     assert not sidebar.evaluate('(el)=>el.scrollWidth>el.clientWidth+1')
                     assert sidebar.bounding_box()['width']<=page.viewport_size['width']-44
-                    sidebar.get_by_role('button',name='Log Out',exact=True).focus()
-                    assert sidebar.get_by_role('button',name='Log Out',exact=True).bounding_box()['y']>=0
+                    sidebar.get_by_role('button',name='Sign out',exact=True).focus()
+                    assert sidebar.get_by_role('button',name='Sign out',exact=True).bounding_box()['y']>=0
                     sidebar.screenshot(path=str(out/f'{role}-text-200.png'))
                     checks.append([role,'200% text, long campus and reachable footer'])
                     page.keyboard.press('Escape');page.set_viewport_size(dict(width=1440,height=1000));page.goto(base+path)
@@ -86,7 +86,7 @@ def main():
                     assert all(link.get_attribute('href') for link in sidebar.locator('nav a').all())
                     assert page.request.get(base+'/help').status==200
                     assert page.request.get(base+'/workspace/about').status==200
-                    sidebar.get_by_role('button',name='Log Out',exact=True).click();page.wait_for_load_state('load')
+                    sidebar.get_by_role('button',name='Sign out',exact=True).click();page.wait_for_load_state('load')
                     response=page.goto(base+'/profile' if role=='volunteer' else base+'/workspace/management' if role=='director' else base+'/workspace/activities')
                     assert '/auth/login' in page.url
                     checks.append([role,'offset, selected hover, support links and logout'])

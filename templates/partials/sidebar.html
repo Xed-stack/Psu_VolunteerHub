@@ -37,13 +37,13 @@
       {{ nav_item('workspaces.reports', 'analytics', 'Reports & Analytics', ['ws_reports', 'hub_reports', 'hub_analytics']) }}
       <p class="nav-group-label mt-5">Workspace Tools</p>
       {{ nav_item('calendar_workspace.calendar','calendar_month','Calendar',['calendar']) }}
-      {{ nav_item('workspace.follow_up', 'checklist', 'Needs Attention', ['follow_up']) }}
+      {{ nav_item('workspace.follow_up', 'checklist', 'Tasks and reviews', ['follow_up']) }}
       {% if current_user.role == 'coordinator' %}{{ nav_item('workspace.partners', 'handshake', 'Partners', ['partners']) }}
     {% else %}{{ nav_item('admin.admin_dash', 'admin_panel_settings', 'Director administration', ['management', 'settings', 'imports']) }}{% endif %}
   {% endif %}
   <p class="nav-group-label mt-5">Support</p>
   {{ nav_item('workspace.draft_list', 'draft', 'Saved Drafts', ['drafts']) }}
-  {{ nav_item('help_page', 'help', 'Help and Guides', ['help']) }}
+  {{ nav_item('help_page', 'help', 'How to use the Hub', ['help']) }}
   {{ nav_item('workspace.about', 'info', 'About the Hub', ['about']) }}
 </nav>
 <div class="role-user">{% if current_user.profile_image_path %}<img
@@ -51,5 +51,5 @@
   alt=""
   width="40"
   height="40"
->{% else %}<span class="avatar" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>{% endif %}<span class="role-user__details"><strong>{{ current_user.name }}</strong><small>{{ current_user.campus.name if current_user.campus else 'University Office' }}</small></span><form method="post" action="{{ url_for('auth.logout') }}">{% include 'partials/csrf_field.html' %}<button class="role-user__logout" type="submit">{{ nav_icon('logout') }}Log Out</button></form></div>
+>{% else %}<span class="avatar" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>{% endif %}<span class="role-user__details"><strong>{{ current_user.name }}</strong><small>{{ current_user.campus.name if current_user.campus else 'University Office' }}</small></span><form method="post" action="{{ url_for('auth.logout') }}">{% include 'partials/csrf_field.html' %}<button class="role-user__logout" type="submit">{{ nav_icon('logout') }}Sign out</button></form></div>
 </aside>

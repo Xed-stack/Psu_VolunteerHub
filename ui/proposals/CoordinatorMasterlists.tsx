@@ -8,7 +8,7 @@ import './masterlists.css';
 
 type Props = { data: ProposalWorkspace; csrf: string; reload: () => void; refreshing: boolean;
   tabUrl: (tab: ProposalWorkspace['tab']) => string };
-const labels: Record<string, string> = { Draft: 'Draft', Returned: 'Returned · Frozen', Endorsed: 'Submitted to Director', Confirmed: 'Approved by Director' };
+const labels: Record<string, string> = { Draft: 'Draft', Returned: 'Returned for corrections', Endorsed: 'Submitted to Director', Confirmed: 'Approved by Director' };
 const date = (value?: string | null) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`)) : 'Not recorded';
 const shortDate = (value?: string | null) => value ? new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`)) : 'Not recorded';
 const statusTone = (status?: string) => status === 'Confirmed' ? 'success' : status === 'Returned' ? 'warning' : 'info';
@@ -60,7 +60,7 @@ export function CoordinatorMasterlistsBoard({ data, csrf, tabUrl, reload, refres
     if (!selected && (event.target as Element).closest('a[href*="record="]')) scroll.current = window.scrollY;
   }}>
     <ReviewNavigationGuard record={selected?.id} selector='.pc-masterlists-refined [data-inline-dirty="true"]'
-      heading="Unsaved masterlist changes" description="Leaving this masterlist will discard unsaved membership or correction-response edits." />
+      heading="Unsaved changes to the masterlist" description="If you leave now, you will lose changes to the selected proposals and your response to corrections." />
     <header className="pc-head"><div><p className="pc-eyebrow">{data.scope.campus_name || 'Campus'} · {data.year} annual cycle</p>
       <h1>Proposals</h1><p className="pc-lede">Manage the campus call, review proposals from implementing units, and prepare the campus masterlist.</p></div>
       <div className="pc-controls"><form method="get" className="ml-cycle-form">
@@ -80,7 +80,7 @@ export function CoordinatorMasterlistsBoard({ data, csrf, tabUrl, reload, refres
         return <a key={key} href={next.toString()} aria-current={key === filter ? 'page' : undefined}>{label} ({key === 'all' ? data.rows.length : data.rows.filter(row => row.status?.toLowerCase() === key).length})</a>;
       })}</nav></div>
       <div className="pc-table-wrap" role="region" aria-label="Campus masterlists" tabIndex={0}><table><thead><tr>
-        <th scope="col">Masterlist &amp; version</th><th scope="col">Campus</th><th scope="col">Status</th><th scope="col">Unit verification coverage</th><th scope="col">Updated by / date</th><th scope="col">Next action</th>
+        <th scope="col">Masterlist &amp; version</th><th scope="col">Campus</th><th scope="col">Status</th><th scope="col">Verified units</th><th scope="col">Updated by / date</th><th scope="col">Next action</th>
       </tr></thead><tbody>{rows.length ? rows.map(row => <tr key={row.id} className={selected?.id === row.id ? 'ml-selected' : undefined}>
         <th scope="row"><a href={recordUrl(row.id)} aria-current={selected?.id === row.id ? 'true' : undefined}>{row.reference} · v{row.version}</a></th>
         <td>{row.campus}</td><td><span className={`pc-badge pc-badge--${row.status === 'Draft' && row.version > 1 ? 'warning' : statusTone(row.status)}`}>{row.status === 'Draft' && row.version > 1 ? 'Draft · Revised' : row.status === 'Returned' ? 'Returned' : labels[row.status || ''] || row.status}</span></td><td>{row.unit_coverage}</td>
@@ -88,7 +88,7 @@ export function CoordinatorMasterlistsBoard({ data, csrf, tabUrl, reload, refres
       </tr>) : <tr><td colSpan={6}><div className="pc-empty">{data.rows.length ? 'No masterlists match this status.' : 'No masterlists for this annual cycle.'} <a href={tabUrl('submissions')}>Open Submissions</a></div></td></tr>}</tbody></table></div>
     </section>
     {selected ? <MasterlistDetail key={selected.id} data={data} csrf={csrf} tabUrl={tabUrl} reload={reload} refreshing={refreshing} recordUrl={recordUrl} />
-      : <section className="pc-review-hint"><strong>Select a masterlist to open its saved membership and history.</strong></section>}
+      : <section className="pc-review-hint"><strong>Select a masterlist to see its proposals and history.</strong></section>}
     <dialog className="ml-dialog" ref={create} aria-labelledby={createTitle} onCancel={event => { if (creating) event.preventDefault(); }} onClose={() => { setCreateIds([]); setCreateError(''); }}>
       <h1 id={createTitle}>Prepare masterlist</h1>
       {data.masterlist_options.length ? <form className="ml-create-form" onSubmit={createDraft} method="post" action={data.actions.create_masterlist || ''} data-inline-dirty={createIds.length ? 'true' : undefined}>
@@ -170,7 +170,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
   const revised = data.rows.find(row => row.id === m.revised_id);
   const previous = data.rows.find(row => row.id === m.previous_id);
   const returnEvent = [...(m.history || [])].reverse().find(entry => entry.stage === 'returned' && entry.version <= m.version);
-  const stateLabel = returned ? 'Returned · Frozen historical version' : editable && m.requires_correction_response ? 'Revised draft · Response required' : labels[m.status || ''] || m.status;
+  const stateLabel = returned ? 'Returned for corrections historical version' : editable && m.requires_correction_response ? 'Revised draft · Response required' : labels[m.status || ''] || m.status;
   return <section className="cd-detail ml-detail" aria-label="Masterlist detail" data-inline-dirty={dirty ? 'true' : undefined}>
     {feedback && <div ref={feedbackRef} tabIndex={-1} role={feedback.error ? 'alert' : 'status'} className={`ml-feedback ${feedback.error ? 'ml-feedback--error' : 'ml-feedback--success'}`}><span className="ml-feedback-icon" aria-hidden="true">{feedback.error ? '!' : '✓'}</span><div><strong>{feedback.error ? feedback.kind === 'membership' ? 'Unable to save membership changes' : feedback.kind === 'response' ? 'Correction response required' : 'Unable to endorse this version' : 'Changes saved'}</strong><p>{feedback.message}</p></div><div className="pc-actions">{feedback.error && feedback.kind === 'membership' && editable && <button className="pc-button" type="button" disabled={disabled} onClick={() => membershipForm.current?.requestSubmit()}>Retry save</button>}<button type="button" className="pc-button pc-button--quiet" onClick={() => { setFeedback(null); (membershipForm.current?.querySelector<HTMLElement>('button[type=submit]') || document.querySelector<HTMLElement>('.ml-detail .cd-head h2'))?.focus(); }}>Dismiss</button></div></div>}
     <header className="cd-head"><div><p className="pc-mono">{m.reference} · v{m.version} <span className={`pc-badge pc-badge--${returned || editable && m.requires_correction_response ? 'warning' : statusTone(m.status)}`}>{stateLabel}</span>
@@ -191,15 +191,15 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
       {returned && !m.revised_id && m.masterlist_actions?.revise && <ActionForm action={m.masterlist_actions.revise} csrf={csrf} label="Create revised draft" className="proposal-action-form"><></></ActionForm>}
     </section>}
     <ol className="ml-stages" aria-label="Masterlist workflow">{[
-      ['Draft prepared', 'Saved', 'complete'], ['Campus submission', returned ? 'Returned · Frozen' : endorsed ? m.endorsed_on ? shortDate(m.endorsed_on) : 'Endorsed' : noEligible ? 'No eligible proposals' : membershipDirty ? 'Save membership changes' : !responseValid ? 'Response required' : m.readiness?.can_endorse ? m.requires_correction_response ? 'Ready to resubmit' : 'Ready to submit' : 'Not yet submitted', endorsed ? 'complete' : 'current'],
-      ['Approval evidence', returned ? 'See revised draft' : endorsed ? `${m.coverage?.covered || 0} of ${m.coverage?.total || 0} covered` : 'Recorded after submission', endorsed && m.coverage?.total && m.coverage.covered === m.coverage.total ? 'complete' : ''],
+      ['Draft prepared', 'Saved', 'complete'], ['Campus submission', returned ? 'Returned for corrections' : endorsed ? m.endorsed_on ? shortDate(m.endorsed_on) : 'Endorsed' : noEligible ? 'No eligible proposals' : membershipDirty ? 'Save selected proposals' : !responseValid ? 'Response required' : m.readiness?.can_endorse ? m.requires_correction_response ? 'Ready to resubmit' : 'Ready to submit' : 'Not yet submitted', endorsed ? 'complete' : 'current'],
+      ['Proof of approval', returned ? 'See revised draft' : endorsed ? `${m.coverage?.covered || 0} of ${m.coverage?.total || 0} covered` : 'Recorded after submission', endorsed && m.coverage?.total && m.coverage.covered === m.coverage.total ? 'complete' : ''],
       ['Institutional approval', returned ? 'Returned for correction' : confirmed ? 'Approved by Director' : 'Awaiting Director', confirmed ? 'complete' : ''], ['Activity preparation', confirmed ? 'Available to Coordinator' : 'Available after approval', confirmed ? 'available' : ''],
     ].map(([label, value, tone]) => <li key={label} className={tone ? `ml-stage--${tone}` : undefined}
       aria-current={(confirmed ? tone === 'available' : tone === 'current') ? 'step' : undefined}>
       <strong>{tone === 'complete' && <span aria-hidden="true">✓ </span>}{label}</strong><span>{value}</span></li>)}</ol>
-    <section className="cd-card ml-endorsement"><div className="cd-card-head"><div><h3>Campus endorsement record</h3><p className="pc-mono">{m.reference} · v{m.version}</p></div><span className={`pc-badge pc-badge--${returned || editable && m.requires_correction_response ? 'warning' : statusTone(m.status)}`}>{stateLabel}</span></div><dl className="ml-record-facts">
+    <section className="cd-card ml-endorsement"><div className="cd-card-head"><div><h3>Submission details</h3><p className="pc-mono">{m.reference} · v{m.version}</p></div><span className={`pc-badge pc-badge--${returned || editable && m.requires_correction_response ? 'warning' : statusTone(m.status)}`}>{stateLabel}</span></div><dl className="ml-record-facts">
       <div><dt>Endorsed by</dt><dd>{m.endorsed_by === '—' ? m.requires_correction_response ? 'Pending Coordinator re-endorsement' : 'Pending Coordinator endorsement' : m.endorsed_by}</dd></div><div><dt>Endorsed on</dt><dd>{m.endorsed_on ? <time title={date(m.endorsed_on)}>{shortDate(m.endorsed_on)}</time> : '—'}</dd></div>
-      <div><dt>Included revisions</dt><dd>{savedIds.length}</dd></div><div><dt>Approval evidence</dt><dd>{returned ? 'Returned for correction — see revised draft' : endorsed ? `${m.coverage?.covered || 0} of ${m.coverage?.total || 0} revisions covered${confirmed ? '' : ' (awaiting Director)'}` : 'Not yet applicable — recorded by the Director after campus endorsement.'}</dd></div>
+      <div><dt>Included revisions</dt><dd>{savedIds.length}</dd></div><div><dt>Proof of approval</dt><dd>{returned ? 'Returned for correction — see revised draft' : endorsed ? `${m.coverage?.covered || 0} of ${m.coverage?.total || 0} revisions covered${confirmed ? '' : ' (awaiting Director)'}` : 'Not yet applicable — recorded by the Director after campus endorsement.'}</dd></div>
     </dl><p className="cd-note">Endorsement freezes this version. The Director records institutional approval evidence for its included revisions.</p>
       {confirmed && <p className="ml-confirmed">Confirmation reference: {m.confirmation_reference || 'Not recorded'} · {date(m.confirmed_on)} · {m.confirmed_by || 'Actor not recorded'}</p>}
     </section>
@@ -227,7 +227,7 @@ function MasterlistDetail({ data, csrf, reload, refreshing, tabUrl, recordUrl }:
         <span className="pc-badge pc-badge--warning">{m.blocked_proposals.length} blocked</span>{m.blocked_proposals.map(proposal => <article className="ml-proposal ml-blocked" key={proposal.id}><div><strong>{proposal.title}</strong> <span className="pc-mono">{proposal.reference} · v{proposal.version}</span></div><span>{proposal.department}</span><p>{proposal.reason}</p><a className="pc-button pc-button--quiet" href={proposal.url}>{proposal.reason.startsWith('Superseded') ? 'View current revision' : proposal.reason.startsWith('Returned') ? 'Open correction record in Submissions' : 'Review submission'}</a></article>)}
       </section>}
     </div><div className="ml-right"><section className="cd-card"><div className="cd-card-head"><h3>Readiness</h3>
-      <span className={`pc-badge pc-badge--${m.readiness?.can_endorse && !membershipDirty && responseValid || confirmed || endorsed && !returned ? 'success' : 'warning'}`}>{confirmed ? 'Approved by Director' : returned ? 'Returned · Frozen' : endorsed ? 'Submitted to Director' : noEligible ? 'No eligible proposals' : membershipDirty ? 'Unsaved proposal changes' : m.readiness?.can_endorse && responseValid ? 'Ready to submit' : 'Needs attention'}</span></div>
+      <span className={`pc-badge pc-badge--${m.readiness?.can_endorse && !membershipDirty && responseValid || confirmed || endorsed && !returned ? 'success' : 'warning'}`}>{confirmed ? 'Approved by Director' : returned ? 'Returned for corrections' : endorsed ? 'Submitted to Director' : noEligible ? 'No eligible proposals' : membershipDirty ? 'Unsaved proposal changes' : m.readiness?.can_endorse && responseValid ? 'Ready to submit' : 'Needs attention'}</span></div>
       {editable && <><ul className="ml-checks">{m.readiness?.checks.map(check => <li key={check.key} className={check.ok ? undefined : 'ml-check--missing'}>{check.ok ? '✓' : '○'} {check.label}</li>)}</ul>
         {m.requires_correction_response && <p className={`ml-response-check ${responseValid ? 'is-ok' : ''}`}>{responseValid ? '✓ Required correction response supplied (3–2,000 characters).' : '○ Required correction response needed (3–2,000 characters).'}</p>}
         {membershipDirty && <p className="ml-warning" role="status">Save the selected proposals before submitting.</p>}

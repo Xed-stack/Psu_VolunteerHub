@@ -33,7 +33,7 @@ const nav: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Operations', items: [
     { label: 'Calendar', href: '/workspaces/calendar', permission: 'campus_workspaces|university_workspaces' },
-    { label: 'Needs Attention', href: '/workspace/follow-up', permission: 'campus_workspaces|university_workspaces' },
+    { label: 'Tasks and reviews', href: '/workspace/follow-up', permission: 'campus_workspaces|university_workspaces' },
   ] },
   { group: 'Administration', items: [
     { label: 'Partners', href: '/workspace/partners', permission: 'campus_workspaces' },
@@ -41,7 +41,7 @@ const nav: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Support', items: [
     { label: 'Saved Drafts', href: '/workspace/drafts', permission: 'campus_workspaces|university_workspaces' },
-    { label: 'Help and Guides', href: '/help' },
+    { label: 'How to use the Hub', href: '/help' },
   ] },
 ];
 
@@ -195,7 +195,7 @@ function App() {
             <div className="compact-metrics">{data.metrics.map(metric => <article key={metric.key}><p>{metric.label}</p><strong>{metric.value === null ? 'Not recorded' : metric.value.toLocaleString()}</strong><small>{metric.note}</small></article>)}</div>
             {data.unconfigured.map(item => <p className="compact-note" key={item.label}><strong>{item.label}: </strong>{item.value}. {item.note}</p>)}
           </section>
-          <div className="compact-columns"><section className="compact-panel" aria-labelledby="queue-heading"><div className="compact-panel-head"><div><p className="compact-eyebrow">Next actions</p><h2 id="queue-heading">Needs Attention</h2></div><span>{data.queue_total} items</span></div>
+          <div className="compact-columns"><section className="compact-panel" aria-labelledby="queue-heading"><div className="compact-panel-head"><div><p className="compact-eyebrow">Next actions</p><h2 id="queue-heading">Tasks and reviews</h2></div><span>{data.queue_total} items</span></div>
             {data.queue.length ? <ul className="compact-list">{data.queue.map((row, index) => <li key={`${row.url}-${index}`}><div><strong>{row.title}</strong><small>{row.campus} · {row.evidence}</small></div><a href={row.url}>Review</a></li>)}</ul> : <p className="compact-note">No items need attention in this period.</p>}</section>
             {identity?.role !== 'coordinator' && <section className="compact-panel" aria-labelledby="reporting-heading"><div className="compact-panel-head"><div><p className="compact-eyebrow">{data.period.label}</p><h2 id="reporting-heading">Campus reporting</h2></div></div>
               <div className="compact-table-wrap" role="region" aria-label="Campus reporting coverage" tabIndex={0}><table><thead><tr><th scope="col">Campus</th><th scope="col">Status</th><th scope="col">Deadline</th></tr></thead><tbody>{data.reporting.map(row => <tr key={row.campus}><th scope="row">{row.campus}</th><td>{row.status}</td><td>{row.deadline}</td></tr>)}</tbody></table></div>

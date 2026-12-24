@@ -18,7 +18,7 @@
       {% endif %}
       </div>
       <div class="journey-section"><h2>Participation Record</h2><p>Attendance: <strong>{{ registration.attendance_record.status|title if registration.attendance_record else 'Not recorded' }}</strong></p><p>{{ 'Participation verified' if registration.certificate_eligible else 'Registration alone does not verify attendance.' }}</p></div></section>
-    <aside class="journey-rail"><h2>Withdrawal Deadline</h2><p class="journey-deadline">{{ withdrawal.deadline.strftime('%d %b %Y, %I:%M %p') }}</p><p class="scope-note">Philippine time</p><p>{{ withdrawal.message }}</p>{% if can_withdraw %}<a class="btn btn--outline" href="{{ linked_url('events.cancel_registration',registration_id=registration.id) }}">Withdraw</a>{% endif %}</aside>
+    <aside class="journey-rail"><h2>Withdrawal Deadline</h2><p class="journey-deadline">{{ withdrawal.deadline.strftime('%d %b %Y, %I:%M %p') }}</p><p class="scope-note">Philippine time</p><p>{{ withdrawal.message }}</p>{% if can_withdraw %}<a class="btn btn--outline" href="{{ linked_url('events.cancel_registration',registration_id=registration.id) }}">Cancel my registration</a>{% endif %}</aside>
   </div>
   {% if registration.cancellation_request %}<section class="journey-surface"><h2>Historical Cancellation Decision</h2><p>{{ registration.cancellation_request.status|title }}. This is a preserved record from the previous cancellation-request process.</p>{% include 'partials/cancellation_decision.html' %}{% if registration.cancellation_request.reviewed_by %}<p>Reviewed by {{ registration.cancellation_request.reviewed_by.name }}</p>{% endif %}</section>{% endif %}
 </div>

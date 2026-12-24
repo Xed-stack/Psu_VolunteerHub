@@ -201,7 +201,7 @@ RETURN_LISTS.update({'workspace.partner','workspace.agreement_detail'})
 RETURN_LISTS.update({'goals.details', 'goals.workspace', 'goals.target_detail', 'workspace.activity_report'})
 
 PAGES = {
-    'help_page':('help','Help and Guides'),
+    'help_page':('help','How to use the Hub'),
     'workspace.about':('about','About the Hub'),
     'workspace.overview':('overview', 'Overview'), 'events.volunteer_dash':('dashboard', 'Home'),
     'workspace.activities':('activities','Activities'), 'workspace.activity':('activities','Activity Details'),
@@ -231,7 +231,7 @@ PAGES = {
     'workspace.draft_list':('drafts','Saved Drafts'), 'notifications.list_notifications':('notifications','Notifications'),
 }
 
-PAGES.update({'finding_reviews.detail':('follow_up','Finding Review'), 'workspace.follow_up':('follow_up','Needs Attention'), 'workspace.finding_advice':('follow_up','Prescriptive advice'), 'workspace.campus':('overview','Campus Workspace'),
+PAGES.update({'finding_reviews.detail':('follow_up','Finding Review'), 'workspace.follow_up':('follow_up','Tasks and reviews'), 'workspace.finding_advice':('follow_up','Prescriptive advice'), 'workspace.campus':('overview','Campus Workspace'),
               'workspace.recognition':('reports','Outstanding Recognition'), 'workspace.people_insights':('reports','People Insights'),
               'director.activity_calendar':('calendar','University Calendar'),'coordinator.activity_calendar':('calendar','Campus Calendar')})
 
@@ -323,7 +323,7 @@ def presentation_context():
         ('/workspace/reports/activities/','Back to Activity Report'),('/workspace/reports/aop','Back to Annual Plan Summary'),
         ('/workspace/registrations/','Back to Registration'),('/workspace/registrations','Back to My activities'),
         ('/notifications','Back to Notifications'),('/opportunities','Back to Find activities'),('/volunteer_dash','Back to Home'),
-        ('/workspace/campuses/','Back to Campus Workspace'),('/workspace/follow-up','Back to Needs Attention'),
+        ('/workspace/campuses/','Back to Campus Workspace'),('/workspace/follow-up','Back to Tasks and reviews'),
         ('/workspace/activities','Back to Activities'),
         ('/director/calendar','Back to Calendar'),('/coordinator/calendar','Back to Calendar'),
         ('/workspaces/calendar','Back to Calendar'),

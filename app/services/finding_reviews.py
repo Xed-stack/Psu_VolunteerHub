@@ -196,11 +196,11 @@ def resolve(key, token='', completed=False):
     if saved:authorized(saved, completed=completed)
     try:
         payload=serializer().loads(token) if token else dict(key=key,scope=saved.scope) if saved else None
-    except BadSignature:abort(400,description='The review source is invalid. Return to Needs Attention.')
+    except BadSignature:abort(400,description='The review source is invalid. Return to Tasks and reviews.')
     if not payload or payload['key']!=key:abort(404)
     data=canonical(MultiDict((k,v) for k,vs in payload['scope'].items() for v in vs))
     live=next((item for item in generated(data) if item['key']==key),None)
-    if not live and not saved:abort(409,description='This finding is no longer detected. Return to Needs Attention.')
+    if not live and not saved:abort(409,description='This finding is no longer detected. Return to Tasks and reviews.')
     return item_for(live,saved,inactive_evidence(saved,data) if not live else None)
 
 

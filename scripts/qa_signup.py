@@ -57,7 +57,7 @@ def main():
                         footer=page.get_by_role('contentinfo',name='Signup Footer')
                         assert footer.count()==1
                         assert footer.get_by_role('link',name='About Us').bounding_box()['height']>=44
-                        assert footer.get_by_role('link',name='Help and Guides').bounding_box()['height']>=44
+                        assert footer.get_by_role('link',name='How to use the Hub').bounding_box()['height']>=44
                         if width==1440:
                             for link in footer.get_by_role('link').all():
                                 assert page.request.get(base+link.get_attribute('href')).status==200

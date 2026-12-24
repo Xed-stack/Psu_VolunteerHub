@@ -128,7 +128,7 @@ def test_coordinator_findings_match_campus_queue_without_director_decisions(clie
                                  'data-review-persisted': 'false', 'aria-labelledby': 'review-card-title'})
     assert f"{context['finding_total']} Findings to Review" in card.text
     assert context['review_summary'] is None
-    assert 'Active Reviews' not in card.text and 'Reviewed History' not in card.text
+    assert 'Active Reviews' not in card.text and 'Completed reviews' not in card.text
     links = card.one('ul', **{'class': 'review-card-groups'}).all('a')
     assert len(links) == 4
     assert sum(group['total'] for group in context['attention_summary']['groups']) == context['finding_total']

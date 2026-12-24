@@ -1,7 +1,7 @@
 {% extends 'layouts/role_base.html' %}{% from 'workspace/components.html' import heading with context %}{% from 'workspace/reimagined_components.html' import follow_up_list with context %}
 {% from 'workspace/staff_overview_components.html' import scope_controls with context %}
 {% from 'workspace/finding_controls.html' import categories, dates, reminder, snapshot_dates with context %}
-{% block title %}Needs Attention · PSU Volunteer Hub{% endblock %}
+{% block title %}Tasks and reviews · PSU Volunteer Hub{% endblock %}
 {% block content %}
 {% set na_scope = current_user.campus.name if current_user.campus else 'University-Wide' %}
 {% set na_your_action = queue_counts.your_action %}
@@ -11,9 +11,9 @@
   <header class="na-head">
     <div>
       <p class="na-eyebrow"><span>{{ na_scope }} · {{ current_user.role|capitalize }}</span></p>
-      <h1>Needs Attention</h1>
+      <h1>Tasks and reviews</h1>
     </div>
-    <a class="workflow-primary" href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}">Your action ({{ na_your_action }})</a>
+    <a class="workflow-primary" href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}">My tasks ({{ na_your_action }})</a>
     <a class="na-button" href="{{ url_for('workspace.overview') }}">← Back to Overview</a>
   </header>
 
@@ -21,12 +21,12 @@
     <p role="status" class="scope-note">Review management is unavailable. Generated findings are shown.</p>
   {% endif %}
   <section class="na-card" aria-labelledby="na-queue-title">
-    <div class="na-card-head"><h2 id="na-queue-title">{{ 'Your Action' if queue_tab=='your_action' else 'Waiting for Another Role' if queue_tab=='waiting' else 'Reviewed History' if queue_tab=='reviewed' else 'Active Queue' }}</h2></div>
+    <div class="na-card-head"><h2 id="na-queue-title">{{ 'My tasks' if queue_tab=='your_action' else 'Waiting for others' if queue_tab=='waiting' else 'Completed reviews' if queue_tab=='reviewed' else 'All open tasks' }}</h2></div>
     <nav class="na-tabs" aria-label="Queue views">
-      <a href="{{ query_url(remove=['queue_tab','review_tab'],page=1) }}" {{ 'aria-current=page' if queue_tab=='active' }}>Active Queue <span>{{ queue_counts.active }}</span></a>
-      <a href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}" {{ 'aria-current=page' if queue_tab=='your_action' }}>Your Action <span>{{ na_your_action }}</span></a>
-      <a href="{{ query_url(remove=['review_tab'],queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for Another Role <span>{{ na_waiting }}</span></a>
-      <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if queue_tab=='reviewed' }}>Reviewed History <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
+      <a href="{{ query_url(remove=['queue_tab','review_tab'],page=1) }}" {{ 'aria-current=page' if queue_tab=='active' }}>All open tasks <span>{{ queue_counts.active }}</span></a>
+      <a href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}" {{ 'aria-current=page' if queue_tab=='your_action' }}>My tasks <span>{{ na_your_action }}</span></a>
+      <a href="{{ query_url(remove=['review_tab'],queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for others <span>{{ na_waiting }}</span></a>
+      <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if queue_tab=='reviewed' }}>Completed reviews <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
     </nav>
     <details class="workflow-filters" {{ 'open' if request.args.get('q') or review_group or finding_type }}>
     <summary>Search, filters and queue details</summary>
@@ -90,11 +90,11 @@
 </div>
 {% else %}
 <div class="needs-original"><div class="attention-v2">
-{{ heading('Needs Attention','Review evidence, open the relevant workspace, and mark findings complete without changing locked attendance.',back_url('workspace.overview') if ui_return_label else url_for('workspace.overview',**dict(request.args.to_dict(flat=False),finding_type=none,page=none)),ui_return_label or 'Back to Overview') }}
+{{ heading('Tasks and reviews','Review evidence, open the relevant workspace, and mark findings complete without changing locked attendance.',back_url('workspace.overview') if ui_return_label else url_for('workspace.overview',**dict(request.args.to_dict(flat=False),finding_type=none,page=none)),ui_return_label or 'Back to Overview') }}
 {{ scope_controls(false, true) }}
 {% if reviews_ready and current_user.role=='coordinator' %}
 <nav class="report-tabs" aria-label="Finding Views">
-<a aria-current="page" href="{{ query_url(remove=['review_tab'],page=1) }}">Needs Attention{% if total %} <span class="badge">{{ total }}</span>{% endif %}</a>
+<a aria-current="page" href="{{ query_url(remove=['review_tab'],page=1) }}">Tasks and reviews{% if total %} <span class="badge">{{ total }}</span>{% endif %}</a>
 <a href="{{ query_url(review_tab='reviewed',page=1) }}">Reviewed Recommendations</a>
 </nav>
 {% elif current_user.role=='director' %}
@@ -117,9 +117,9 @@
 {% if current_user.role=='coordinator' %}
 <div class="needs-desktop">
   <a class="needs-back" href="{{ url_for('workspace.overview',**dict(request.args.to_dict(flat=False),finding_type=none,page=none)) }}">Back to Overview</a>
-  <header class="needs-heading"><div><h1>Needs Attention</h1><span class="needs-pending">{{ total }} {{ 'Finding' if total==1 else 'Findings' }}</span></div><p class="needs-role">Campus Coordinator · {{ current_user.campus.name if current_user.campus else 'Unassigned campus' }}</p></header>
+  <header class="needs-heading"><div><h1>Tasks and reviews</h1><span class="needs-pending">{{ total }} {{ 'Finding' if total==1 else 'Findings' }}</span></div><p class="needs-role">Campus Coordinator · {{ current_user.campus.name if current_user.campus else 'Unassigned campus' }}</p></header>
   {{ scope_controls(false, true) }}
-  <div class="needs-view-row"><nav aria-label="Coordinator Finding Views"><a aria-current="page" href="{{ query_url(remove=['review_tab'],page=1) }}">Needs Attention <span>{{ total }}</span></a>{% if reviews_ready %}<a href="{{ query_url(review_tab='reviewed',page=1) }}">Reviewed Recommendations{% if reviewed_count is not none %} <span>{{ reviewed_count }}</span>{% endif %}</a>{% endif %}</nav></div>
+  <div class="needs-view-row"><nav aria-label="Coordinator Finding Views"><a aria-current="page" href="{{ query_url(remove=['review_tab'],page=1) }}">Tasks and reviews <span>{{ total }}</span></a>{% if reviews_ready %}<a href="{{ query_url(review_tab='reviewed',page=1) }}">Reviewed Recommendations{% if reviewed_count is not none %} <span>{{ reviewed_count }}</span>{% endif %}</a>{% endif %}</nav></div>
   <nav class="needs-categories" aria-label="Review Categories"><a href="{{ query_url(remove=['review_group','finding_type','export'],page=1) }}" {{ 'aria-current=page' if not review_group and not finding_type }}>All <span>{{ total }}</span></a>{% for key,(label,codes) in groups.items() %}<a href="{{ query_url(remove=['finding_type','export'],review_group=key,page=1) }}" {{ 'aria-current=page' if review_group==key }}>{{ label }} <span>{{ category_counts[key] }}</span></a>{% endfor %}<a class="needs-clear" href="{{ query_url(remove=['review_group','finding_type','export'],page=1) }}">Clear Filters</a></nav>
   {% if finding_type %}<p class="needs-type">Finding Type · {{ finding_label }} <a href="{{ query_url(remove=['finding_type'],page=1) }}">Clear Finding Type</a></p>{% endif %}
   <aside class="needs-policy"><p><strong>Campus evidence.</strong> Findings use the selected report scope. Annual plans use {{ year }}. Attendance remains locked after an event ends.</p><strong>Coordinator Completion</strong> — record a note and reason to mark a finding complete. The original evidence is unchanged.</aside>

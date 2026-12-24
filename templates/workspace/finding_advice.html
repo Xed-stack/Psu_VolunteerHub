@@ -2,7 +2,7 @@
 {% block title %}Prescriptive advice · PSU Volunteer Hub{% endblock %}
 {% block content %}
 <div class="na-board">
-  <header class="na-head"><div><h1>Prescriptive advice</h1><p>{{ item.event.title }} · {{ item.campus.name }}</p></div><a class="na-button" href="{{ back_url('workspace.follow_up') }}">Back to Needs Attention</a></header>
+  <header class="na-head"><div><h1>Prescriptive advice</h1><p>{{ item.event.title }} · {{ item.campus.name }}</p></div><a class="na-button" href="{{ back_url('workspace.follow_up') }}">Back to Tasks and reviews</a></header>
   <section class="na-card"><h2>{{ item.title }}</h2><p>{{ item.evidence }}</p><h3>Recommended next step</h3><p>{{ advice }}</p>
     <p>Advice does not change activity details, attendance or saved reports.</p>
     {% if item.has_coordinator and current_user.role=='director' %}<form method="post" action="{{ url_for('director.campus_follow_up') }}" data-no-draft data-confirm="Send this finding to the campus Coordinator?">

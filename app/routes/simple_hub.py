@@ -1121,9 +1121,9 @@ def approval_record(masterlist_id):
     try:
         covered_revision = int(request.form.get('covered_revision') or item.proposal_version)
     except (TypeError, ValueError):
-        abort(400, description='Enter a valid covered revision.')
+        abort(400, description='Enter a valid proposal version.')
     if covered_revision != item.proposal_version:
-        abort(400, description='The covered revision must match the revision in this masterlist.')
+        abort(400, description='Use the proposal version listed in this masterlist.')
     batch_id = request.form.get('batch_document_id', type=int)
     batch = db.session.get(ApprovalDocument, batch_id) if batch_id else None
     if batch_id and batch is None:
@@ -1147,7 +1147,7 @@ def approval_record(masterlist_id):
         if batch:
             record.batch_document_id = batch.id
         if not record.document and not record.batch_document_id:
-            abort(400, description='Attach a supporting document or select a shared approval document.')
+            abort(400, description='Upload an approval document or choose a shared document.')
         record.approving_authority = authority
         record.approval_identifier = identifier
         record.decision_date = decision_date
@@ -1212,7 +1212,7 @@ def _approval_values():
     decision_date = _parse_date(request.form.get('decision_date')
                                 or request.form.get('approval_date'), 'approval date')
     if not authority or not identifier or decision_date is None:
-        abort(400, description='Enter the approving authority, approval identifier and decision date.')
+        abort(400, description='Enter who approved the proposal, the approval reference number and the date of approval.')
     return authority, identifier, decision_date
 
 

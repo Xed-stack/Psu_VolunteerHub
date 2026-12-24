@@ -96,7 +96,7 @@ def main():
                 more.locator('summary').focus();page.keyboard.press('Enter');assert more.evaluate('el=>el.open');page.keyboard.press('Enter');assert not more.evaluate('el=>el.open')
                 page.screenshot(path=str(out/'director-390-active-more.png'),full_page=True)
                 checks.append(['reports','closed selections, active count, keyboard, remove-one and CSV scope'])
-                page.get_by_role('link',name='Reset Filters',exact=True).click();page.wait_for_load_state('networkidle');assert not parse_qs(urlsplit(page.url).query)
+                page.get_by_role('link',name='Clear filters',exact=True).click();page.wait_for_load_state('networkidle');assert not parse_qs(urlsplit(page.url).query)
                 page.locator('[name=department]').evaluate('el=>el.required=true')
                 form.get_by_role('button',name='Apply Filters',exact=True).click();assert more.evaluate('el=>el.open')
                 assert page.locator('[name=department]').get_attribute('aria-invalid')=='true'

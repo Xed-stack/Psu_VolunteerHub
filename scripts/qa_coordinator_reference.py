@@ -98,7 +98,7 @@ def main():
                     assert page.locator('.review-card-groups li').count() == 4
                     values = json.loads(page.locator('[data-review-chart]').get_attribute('data-chart-values'))
                     assert sum(group['total'] for group in values) == sum(int(v) for v in page.locator('.review-card-groups strong').all_text_contents())
-                    assert 'Reviewed History' not in page.locator('.review-card').inner_text()
+                    assert 'Completed reviews' not in page.locator('.review-card').inner_text()
                     assert page.locator('.staff-agenda > li').count() == 5
                     assert 'Other Campus Must Stay Hidden' not in page.locator('.staff-overview').inner_text()
                     assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1'), (enabled, width)

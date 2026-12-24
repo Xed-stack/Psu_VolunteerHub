@@ -290,7 +290,7 @@ function Attention({ data }: { data: Analytics['attention'] }) {
         </div>)}
         <div><dt>Source</dt><dd>Recorded report, activity, masterlist and configuration state</dd></div>
       </dl>
-      <a href={data.queue_url}>Open Needs Attention queue</a>
+      <a href={data.queue_url}>Open tasks and reviews</a>
     </section>
   </div>;
 }
@@ -323,7 +323,7 @@ function ExecutiveBrief({ data }: { data: Analytics }) {
       <h3 id="brief-open-items">Reporting items needing follow-up</h3>
       <DataTable label="Incomplete reporting items" columns={['Activity', 'Reference', 'Open requirements']}
         rows={data.attention.incomplete.map(row => [<a href={row.url}>{row.title}</a>, row.reference, value(row.gaps)])} />
-      <p><a href={data.attention.queue_url}>Open Needs Attention</a></p>
+      <p><a href={data.attention.queue_url}>Open tasks and reviews</a></p>
     </section>
     <p className="analytics-source-note">Figures reflect records available to your role and selected period.</p>
   </article>;

@@ -380,7 +380,7 @@ function GoalEditor({ data, csrf }: { data: GoalEditorData; csrf: string }) {
           <input type="hidden" name="impact_token" value={impact.token} />
           <label className="staff-check" key={impact.token}><input type="checkbox" name="confirm_period" value="yes" /> Confirm this period change</label>
         </section>}
-        <button type="submit" name="action" value="save">Save draft</button>
+        <button type="submit" name="action" value="save">Save and finish later</button>
       </ActionForm>
     </section>
   </>;
@@ -412,7 +412,7 @@ function CommitmentForm({ data, csrf }: { data: NonNullable<GoalDetail['commitme
       <input type="hidden" name="version" value={data.version ?? ''} />
       <label>Target activities<input name="target_value" type="number" min={1} required defaultValue={data.target ?? ''} /></label>
       <label>Notes<textarea name="note" rows={3} maxLength={4000} defaultValue={data.note || ''} /></label>
-      <button className="staff-button staff-button--quiet" name="action" value="save" type="submit">Save draft</button>
+      <button className="staff-button staff-button--quiet" name="action" value="save" type="submit">Save and finish later</button>
     </ActionForm>
   </details>;
 }
@@ -445,7 +445,7 @@ function Help({ data, query, onFilter }: { data: StaffData; query: URLSearchPara
   const groups = data.groups || {};
   const article = data.article;
   return <>
-    <header className="staff-heading"><div><p>Support</p><h1>Help and Guides</h1>
+    <header className="staff-heading"><div><p>Support</p><h1>How to use the Hub</h1>
       <p>Find instructions for the workspaces and actions available to your role.</p></div></header>
     <form className="staff-filters staff-help-search" onSubmit={onFilter} role="search" aria-label="Search help guides">
       <label>Search help<input type="search" name="q" maxLength={200} defaultValue={data.query} /></label>
@@ -622,7 +622,7 @@ function AdminWorkspace({ data }: { data: StaffData }) {
             </tr>)}</tbody></table>
         </div> : <div className="ad-empty"><p>No Matching Accounts Found</p>
           <p>Adjust your search or campus, role, and college affiliation filters.</p>
-          <button className="ad-button" type="button" onClick={() => { setSearch(''); setCampus(''); setRole(''); setAffiliation(''); }}>Reset Filters</button>
+          <button className="ad-button" type="button" onClick={() => { setSearch(''); setCampus(''); setRole(''); setAffiliation(''); }}>Clear filters</button>
         </div>}
         <div className="ad-table-foot"><span>Showing {paged.length} of {visible.length} accounts · Page {safePage} of {totalPages}</span>
           {totalPages > 1 && <nav className="ad-pagination" aria-label="Account pages">
@@ -820,7 +820,7 @@ function Drafts({ data }: { data: StaffData }) {
 
 function screenTitle(screen: string) {
   return ({ partners: 'Partners & MOAs', aop: 'AOP Goals', management: 'Management',
-    help: 'Help and Guides', admin: 'Director administration', drafts: 'Saved Drafts' } as Record<string, string>)[screen] || 'Workspace';
+    help: 'How to use the Hub', admin: 'Director administration', drafts: 'Saved Drafts' } as Record<string, string>)[screen] || 'Workspace';
 }
 
 if (root) createRoot(root).render(<StaffApp />);

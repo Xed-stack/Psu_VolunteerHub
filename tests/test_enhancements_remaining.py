@@ -32,14 +32,14 @@ def test_queue_views_stay_available_without_review_storage(app, client, actors):
     app.config['FINDING_REVIEWS_ENABLED'] = False
     findings(2)
     sign_in(client, actors)
-    paths = [('your_action', 'Your Action'), ('waiting', 'Waiting for Another Role')]
+    paths = [('your_action', 'My tasks'), ('waiting', 'Waiting for others')]
     for view, label in paths:
         response = client.get('/workspace/follow-up?period=all&queue_tab='+view)
         assert response.status_code == 200
         selected = queue(response).one('a', **{'aria-current': 'page'})
         assert selected.text.startswith(label)
     response = client.get('/workspace/follow-up?period=all&review_tab=reviewed')
-    assert queue(response).one('a', **{'aria-current': 'page'}).text.startswith('Reviewed History')
+    assert queue(response).one('a', **{'aria-current': 'page'}).text.startswith('Completed reviews')
     assert len(queue(response).all('a')) == 4
 
 
@@ -52,7 +52,7 @@ def test_review_storage_keeps_shared_queue_and_exact_review_links(app, client, a
     assert client.get(action.attrs['href']).status_code == 200
     response = client.get('/workspace/follow-up?period=all&review_tab=reviewed')
     assert response.status_code == 200
-    assert queue(response).one('a', **{'aria-current': 'page'}).text.startswith('Reviewed History')
+    assert queue(response).one('a', **{'aria-current': 'page'}).text.startswith('Completed reviews')
     assert FindingReview.query.count() == FindingReviewEvent.query.count() == 0
 
 

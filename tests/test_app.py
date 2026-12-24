@@ -914,7 +914,7 @@ class TestVolunteerFeatures:
         assert 'href="/opportunities/1"' in body
         assert not re.search(r'<form\b[^>]*action="/opportunities/register/', body)
         detail = parse_html(client.get('/opportunities/1').text)
-        join = next(a for a in detail.all('a') if a.text == 'Review signup')
+        join = next(a for a in detail.all('a') if a.text == 'Review before signing up')
         assert urlsplit(join.attrs['href']).path == '/opportunities/register/1'
         review = client.get(join.attrs['href'])
         assert review.status_code == 200
@@ -1065,7 +1065,7 @@ class TestVolunteerFeatures:
         history = next(a for a in dashboard.all('a') if a.text == 'My activities')
         assert urlsplit(history.attrs['href']).path == '/workspace/registrations'
         detail = next(a for a in dashboard.all('a') if a.text == 'View registration')
-        withdrawal = next(a for a in parse_html(client.get(detail.attrs['href']).text).all('a') if a.text == 'Withdraw')
+        withdrawal = next(a for a in parse_html(client.get(detail.attrs['href']).text).all('a') if a.text == 'Cancel my registration')
         assert urlsplit(withdrawal.attrs['href']).path == f'/registrations/{registration_id}/cancel'
 
     def test_profile_get(self, client, app):

@@ -79,9 +79,9 @@ def main():
                 page.get_by_role('link',name='Back to Agencies',exact=True).click()
                 assert 'q=Authored' in page.url and 'activity_context=create' in page.url
                 page.locator('[name=q]').fill('No matching authored agency');page.locator('[name=q]').press('Enter')
-                page.get_by_role('link',name='Reset Filters',exact=True).wait_for()
+                page.get_by_role('link',name='Clear filters',exact=True).wait_for()
                 page.screenshot(path=str(out/'empty-search.png'),full_page=True)
-                page.get_by_role('link',name='Reset Filters',exact=True).click()
+                page.get_by_role('link',name='Clear filters',exact=True).click()
                 assert 'activity_context=create' in page.url and 'q=' not in page.url
                 checks.append(['contact edit, filtered Back, Enter search, reset'])
                 page.goto(base+'/workspace/partners/new')

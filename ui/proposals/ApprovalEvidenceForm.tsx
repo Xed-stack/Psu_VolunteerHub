@@ -139,17 +139,17 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
     }}>
     {uploadNew && <label>Shared approval PDF<input name="shared_document" type="file" accept=".pdf"
       onChange={event => void readPdf(event.currentTarget)} required /></label>}
-    {item && <label><span>Supporting evidence {needsFile && <span className="dm-required" aria-hidden="true">*</span>}</span>
+    {item && <label><span>Approval document {needsFile && <span className="dm-required" aria-hidden="true">*</span>}</span>
       <input name="supporting_document" type="file" accept=".pdf,.docx" required={needsFile}
         onInvalid={({ currentTarget }) => currentTarget.setCustomValidity(documents?.length
-          ? 'Attach supporting evidence or select a shared document before saving.'
-          : 'Attach supporting evidence before saving approval.')}
+          ? 'Upload an approval document or choose a shared document.'
+          : 'Upload an approval document before saving.')}
         onChange={({ currentTarget }) => { currentTarget.setCustomValidity(''); void readPdf(currentTarget); }} /></label>}
-    {(uploadNew || item) && <p className="pc-field-hint">Choose a PDF up to 10 MB to suggest labeled approval details. Use YYYY-MM-DD for the decision date.</p>}
-    <label>Approving authority<input name="approving_authority" required maxLength={120} defaultValue={item?.approval_authority || ''} /></label>
-    <label>Approval identifier<input name="approval_identifier" required maxLength={120} defaultValue={item?.approval_identifier || ''} /></label>
-    <label>Decision date<input name="decision_date" type="date" required defaultValue={item?.decision_date || ''} /></label>
-    {item && <label>Covered revision<input name="covered_revision" type="number" required value={item.version} readOnly /></label>}
+    {(uploadNew || item) && <p className="pc-field-hint">A PDF up to 10 MB can fill in approval details. Check the suggested values before saving.</p>}
+    <label>Approved by<input name="approving_authority" required maxLength={120} defaultValue={item?.approval_authority || ''} /></label>
+    <label>Approval reference number<input name="approval_identifier" required maxLength={120} defaultValue={item?.approval_identifier || ''} /></label>
+    <label>Date of approval<input name="decision_date" type="date" required defaultValue={item?.decision_date || ''} /></label>
+    {item && <label>Proposal version<input name="covered_revision" type="number" required value={item.version} readOnly /></label>}
     {!!documents?.length && <label>Shared document<select name="batch_document_id" defaultValue={item?.batch_document_id ?? ''}
       onChange={event => selectDocument(event.currentTarget)}>
       <option value="">{inlineUpload ? 'Upload a new PDF' : 'No shared document'}</option>{documents.map(doc => <option key={doc.id} value={doc.id}>{doc.reference}</option>)}
@@ -160,16 +160,16 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
         value={referenceOverride ?? approvalId.trim()}
         aria-describedby={inferredReference ? 'dm-group-reference-hint' : undefined}
         onChange={event => setReferenceOverride(event.target.value)} /></label>
-      {inferredReference && <p id="dm-group-reference-hint" className="pc-field-hint">Suggested from the approval identifier. Edit it if the PDF has a separate reference.</p>}
+      {inferredReference && <p id="dm-group-reference-hint" className="pc-field-hint">Suggested from the approval reference number. Edit it if the PDF has a separate reference.</p>}
     </>}
   </div>;
 }
 
 function ConfirmWithEvidence({ reference, count }: { reference: string; count: number }) {
   return <>
-    <p className="pc-field-hint">{reference} will cover {count} of {count} {count === 1 ? 'revision' : 'revisions'}. Approving the masterlist uses this approval identifier as the confirmation reference and notifies the campus Coordinator.</p>
+    <p className="pc-field-hint">{reference} will cover {count} of {count} {count === 1 ? 'revision' : 'revisions'}. Approving the masterlist uses this approval reference number as the confirmation reference and notifies the campus Coordinator.</p>
     <button className="pc-button" type="submit" name="confirm_masterlist" value="1">
-      Save evidence and approve masterlist
+      Save document and approve masterlist
     </button>
   </>;
 }
@@ -186,7 +186,7 @@ export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestion
     <ApprovalFields preview={preview} item={item} documents={documents} suggestions={suggestions} />
     {item.covered && <p className="dm-saved">Approval saved</p>}
     <div className="dm-evidence-actions">
-      <button className={single && !item.covered ? 'pc-button pc-button--quiet' : 'pc-button'} type="submit">Save evidence only</button>
+      <button className={single && !item.covered ? 'pc-button pc-button--quiet' : 'pc-button'} type="submit">Save approval document only</button>
       {single && !item.covered && <ConfirmWithEvidence reference={reference} count={1} />}
     </div>
   </form>;
@@ -204,13 +204,13 @@ export function GroupedApprovalEvidenceForm({ items, action, csrf, documents, su
   const ids = eligible.map(item => item.proposal_id);
   const selectedCount = selected.filter(id => ids.includes(id)).length;
   return <section className="dm-group-approval" aria-labelledby="dm-group-approval-title">
-    <h3 id="dm-group-approval-title">Save shared evidence for multiple revisions</h3>
+    <h3 id="dm-group-approval-title">Use one approval document for several versions</h3>
     <p>Select only the exact revisions this document covers. Use the individual forms for revisions that already have evidence.</p>
     <form className="proposal-evidence-form" method="post" action={action} encType="multipart/form-data">
       <input type="hidden" name="csrf_token" value={csrf} />
       <ApprovalFields preview={preview} documents={documents} suggestions={suggestions} inlineUpload />
       <fieldset className="dm-group-revisions">
-        <legend>Uncovered revisions</legend>
+        <legend>Proposal versions without proof of approval</legend>
         <SelectEligible ids={ids} selected={selected} change={setSelected}
           label="uncovered revisions" className="pc-button pc-button--quiet" />
         {eligible.map(item => <label className="dm-group-choice" key={item.proposal_id}>
@@ -225,11 +225,11 @@ export function GroupedApprovalEvidenceForm({ items, action, csrf, documents, su
         </label>)}
       </fieldset>
       <div className="dm-group-submit">
-        <button className="pc-button" type="submit" disabled={!selectedCount}>Save evidence for selected revisions</button>
+        <button className="pc-button" type="submit" disabled={!selectedCount}>Save document for selected versions</button>
         {!selectedCount && <>
           <p id="dm-group-all-scope">Use this action if the shared document covers every revision listed above.</p>
           <button className="pc-button pc-button--quiet" type="submit" name="coverage_scope" value="all_uncovered"
-            aria-describedby="dm-group-all-scope">Save evidence for all {eligible.length} uncovered revisions</button>
+            aria-describedby="dm-group-all-scope">Save document for all {eligible.length} versions without proof</button>
           {eligible.length === items.length && <ConfirmWithEvidence reference={reference} count={eligible.length} />}
         </>}
       </div>

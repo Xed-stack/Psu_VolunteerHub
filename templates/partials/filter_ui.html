@@ -6,7 +6,7 @@
 {% endmacro %}
 
 {% macro actions(reset_url='', label='Apply Filters') %}
-<div class="filter-actions"><button class="btn btn--primary" type="submit">{{ label }}</button><a class="btn btn--outline" href="{{ reset_url or ui_clear_url }}">Reset Filters</a></div>
+<div class="filter-actions"><button class="btn btn--primary" type="submit">{{ label }}</button><a class="btn btn--outline" href="{{ reset_url or ui_clear_url }}">Clear filters</a></div>
 {% endmacro %}
 
 {% macro context_fields(exclude=[]) %}

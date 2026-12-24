@@ -49,7 +49,7 @@ def test_specialist_alias_clear_and_reset_preserve_other_filters(client,actors):
     query=parse_qs(urlsplit(chip.attrs['href']).query)
     assert 'q' not in query and 'activity_name' not in query
     assert query['sex']==['female'] and query['campus']==['1','2'] and 'page' not in query
-    reset=next(a for a in form.all('a') if a.text=='Reset Filters')
+    reset=next(a for a in form.all('a') if a.text=='Clear filters')
     assert not parse_qs(urlsplit(reset.attrs['href']).query)
 
 
@@ -86,7 +86,7 @@ def test_other_more_forms_and_historical_year_range_preservation(client,actors):
 def test_newspaper_case_and_sentence_copy(client,actors):
     sign_in(client,actors,'director')
     text=client.get('/workspace/reports/results').get_data(as_text=True)
-    for label in ['Report Filters','More Filters','Reporting Year','Conducting Department','Apply Filters','Reset Filters']:
+    for label in ['Report Filters','More Filters','Reporting Year','Conducting Department','Apply Filters','Clear filters']:
         assert label in text
     assert 'Reporting Year scopes annual plans' in text
     from flask import g
