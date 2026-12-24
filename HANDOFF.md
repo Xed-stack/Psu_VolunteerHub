@@ -4,13 +4,55 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were last verified at `a9403526`
-with Batch 71 and the handoff. Deployment was
-not verified. The pre-existing local `AGENTS.md` edit is unrelated.
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`abb3bdab`**
+with [Batch 80 regression tests and usability comparison](docs/batch-80-usability.md).
+Deployment was not verified. The pre-existing local `AGENTS.md` edit is unrelated.
 
-Resume with **Batch 73**, literal labels and consistent terminology. Use the
-[Batch 72 usability baseline](docs/batch-72-usability.md) for measured paths,
-proposed labels, accessibility findings and remaining coverage.
+### Recommended next steps
+
+1. **Observe older first-time users** completing the six tasks below with
+   isolated demo accounts. Give each person a goal without coaching them through
+   the controls. Record completion, time, errors, confusing labels and requests
+   for help. Include both Volunteer Home and Find activities.
+2. Repeat the journeys on a phone and with keyboard-only navigation and
+   enlarged text. Check focus, wrapping and touch targets. Recheck the earlier
+   44 px profile control failure in `scripts/qa_profile_settings.py`.
+3. Run the full Python suite with `python -m pytest` and run the opt-in
+   Chromium checks separately. Prioritize observed blockers and repeat the
+   affected journeys after fixes. Keep required approvals and consent intact.
+
+### Batch 80 published — Regression and usability comparison (`abb3bdab`)
+
+| Task | [Batch 72](docs/batch-72-usability.md) | Batch 80 |
+|---|---:|---:|
+| Coordinator endorses a masterlist | 5 | 4 |
+| Director approves the masterlist | 3 | 2 |
+| Director opens decision history | 2 | 1 |
+| Coordinator posts an approved activity | 5 | 5 |
+| Volunteer registers | 4 | 3 from Home or 4 through Find activities |
+| Volunteer cancels registration | 2 | 2 |
+| **Total actions** | **21** | **17 or 18** |
+
+The Home shortcut saved four actions overall (19%). The full list saved
+three (14%). The run used one pending masterlist and a newly posted activity
+visible on Home. Counts exclude typing, dropdown choices, file selection,
+sign-in, scrolling and refreshes. User speed and comprehension remain unmeasured.
+
+Both [Chromium cases](tests/qa_batch_80.py) passed at 1366 × 768 using an
+in-memory database and temporary uploads. Checks covered revision-specific
+approval, review history, cross-campus denial, draft privacy, posting,
+consent, separate NDA acceptance and withdrawal audit records. A completed
+activity also covered attendance, terminal PDF verification and a private
+quarterly draft. No report was endorsed in the browser.
+
+All 147 targeted Python tests and 29 Node tests passed, as did TypeScript
+and the React build. Three Python checks passed on rerun after updating
+expectations for the incomplete queue, PDF source labels and annual report
+prerequisites. Batch 80 changed tests and documentation only. The full
+repository suite was not run.
+
+To repeat the browser comparison after installing the tools listed below, run
+`npm.cmd run build:react` then `python -m pytest -q -s tests/qa_batch_80.py`.
 
 ### Standing requirements for every batch
 
@@ -151,22 +193,19 @@ were preserved.
   `tests/test_coordinator_activities_refined.py` passed, including recipient
   scope, combined notices and cross-campus denial. The full suite was not run.
 
-### Usability roadmap
+### Published usability work leading to Batch 80
 
 - **72** — Measured six tasks in isolated Chromium sessions. Endorsement took
   five activations, Director confirmation three, posting five from the confirmed
   record and signup four from Home. Field entry is counted separately.
-- **73** — Use consistent, literal labels. Check that every status reflects
-  the underlying record, especially missing data versus no submission.
-- **74–76** — Simplify Director review, Coordinator submission and posting,
-  then Volunteer signup and participation, in that order.
-- **77–78** — Simplify attendance, documentation and reports, then dashboard
-  tasks, navigation and notifications.
-- **79–80** — Review accessibility with older users in mind, repeat the
-  measured journeys and run end-to-end regression checks. Compare clicks,
-  completion and errors against Batch 72 and verify all standing requirements.
+- **73 and 73.1** — Clarified labels, instructions and validation across all roles.
+- **74–76** — Simplified Director review and history, Coordinator masterlist
+  preparation and access to posted activities, and Volunteer signup and cancellation.
+- **77–78** — Simplified attendance, evidence review, quarterly report
+  preparation, dashboard shortcuts, navigation and notification links.
+- **79** — Improved readability, touch targets and keyboard navigation.
 
-### Verification and next checks
+### Earlier verification for Batches 68–69
 
 - Batches 68–69 passed 42 distinct targeted checks and a 1366 × 768 desktop
   walkthrough using isolated Lingayen and Urdaneta data for 2026–2028.
