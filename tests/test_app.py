@@ -914,7 +914,7 @@ class TestVolunteerFeatures:
         assert 'href="/opportunities/1"' in body
         assert not re.search(r'<form\b[^>]*action="/opportunities/register/', body)
         detail = parse_html(client.get('/opportunities/1').text)
-        join = next(a for a in detail.all('a') if a.text == 'Review and join')
+        join = next(a for a in detail.all('a') if a.text == 'Review signup')
         assert urlsplit(join.attrs['href']).path == '/opportunities/register/1'
         review = client.get(join.attrs['href'])
         assert review.status_code == 200

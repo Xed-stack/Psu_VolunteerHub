@@ -51,7 +51,7 @@ def test_role_details_and_join_authorization(app, client, role):
     assert response.status_code == 200
     assert f'role-page--{role}' in response.get_data(as_text=True)
     if role == 'volunteer':
-        assert b'>Review and join</a>' in response.data
+        assert b'>Review signup</a>' in response.data
     else:
         assert b'Volunteer accounts can join activities' in response.data
         assert client.get('/opportunities/register/1').status_code == 403
@@ -116,7 +116,7 @@ def test_join_confirmation_is_database_backed_and_refresh_safe(app, client, rest
     body = client.get(response.location).get_data(as_text=True)
     assert ('restored for' if restore else 'You have joined') in body
     assert event.title in body and 'My activities' in body and 'Withdrawal Deadline' in body
-    assert '>Review and join</a>' not in body
+    assert '>Review signup</a>' not in body
     record = Registration.query.filter_by(user_id=uid, event_id=1).one()
     assert record.status == 'confirmed' and record.policy_version == 'qa-v1'
     assert record.policy_accepted_at is not None

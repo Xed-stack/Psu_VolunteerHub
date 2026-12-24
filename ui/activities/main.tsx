@@ -369,7 +369,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
             <td>{ready?.unit || item.department || 'Not recorded'}</td>
             <td>{item.date ? `${formatDate(item.date)}${item.end_date && formatDate(item.end_date) !== formatDate(item.date) ? ` – ${formatDate(item.end_date)}` : ''}` : 'Not recorded'}</td>
             <td><span className={`ac-badge ${ready?.ready ? 'ac-ready' : ready?.cancelled ? 'ac-cancelled' : item.status === 'draft' ? 'ac-unpublished' : 'ac-warning'}`}>{state}</span><p className="ac-blocker">{ready?.blocker}</p></td>
-            <td><a className={`ac-action ${ready?.needs_action ? 'ac-primary-link' : ''}`} href={ready?.report_url || recordUrl(item.id, ready?.section)}>{item.status === 'draft' ? 'Review & publish' : ready?.report_url ? ready.report_label : ready?.ready ? 'View readiness' : ready?.cancelled ? 'View cancellation' : ready?.action || summary.next_action}</a></td>
+            <td><a className={`ac-action ${ready?.needs_action ? 'ac-primary-link' : ''}`} href={ready?.report_url || recordUrl(item.id, ready?.section)}>{item.status === 'draft' ? 'Review activity before posting' : ready?.report_url ? ready.report_label : ready?.ready ? 'View readiness' : ready?.cancelled ? 'View cancellation' : ready?.action || summary.next_action}</a></td>
           </tr>;
         }) : <tr><td colSpan={5}><div className="ac-empty"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="6" y="7" width="20" height="21" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M6 13h20M11 4v6M21 4v6M13 18l6 6m0-6-6 6" stroke="currentColor" strokeWidth="1.5"/></svg><h2>{items.length ? 'No matching activities' : `No activities for the ${filters.year} annual cycle`}</h2>
           <p>{items.length ? 'Adjust the schedule, category, queue, or search.' : 'Activities appear after preparing a confirmed proposal.'}</p>
@@ -731,7 +731,7 @@ function ActivitiesApp() {
             <input type="hidden" name="csrf_token" value={root.dataset.csrfToken} />
             <button className="activities-button" type="submit" onClick={event => {
               if (!window.confirm('Publish this approved activity to the campus workspace?')) event.preventDefault();
-            }}>Publish Activity</button>
+            }}>Post activity for volunteers</button>
           </form>}
           </>}
         </> : <><h2>Choose an activity</h2><p>Select a row to review its summary and workflow.</p></>}
@@ -1158,9 +1158,9 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
           <li key={label}><button type="button" onClick={() => focusStep(field)}>{label}</button></li>)}</ul>}
       </div>
       <p role="status" className="ac-hint">{backup}</p>
-      <ActionForm action={data.action} csrf={csrf} allowDraft label="Save for review"
+      <ActionForm action={data.action} csrf={csrf} allowDraft label="Save and preview activity"
         nextStep={<>
-          {!saved.pristine && !backup && <span role="status">Draft saved. Finish the details and select Save for review to preview and publish.</span>}
+          {!saved.pristine && !backup && <span role="status">Draft saved. Finish the details and select Save and preview activity.</span>}
           {needsDetails && <button type="button" className="workflow-next"
             onClick={() => focusStep(next.field)}>Next: {next.label}</button>}
           <label className="ac-review-check">
@@ -1256,7 +1256,7 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
           <fieldset><legend>Notify audience departments</legend>{data.departments.map(item =>
             <label key={item}><input name="departments" type="checkbox" value={item} defaultChecked={data.values.departments?.includes(item)} /> {item}</label>)}</fieldset>}
         </div></details>
-        <p className="ac-hint">Save a draft to finish later. Save for review opens a private preview before you publish.</p>
+        <p className="ac-hint">Save a draft to finish later. The preview is private. Volunteers can sign up after you post the activity.</p>
       </ActionForm>
     </section>
     </div>
@@ -1614,7 +1614,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
       {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={focusEvidence}>Complete evidence</button>}
       {draft && !cancelled && workflow && detail === 'summary' && <div className="av-preview-action">
         <a href={`#publication-checks-${selected.id}`}>Review publication checks</a>
-        {workflow.publish_url ? <form method="post" action={workflow.publish_url} className="av-inline-form"><input type="hidden" name="csrf_token" value={csrf} /><button className="av-primary" type="submit">Publish activity</button></form> : <button className="av-primary" disabled>Publish activity</button>}
+        {workflow.publish_url ? <form method="post" action={workflow.publish_url} className="av-inline-form"><input type="hidden" name="csrf_token" value={csrf} /><button className="av-primary" type="submit">Post activity for volunteers</button></form> : <button className="av-primary" disabled>Post activity for volunteers</button>}
       </div>}
     </section>}
 
@@ -1645,13 +1645,13 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
         {readiness?.cancelled_at && <p>Recorded {formatDateTime(readiness.cancelled_at)}</p>}<p>Cancelled activities are excluded from reporting.</p></section>}
       {role !== 'coordinator' && workflow && draft && !cancelled && <section className="av-card"><h3>Publication checks</h3>
         {workflow.publish_blockers.length ? <ul>{workflow.publish_blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul> : <p>{workflow.publish_url ? 'Publication prerequisites passed. Review the preview before publishing.' : 'Publication is unavailable. Review the activity preparation and linked proposal.'}</p>}
-        {!workflow.publish_url && <button className="av-primary" disabled>Publish activity</button>}
+        {!workflow.publish_url && <button className="av-primary" disabled>Post activity for volunteers</button>}
       </section>}
       {!cancelled && workflow?.preparation && <details className="av-card"><summary>Additional preparation &amp; clearance records</summary><ActivityPreparation data={workflow.preparation} csrf={csrf} /></details>}
       {workflow?.edit && (role === 'coordinator' ? <CoordinatorActivityEdit key={selected.id} data={workflow.edit} csrf={csrf} reference={workflow.reference || `ACT-${selected.id}`} status={label} /> : !cancelled && <ActivityEdit data={workflow.edit} csrf={csrf} />)}
       {role !== 'coordinator' && workflow?.publish_url && <form method="post" action={workflow.publish_url} className="av-inline-form">
         <input type="hidden" name="csrf_token" value={csrf} />
-        <button className="av-primary" type="submit">Publish activity</button>
+        <button className="av-primary" type="submit">Post activity for volunteers</button>
       </form>}
       {workflow?.cancel_url && <details className="av-card"><summary>Cancel activity</summary>
         <form method="post" action={workflow.cancel_url} className="av-inline-form">

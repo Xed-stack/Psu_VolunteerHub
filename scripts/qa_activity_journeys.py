@@ -82,10 +82,10 @@ def main():
             checks.append(['cancelled and unlimited states'])
             origin='/opportunities?search=Journey&campus=1&campus=2'
             page.goto(base+origin);page.locator(f'.journey-activity-row a[href^="/opportunities/{events["join"]}?"]').first.click()
-            page.get_by_role('link',name='Review and Join',exact=True).click()
+            page.get_by_role('link',name='Review signup',exact=True).click()
             page.locator('#accept_agreement').check();page.reload();assert not page.locator('#accept_agreement').is_checked()
             assert page.locator('.draft-status').count()==0
-            page.locator('#accept_agreement').check();page.locator('#accept_nda').check();page.get_by_role('button',name='Agree and Join',exact=True).click();page.wait_for_load_state('networkidle')
+            page.locator('#accept_agreement').check();page.locator('#accept_nda').check();page.get_by_role('button',name='Confirm signup',exact=True).click();page.wait_for_load_state('networkidle')
             assert '/workspace/registrations/' in urlsplit(page.url).path
             assert parse_qs(urlsplit(page.url).query)['return_to']==[origin]
             page.get_by_role('link',name='Withdraw',exact=True).click();page.get_by_role('button',name='Confirm Withdrawal',exact=True).click();page.wait_for_load_state('networkidle')

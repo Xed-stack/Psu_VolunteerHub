@@ -137,7 +137,7 @@ def test_proposal_progress_revision_and_draft_visibility(app):
     db.session.commit()
     coordinator = login(app.test_client(), app, 'coordinator_a')
     query = f'/api/v1/workspaces/proposals?tab=submissions&record={old_id}'
-    assert coordinator.get(query).json['selected']['progress'][0]['meta'] == 'Awaiting re-endorsement'
+    assert coordinator.get(query).json['selected']['progress'][0]['meta'] == 'Awaiting resubmission'
     new_id = make_proposal(app, call_id, status='confirmed', version=2, replaces_id=old_id)
     assert [step['state'] for step in coordinator.get(query.replace(f'record={old_id}', f'record={new_id}')).json['selected']['progress']] == ['upcoming', 'upcoming']
     director = login(app.test_client(), app, 'director')

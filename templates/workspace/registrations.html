@@ -21,7 +21,7 @@
   {% set calendar = reg.status == 'confirmed' and reg.event.lifecycle_status == 'approved' and reg.event.date > now %}
   <div><p class="journey-meta">{{ reg.event.campus.name if reg.event.campus else 'University' }} · {{ reg.event.date.strftime('%d %b %Y, %I:%M %p') }}{% if reg.event.end_date and reg.event.end_date > reg.event.date %} – {{ reg.event.end_date.strftime('%I:%M %p' if reg.event.date.date() == reg.event.end_date.date() else '%d %b %Y, %I:%M %p') }}{% endif %} Philippine time</p>
   <h2><a href="{{ linked_url('workspace.registration',registration_id=reg.id,return_to=row_url) }}">{{ highlight(reg.event.title,request.args.get('q','')) }}</a></h2>
-  <p>{{ reg.event.location or 'Location not recorded' }}</p>
+  <p>{{ reg.event.location or 'Location not provided' }}</p>
   {% if calendar or withdrawal.can_request %}
     <p>Withdrawal deadline · {{ withdrawal.deadline.strftime('%d %b %Y, %I:%M %p') }} Philippine time{% if not withdrawal.can_request %} · Closed{% endif %}</p>
   {% endif %}</div>

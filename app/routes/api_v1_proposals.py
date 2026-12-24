@@ -50,22 +50,22 @@ def _proposal_progress(proposal):
     if current_user.role != 'coordinator':
         membership = membership.filter(ProposalMasterlist.status.in_(('endorsed', 'confirmed')))
     masterlist = membership.order_by(ProposalMasterlist.id.desc()).first()
-    inclusion = dict(label='Included in endorsed masterlist', meta='Upcoming', state='upcoming', date=None)
-    approval = dict(label='Institutional approval confirmed', meta='Upcoming', state='upcoming', date=None)
+    inclusion = dict(label='Masterlist submission', meta='Upcoming', state='upcoming', date=None)
+    approval = dict(label='Director approval', meta='Upcoming', state='upcoming', date=None)
     if masterlist:
         if masterlist.status in ('endorsed', 'confirmed'):
-            inclusion.update(meta=f'Endorsed · masterlist v{masterlist.version}', state='done',
+            inclusion.update(meta=f'Submitted to Director · masterlist v{masterlist.version}', state='done',
                 date=masterlist.endorsed_at.isoformat() if masterlist.endorsed_at else None)
-            approval.update(meta='Awaiting confirmation', state='current')
+            approval.update(meta='Awaiting Director approval', state='current')
             if masterlist.status == 'confirmed':
-                approval.update(meta='Confirmed', state='done',
+                approval.update(meta='Approved by Director', state='done',
                     date=masterlist.confirmed_at.isoformat() if masterlist.confirmed_at else None)
         elif masterlist.status == 'returned':
             inclusion.update(meta='Returned for correction', state='blocked')
-            approval.update(meta='Awaiting correction and re-endorsement')
+            approval.update(meta='Awaiting correction and resubmission')
         else:
-            inclusion.update(meta=('Awaiting re-endorsement' if masterlist.replaces_id
-                                   else 'Included in draft; awaiting endorsement'), state='current')
+            inclusion.update(meta=('Awaiting resubmission' if masterlist.replaces_id
+                                   else 'In draft, awaiting submission'), state='current')
     return [inclusion, approval]
 
 

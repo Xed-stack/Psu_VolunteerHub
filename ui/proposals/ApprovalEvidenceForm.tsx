@@ -167,9 +167,9 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
 
 function ConfirmWithEvidence({ reference, count }: { reference: string; count: number }) {
   return <>
-    <p className="pc-field-hint">{reference} will cover {count} of {count} {count === 1 ? 'revision' : 'revisions'}. Confirming uses the approval identifier as the confirmation reference and notifies the campus Coordinator.</p>
+    <p className="pc-field-hint">{reference} will cover {count} of {count} {count === 1 ? 'revision' : 'revisions'}. Approving the masterlist uses this approval identifier as the confirmation reference and notifies the campus Coordinator.</p>
     <button className="pc-button" type="submit" name="confirm_masterlist" value="1">
-      Save evidence and confirm masterlist
+      Save evidence and approve masterlist
     </button>
   </>;
 }
@@ -186,7 +186,7 @@ export function ApprovalEvidenceForm({ item, action, csrf, documents, suggestion
     <ApprovalFields preview={preview} item={item} documents={documents} suggestions={suggestions} />
     {item.covered && <p className="dm-saved">Approval saved</p>}
     <div className="dm-evidence-actions">
-      <button className={single && !item.covered ? 'pc-button pc-button--quiet' : 'pc-button'} type="submit">Save approval evidence</button>
+      <button className={single && !item.covered ? 'pc-button pc-button--quiet' : 'pc-button'} type="submit">Save evidence only</button>
       {single && !item.covered && <ConfirmWithEvidence reference={reference} count={1} />}
     </div>
   </form>;

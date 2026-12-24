@@ -4,7 +4,7 @@
 {% block content %}<div class="proposal-page">
   <a class="activity-back" href="{{ url_for('hub.activities') }}">Back to Activity Drafts</a>
   <header class="page-heading"><div><h1>{{ event.title if event else link.reference }}</h1><p>{{ link.reference }} · Proposal {{ link.proposal.reference }} version {{ link.proposal_version }}</p></div>
-    {% if event and event.lifecycle_status == 'draft' %}<form method="post" action="{{ url_for('hub.activity_publish',link_id=link.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit">Publish Activity</button></form>{% endif %}
+    {% if event and event.lifecycle_status == 'draft' %}<form method="post" action="{{ url_for('hub.activity_publish',link_id=link.id) }}">{% include 'partials/csrf_field.html' %}<button class="btn btn--primary" type="submit">Post activity for volunteers</button></form>{% endif %}
   </header>
   {% if not event %}<section class="panel" role="alert"><h2>Activity Unavailable</h2><p>The linked activity record no longer exists. Return to Activity Drafts.</p></section>{% else %}
   {{ tracking_strip(link.reference, state, actions) }}

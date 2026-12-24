@@ -44,7 +44,7 @@ def test_schedule_filter_applies_before_paging_and_preserves_join_choice(client,
     url = '/opportunities?search=Schedule+check'
     page = client.get(url)
     assert page.status_code == 200 and 'Schedule conflict' in page.text
-    assert 'Review and join Schedule check reading' in page.text
+    assert 'Review signup Schedule check reading' in page.text
     filtered = client.get(url + '&available=1')
     assert filtered.status_code == 200
     assert 'Schedule check later' in filtered.text and 'Schedule check overlap' not in filtered.text
@@ -198,7 +198,7 @@ def test_cancelled_detail_unlimited_capacity_and_safe_back(client, actors):
     event.lifecycle_status='cancelled';event.cancellation_reason='Authored closure reason';db.session.commit()
     html=client.get(f'/opportunities/{event.id}').text
     assert 'Authored closure reason' in html and 'This activity has started.' not in html
-    assert 'Review and Join</a>' not in html
+    assert 'Review signup</a>' not in html
 
 
 def test_workspace_primary_action_and_registration_isolation(client, actors, monkeypatch):
@@ -267,11 +267,11 @@ def test_search_and_unavailable_activities_keep_a_route_back(client, actors):
     path = f'/opportunities/{event.id}'
     full = client.get(path)
     assert 'No slots are currently available' in full.text
-    assert 'Review and join' not in full.text
+    assert 'Review signup' not in full.text
     event.date = local_now() - timedelta(minutes=10)
     event.slots = 3
     db.session.commit()
     closed = client.get(path)
     assert 'This activity has started' in closed.text
-    assert 'Review and join' not in closed.text
+    assert 'Review signup' not in closed.text
     assert all('Browse Activities' in page.text for page in (full, closed))

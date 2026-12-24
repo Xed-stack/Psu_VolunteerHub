@@ -94,8 +94,8 @@
         </div>
         <div class="journey-activity-row__action"><p class="opportunity-status opportunity-status--{{ state.code }}">{{ {'available':'Open for Joining','registered':'Registered','full':'Full','closed':'Registration Closed'}.get(state.code,state.label) }}</p><p>{% if event.slots > 0 %}{{ state.remaining }} {{ 'slot' if state.remaining == 1 else 'slots' }} remaining{% else %}No capacity limit{% endif %}</p>
           {% if current_user.is_authenticated and current_user.role == 'volunteer' and state.code == 'available' %}
-          <a class="workflow-primary" aria-label="Review and join {{ event.title }}"
-             href="{{ url_for('events.register_for_event', event_id=event.id, **dict(listing_query,return_to=back_to_row)) }}">Review and join</a>
+          <a class="workflow-primary" aria-label="Review signup {{ event.title }}"
+             href="{{ url_for('events.register_for_event', event_id=event.id, **dict(listing_query,return_to=back_to_row)) }}">Review signup</a>
           {% endif %}
           <a class="text-link" href="{{ url_for('events.opportunity_detail',event_id=event.id,**dict(listing_query,return_to=back_to_row)) }}">View details<span class="sr-only"> for {{ event.title }}</span></a>
         </div>
