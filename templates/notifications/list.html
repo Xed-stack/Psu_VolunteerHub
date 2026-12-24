@@ -42,7 +42,7 @@
       </div>
       {% if not note.is_read %}<form class="inbox-row__actions" method="post" action="{{ url_for('notifications.mark_read', notification_id=note.id, view=view, page=pagination.page) }}" data-no-draft>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn--outline" type="submit">Mark Read<span class="sr-only">: {{ note.title }}</span></button>
+        <button class="btn btn--outline" type="submit">Mark as read<span class="sr-only"> for {{ note.title }}</span></button>
       </form>{% endif %}
     </article>
     {% endfor %}
@@ -52,7 +52,7 @@
   <section class="inbox-empty" aria-labelledby="notifications-empty">
     <h2 id="notifications-empty">{{ 'You’re All Caught Up' if view == 'unread' else 'No Notifications Yet' }}</h2>
     <p>{{ 'You have no unread notifications. Previous updates are available in All.' if view == 'unread' else 'Activity and account updates will appear here when they are available.' }}</p>
-    <a class="btn btn--outline" href="{{ url_for('notifications.list_notifications', view='all') if view == 'unread' else url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspace.overview') }}">{{ 'View All Notifications' if view == 'unread' else 'Back to Home' if current_user.role == 'volunteer' else 'Back to Overview' }}</a>
+    <a class="btn btn--outline" href="{{ url_for('notifications.list_notifications', view='all') if view == 'unread' else url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspaces.home') }}">{{ 'View All Notifications' if view == 'unread' else 'Back to Home' }}</a>
   </section>
   {% endif %}
 </div>

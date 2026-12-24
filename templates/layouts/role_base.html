@@ -70,8 +70,9 @@
           </div>
           <a
             class="icon-button notification-bell"
-            href="{{ url_for('notifications.list_notifications') }}"
-            aria-label="Notifications"
+            href="{{ url_for('notifications.list_notifications', view='unread' if unread_notifications else none) }}"
+            aria-label="{{ 'Notifications, ' ~ unread_notifications ~ ' unread' if unread_notifications else 'Notifications' }}"
+            {% if request.endpoint == 'notifications.list_notifications' %}aria-current="page"{% endif %}
           >
             {{ nav_icon('notifications') }}
             <span class="role-topbar__notification-label">Notifications</span>

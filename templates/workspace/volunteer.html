@@ -76,8 +76,16 @@
     </section>
     <section class="journey-surface">
       <h2>Notifications</h2>
-      <ul class="v-updates">{% for note in updates %}<li>{% if not note.is_read %}<strong>Unread · </strong>{% endif %}{{ note.title }}</li>{% else %}<li>No notifications yet.</li>{% endfor %}</ul>
-      <a class="text-link" href="{{ url_for('notifications.list_notifications') }}">Open notifications</a>
+      <ul class="v-updates">
+        {% for note in updates %}
+          {% set link = update_links[note.id] %}
+          <li>
+            <div>{% if not note.is_read %}<strong>Unread · </strong>{% endif %}{{ note.title }}</div>
+            {% if link.url %}<a class="text-link" href="{{ link.url }}">{{ link.label }}<span class="sr-only"> for {{ note.title }}</span></a>{% endif %}
+          </li>
+        {% else %}<li>No notifications yet.</li>{% endfor %}
+      </ul>
+      <a class="text-link" href="{{ url_for('notifications.list_notifications') }}">View all notifications</a>
     </section>
   </div>
 </div>

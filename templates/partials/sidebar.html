@@ -30,7 +30,6 @@
       <p class="nav-group-label mt-5">Your Account</p>
       {{ nav_item('volunteer.profile_page', 'person', 'Profile', ['profile']) }}
     {% else %}
-      <p class="nav-group-label">Workspaces</p>
       {{ nav_item('workspaces.home', 'space_dashboard', 'Home', ['ws_home', 'overview']) }}
       {{ nav_item('workspaces.annual', 'description', 'Annual Proposals', ['ws_annual', 'hub_calls', 'hub_proposals', 'hub_masterlists', 'hub_tracking']) }}
       {{ nav_item('workspaces.activities', 'event', 'Activities', ['ws_activities', 'activities', 'hub_activities']) }}

@@ -35,7 +35,19 @@ def return_to_notifications():
     return redirect(url_for('notifications.list_notifications', view=view, page=page))
 
 
-def guidance_content(note):
+def notification_links(notes):
+    registrations = {}
+    if current_user.role == 'volunteer':
+        from app.models.event import Registration
+        event_ids = {note.related_event_id for note in notes if note.related_event_id}
+        if event_ids:
+            registrations = dict(Registration.query.with_entities(Registration.event_id, Registration.id)
+                                 .filter(Registration.user_id == current_user.id,
+                                         Registration.event_id.in_(event_ids)).all())
+    return {note.id: guidance_content(note, registrations.get(note.related_event_id)) for note in notes}
+
+
+def guidance_content(note, registration_id=None):
     """Decode only our guidance format and generate an authorized internal link."""
     if note.notification_type == 'workflow':
         unavailable = dict(text='This workflow item is unavailable. Open the relevant workspace for current records.', url=None)
@@ -97,7 +109,9 @@ def guidance_content(note):
                     return dict(text=text, url=link, label='Review correction request')
             else:
                 return unavailable
-            return dict(text=text, url=link)
+            labels = {'proposal': 'View proposal', 'masterlist': 'View masterlist',
+                      'evidence': 'Review documents', 'report': 'View report'}
+            return dict(text=text, url=link, label=labels[kind])
         except (ValueError, KeyError, TypeError, AttributeError):
             return unavailable
     if note.notification_type == 'aop_goal':
@@ -106,17 +120,22 @@ def guidance_content(note):
             identity = payload['goal_id']
             if not isinstance(identity, int) or not isinstance(payload['text'], str) or current_user.role not in ('director', 'coordinator', 'admin'):
                 raise ValueError()
-            return dict(text=payload['text'], url=url_for('goals.target_detail', target_id=identity))
+            return dict(text=payload['text'], url=url_for('goals.target_detail', target_id=identity),
+                        label='View AOP goal')
         except (ValueError, KeyError, TypeError):
             return dict(text='This AOP notification is unavailable. Open AOP Goals for current records.', url=None)
+    if current_user.role == 'coordinator' and note.notification_type == 'registration':
+        event = note.event
+        if (event and current_user.campus_id and event.campus_id == current_user.campus_id
+                and event.lifecycle_status == 'approved'):
+            return dict(text=note.message, label='View participants',
+                        url=url_for('workspaces.activities', year=event.date.year, record=event.id,
+                                    detail='participants', view='react'))
     if current_user.role == 'volunteer' and note.related_event_id and note.notification_type != 'campus_guidance':
-        from app.models.event import Registration
         destination = request.full_path.rstrip('?')
-        registration = Registration.query.filter_by(
-            user_id=current_user.id, event_id=note.related_event_id).first()
-        if registration:
+        if registration_id:
             return dict(text=note.message, label='View registration',
-                        url=url_for('workspace.registration', registration_id=registration.id, return_to=destination))
+                        url=url_for('workspace.registration', registration_id=registration_id, return_to=destination))
         if note.event and note.event.lifecycle_status in ('approved', 'cancelled'):
             return dict(text=note.message, label='View activity',
                         url=url_for('events.opportunity_detail', event_id=note.event.id, return_to=destination))
@@ -194,7 +213,7 @@ def list_notifications():
         reminders = attendance_reminders(current_user.campus_id, local_now())
     return render_template('notifications/list.html', attendance_reminders=reminders,
                            notifications=notes, unread=unread, pagination=pagination, view=view,
-                           guidance_content={note.id: guidance_content(note) for note in notes})
+                           guidance_content=notification_links(notes))
 
 
 @notifications_bp.route('/notifications/<int:notification_id>/read',

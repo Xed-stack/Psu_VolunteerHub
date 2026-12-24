@@ -42,7 +42,10 @@
 
   <section class="ch-section" aria-labelledby="director-actions">
     <div class="ch-section-head"><div><div class="dh-title"><h2 id="director-actions">Director actions</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div><p class="ch-hint">Reviews and consolidation in {{ period }}. Call memoranda and masterlists cover the {{ year }} annual cycle.</p></div>
-      {% if home.next_call %}<div class="ch-actions"><a href="{{ home.next_call.url }}">Prepare {{ home.next_call.year }} annual call</a></div>{% endif %}
+      <div class="ch-actions">
+        {% if home.next_call %}<a href="{{ home.next_call.url }}">Prepare {{ home.next_call.year }} annual call</a>{% endif %}
+        <a class="secondary" href="{{ url_for('workspace.follow_up', review_tab='reviewed', year=year, period='all', campus_id=campus_id) }}">View completed reviews for {{ year }}</a>
+      </div>
     </div>
     {% if home.queue %}<div class="dh-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="director-actions"><table class="ch-table">
       <thead><tr><th scope="col">Record</th><th scope="col">Action needed</th><th scope="col">Status</th><th scope="col" class="actions">Action</th></tr></thead><tbody>

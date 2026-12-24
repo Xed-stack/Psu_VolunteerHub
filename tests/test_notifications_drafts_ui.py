@@ -89,6 +89,50 @@ def test_mark_all_affects_owner_and_all_pages_only(app,client):
     assert 'No Notifications Yet' not in response.text
 
 
+def test_home_and_inbox_open_only_own_registration_without_marking_read(app, client):
+    from app.models.event import Registration
+
+    uid = _create_user(app, campus_id=1)
+    other = _create_user(app, email='other@example.org', campus_id=1)
+    own = Registration(user_id=uid, event_id=1, status='confirmed')
+    foreign = Registration(user_id=other, event_id=2, status='confirmed')
+    db.session.add_all([own, foreign])
+    ids = add_notes(uid, 2)
+    for event_id, note_id in enumerate(ids, start=1):
+        db.session.get(Notification, note_id).related_event_id = event_id
+    db.session.commit()
+    _login_as(client, uid)
+    for path in ('/volunteer_dash', '/notifications?view=unread'):
+        page = parse_html(client.get(path).text)
+        links = [a.attrs['href'] for a in page.all('a')
+                 if a.text.startswith('View registration') and 'Authored' in a.text]
+        assert len(links) == 1 and urlsplit(links[0]).path == f'/workspace/registrations/{own.id}'
+        assert parse_qs(urlsplit(links[0]).query)['return_to'] == [path]
+        assert page.one('a', **{'aria-label': 'Notifications, 2 unread'}).attrs['href'] == '/notifications?view=unread'
+        assert any(a.attrs.get('href', '').startswith('/opportunities/2?') for a in page.all('a'))
+    assert Notification.query.filter_by(user_id=uid, is_read=False).count() == 2
+    client.post('/notifications/read-all')
+    assert parse_html(client.get('/volunteer_dash').text).one('a', **{'aria-label': 'Notifications'}).attrs['href'] == '/notifications'
+
+
+def test_signup_notice_participants_link_is_limited_to_approved_campus_activity(app, client):
+    from app.models.event import Event
+
+    uid = _create_user(app, role='coordinator', campus_id=1)
+    for event_id in (1, 2, 3):
+        db.session.add(Notification(user_id=uid, related_event_id=event_id, notification_type='registration',
+                                    title='New registration', message='A volunteer signed up.'))
+    db.session.get(Event, 2).lifecycle_status = 'draft'
+    assert db.session.get(Event, 3).campus_id != 1
+    db.session.commit()
+    _login_as(client, uid)
+    page = parse_html(client.get('/notifications').text)
+    link, = [a.attrs['href'] for a in page.all('a') if a.text.startswith('View participants')]
+    query = parse_qs(urlsplit(link).query)
+    assert query['record'] == ['1'] and query['detail'] == ['participants']
+    assert client.get(link).status_code == 200
+
+
 def test_empty_states_and_csrf(app,client):
     uid=_create_user(app,campus_id=1)
     ids=add_notes(uid)

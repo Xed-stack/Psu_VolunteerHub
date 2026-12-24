@@ -496,6 +496,7 @@ def cancel_registration(registration_id):
 @login_required
 @role_required('volunteer')
 def volunteer_dash():
+    from app.routes.notifications import notification_links
     now = local_now()
     try:
         recommendations, open_activities = _volunteer_choices(now, commit=True)
@@ -508,7 +509,7 @@ def volunteer_dash():
         Event.lifecycle_status == 'approved', Registration.status.in_(('pending', 'confirmed')),
         Event.date > now).options(joinedload(Registration.event)).order_by(Event.date, Registration.id)
     upcoming = registrations.limit(5).all()
-    updates = Notification.query.filter_by(user_id=current_user.id).order_by(
+    updates = Notification.query.filter_by(user_id=current_user.id).options(joinedload(Notification.event)).order_by(
         Notification.is_read, Notification.created_at.desc(), Notification.id.desc()).limit(3).all()
     first_commitment = upcoming[0].event.date if upcoming else now
     year = request.args.get('calendar_year', first_commitment.year, type=int) or first_commitment.year
@@ -526,6 +527,7 @@ def volunteer_dash():
     previous_year, previous_month = (year - 1, 12) if month == 1 else (year, month - 1)
     next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
     return render_template('workspace/volunteer.html', upcoming=upcoming, updates=updates,
+                           update_links=notification_links(updates),
                            next_withdrawal=_cancellation_state(upcoming[0], now) if upcoming else None,
                            recommendations=recommendations, open_activities=open_activities,
                            calendar_year=year, calendar_month=month,

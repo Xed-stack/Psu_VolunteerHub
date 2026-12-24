@@ -39,7 +39,12 @@
 
   <section class="ch-section" aria-labelledby="coordinator-attention">
     <div class="ch-section-head"><div><div class="co-home-title"><h2 id="coordinator-attention">Needs Attention</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div>
-      <p class="ch-hint">Your campus work that needs attention. Proposal and masterlist tasks cover the {{ year }} annual cycle.</p></div></div>
+      <p class="ch-hint">Proposal and masterlist tasks cover the {{ year }} annual cycle.</p></div>
+      <div class="ch-actions">
+        <a class="secondary" href="{{ url_for('workspaces.annual', tab='submissions', year=year) }}">Review proposals</a>
+        <a class="secondary" href="{{ url_for('workspaces.annual', tab='masterlist', year=year) }}">View masterlists</a>
+      </div>
+    </div>
     <div class="co-home-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="coordinator-attention">
     {% if home.queue %}
       <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">Next step</th><th scope="col">Status</th><th scope="col" class="actions">Action</th></tr></thead><tbody>

@@ -65,6 +65,8 @@ body.role-page--volunteer, body.public-page, body.auth-page {
 .role-page--volunteer .v-next { border-inline-start: 4px solid #f8bd18; }
 .v-next div, .v-record > :first-child { flex: 1 1 260px; }
 .v-next h2 { font-size: 22px; margin-block: 4px; }
+.volunteer-workspace .v-updates li { display: block; overflow-wrap: anywhere; }
+.volunteer-workspace .v-updates .text-link { display: inline-flex; align-items: center; min-height: 44px; }
 .volunteer-workspace .v-choices li {
   display: flex;
   flex-wrap: wrap;
