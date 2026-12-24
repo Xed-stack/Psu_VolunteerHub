@@ -27,6 +27,20 @@ def test_selected_parent_and_role_links(app,client,role,path,expected):
     assert '/workspace/partners' not in links or role=='coordinator'
 
 
+@pytest.mark.parametrize('role', ['director', 'coordinator', 'volunteer'])
+def test_mobile_menu_has_named_open_and_close_controls(app, client, role):
+    _login_as(client, _create_user(app, role=role, campus_id=1))
+    page = parse_html(client.get('/help').text)
+    sidebar = page.one('aside', id='roleSidebar')
+    close = sidebar.one('button', **{'class': 'sidebar-close'})
+    assert close.text == 'Close menu'
+    assert close.attrs['type'] == 'button' and 'data-sidebar-close' in close.attrs
+    toggles = page.all('button', **{'aria-controls': 'roleSidebar'})
+    assert len(toggles) == 2
+    assert all(button.attrs.get('aria-expanded') == 'false' and
+               button.attrs.get('aria-label') for button in toggles)
+
+
 @pytest.mark.parametrize('role',['director','coordinator','volunteer'])
 def test_logout_csrf_is_preserved(app,client,role):
     _login_as(client,_create_user(app,role=role,campus_id=1))

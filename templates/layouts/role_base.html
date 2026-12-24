@@ -97,6 +97,8 @@
         const sidebar = document.getElementById('roleSidebar');
         const overlay = document.getElementById('shellOverlay');
         const toggles = [...document.querySelectorAll('[data-sidebar-toggle]')];
+        const desktop = window.matchMedia('(min-width: 48rem)');
+        const closeButton = sidebar.querySelector('.sidebar-close');
         let toggle = toggles[0];
         const shell = document.querySelector('.role-shell');
         const close = (restoreFocus = false) => {
@@ -104,7 +106,7 @@
           overlay?.classList.remove('is-visible');
           document.body.classList.remove('sidebar-open');
           toggles.forEach(button => button.setAttribute('aria-expanded', 'false'));
-          if (sidebar) sidebar.inert = window.innerWidth < 768;
+          sidebar.inert = !desktop.matches;
           if (shell) shell.inert = false;
           if (restoreFocus) toggle?.focus();
         };
@@ -113,26 +115,31 @@
           const open = sidebar.classList.toggle('is-open');
           overlay.classList.toggle('is-visible', open);
           document.body.classList.toggle('sidebar-open', open);
-          sidebar.inert = window.innerWidth < 768 && !open;
+          sidebar.inert = !desktop.matches && !open;
           toggles.forEach(button => button.setAttribute('aria-expanded',String(open)));
-          shell.inert = open && window.innerWidth < 768;
-          if (open) sidebar.querySelector('a')?.focus();
+          shell.inert = open && !desktop.matches;
+          if (open) closeButton.focus();
         }));
-        document.querySelectorAll('[data-sidebar-close]').forEach(el => el.addEventListener('click', close));
+        document.querySelectorAll('[data-sidebar-close]').forEach(el => el.addEventListener('click', () => close(true)));
         sidebar?.querySelectorAll('a').forEach(link => link.addEventListener('click', () => close()));
         window.addEventListener('keydown', event => {
           if (event.key === 'Escape' && sidebar.classList.contains('is-open')) close(true);
-          if (event.key === 'Tab' && window.innerWidth < 768 && sidebar.classList.contains('is-open')) {
+          if (event.key === 'Tab' && !desktop.matches && sidebar.classList.contains('is-open')) {
             const items = [...sidebar.querySelectorAll('a, button')];
             const first = items[0], last = items.at(-1);
             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
           }
         });
-        window.addEventListener('resize', () => {
-          if (window.innerWidth >= 768) close();
-          else if (!sidebar.classList.contains('is-open')) sidebar.inert = true;
-        });
+        const syncMenu = () => {
+          const inMenu = sidebar.contains(document.activeElement);
+          const onClose = document.activeElement === closeButton;
+          close();
+          if (!desktop.matches && inMenu) toggles[0]?.focus();
+          if (desktop.matches && onClose) sidebar.querySelector('a')?.focus();
+        };
+        if (desktop.addEventListener) desktop.addEventListener('change', syncMenu);
+        else desktop.addListener(syncMenu);
         close();
       })();
     </script>

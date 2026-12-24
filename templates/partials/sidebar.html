@@ -11,6 +11,7 @@
   id="roleSidebar"
   aria-label="Workspace Navigation"
 >
+  <button type="button" class="sidebar-close" data-sidebar-close>Close menu</button>
   <a
     class="role-brand"
     href="{{ url_for('events.volunteer_dash' if current_user.role == 'volunteer' else 'workspaces.home') }}"

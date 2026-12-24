@@ -1,4 +1,84 @@
 #roleSidebar .navlink[aria-current="page"] svg { color: #fac123; }
+#roleSidebar .navlink[aria-current="page"] { background: #00408b; color: white; }
+#roleSidebar :is(a,button):focus-visible { outline: 3px solid #fac123; outline-offset: -3px; }
+.sidebar-close { display: none; }
+@media screen and (max-width: 47.999rem) {
+  .role-sidebar .sidebar-close {
+    display: block;
+    flex-shrink: 0;
+    margin: .75rem .75rem 0;
+    min-height: 44px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    color: white;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .role-sidebar .sidebar-close:hover { background: #00408b; }
+  body.role-page .role-shell { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  .role-page .mobile-nav :is(a, button) {
+    min-width: 0;
+    padding-inline: 2px;
+    font-size: .875rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .role-page--coordinator .mobile-nav, .role-page--director .mobile-nav {
+    grid-template-columns: 1fr 1.4fr 1.3fr 1.1fr 1fr;
+  }
+  .role-page .role-content :is(a,button,input,select,summary,textarea) {
+    scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}
+@media screen {
+  .role-page :is(.role-topbar,.mobile-nav,.role-content) :is(a,button,summary,input,select,textarea,[tabindex="0"]):focus-visible {
+    outline: 3px solid #00408b;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px white;
+  }
+  .role-page .mobile-nav :is(a,button):focus-visible { outline-offset: -3px; }
+  @media (forced-colors: active) {
+    #roleSidebar .navlink[aria-current="page"], .mobile-nav [aria-current="page"] {
+      text-decoration: underline;
+      text-underline-offset: .25em;
+    }
+  }
+  #main-content .breadcrumbs a, #main-content .dh-button,
+  #main-content .pc-masterlists-refined .pc-button, .role-topbar__title span,
+  .role-page--volunteer #main-content :is(.vb-eyebrow,.btn,.button) {
+    font-size: .875rem;
+    line-height: 1.45;
+  }
+  #main-content :is(.compact-home,.pc-board,.ac-refined,.cr-workspace)
+    :is(th,td,label,.ch-eyebrow,.ch-hint,.ch-row-meta,.ch-badge,.ch-actions a,.ch-table a,.ch-table button,
+        .pc-eyebrow,.pc-badge,.ml-list small,.ml-list th a,.dm-progress li,.dm-progress small,.dm-row-meta,
+        .ac-eyebrow,.ac-action,.ac-blocker,.ac-row-meta,.ac-record-links a,.cr-tabs a,.cr-types button,.cr-badge) {
+    font-size: .875rem;
+    line-height: 1.45;
+  }
+  #main-content :is(.cr-workspace,.dm-review) :is(p,legend),
+  #main-content .volunteer-workspace :is(.schedule-list p,.calendar-entry,.calendar-entry small) {
+    font-size: .9375rem;
+    line-height: 1.5;
+  }
+  #main-content :is(.compact-home,.pc-board,.ac-refined,.cr-workspace,.journey-page)
+    :is(select,textarea,input:not([type=checkbox],[type=radio],[type=hidden],[type=range])) {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+  #main-content :is(.compact-home,.cr-workspace) summary {
+    min-height: 44px;
+    align-content: center;
+    cursor: pointer;
+  }
+  #main-content :is(.ch-section-head > a,.ac-view a,.v-record h2 a) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  #main-content .ac-table-wrap th > a { display: grid; align-content: center; min-height: 44px; }
+  #main-content .ch-filter :is(label,select) { min-width: 0; max-width: 100%; }
+}
 #main-content .workflow-error {
   display: block;
   color: #a12020;

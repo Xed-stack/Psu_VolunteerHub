@@ -115,6 +115,20 @@
 .ch-empty { padding: 16px; background: #edf0ff; border-radius: 8px; font: 400 14px/20px Inter, sans-serif; color: #424752; }
 
 .ch-table-wrap { overflow-x: auto; }
+@media screen {
+  .compact-home .ch-table-wrap {
+    --table-space: calc(100vh - var(--role-header-height, 5rem) - 2rem);
+    max-height: clamp(12rem, var(--table-space), 620px);
+    scroll-margin-block: 8px;
+  }
+  .coordinator-home .ch-table-wrap { max-height: clamp(12rem, var(--table-space), 560px); }
+}
+@media screen and (max-width: 47.999rem) {
+  .compact-home .ch-table-wrap {
+    --table-space: calc(100vh - var(--role-header-height, 5rem) - 7rem - env(safe-area-inset-bottom));
+    scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}
 .ch-table { width: 100%; border-collapse: collapse; font: 400 13px/20px Inter, sans-serif; }
 .ch-table th { padding: 8px 12px; text-align: left; background: #edf0ff; color: #424752; font: 600 12px/16px Inter, sans-serif; white-space: nowrap; }
 .ch-table td { padding: 8px 12px; border-top: 1px solid #dee2f0; vertical-align: top; }
