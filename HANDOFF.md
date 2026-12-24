@@ -1,14 +1,24 @@
 # PSU Volunteer Hub — Continuation Handoff
 
-## Current handoff, 23 December 2026
+## Current handoff, 24 December 2026
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at `97479a8b` after
-Batch 70 fixed capacity counting and stale Coordinator edits. Deployment was
+Both `origin/New-Flow` and `thesis/New-Flow` were last verified at `5b923f76`
+with the Batch 70 handoff. Batch 71 is local. Deployment was
 not verified. The pre-existing local `AGENTS.md` edit is unrelated.
 
-Resume with **Batch 71** (venue changes during signup and volunteer notifications).
+Resume with **Batch 72**, the three-role usability audit, before redesigning screens.
+
+### Standing requirements for every batch
+
+Preserve the PSU visual identity, approval hierarchy, manuscript requirements,
+role and campus permissions, existing workflow and audit history. Reduce repeated
+entry and unnecessary navigation while retaining required reviews, evidence,
+consent and approvals. Keep official terms in formal documents. Use literal
+action labels and make each next step clear to first-time and older users.
+Check readability, keyboard use, visible focus, error recovery and mobile
+controls throughout the work.
 
 Batch 68 (`ecefbd0e`) rejects stale signup and withdrawal forms after schedule,
 deadline or registration changes. Batch 69 (`e2ebcd40`) notifies registered
@@ -123,14 +133,37 @@ were preserved.
   prompted a reload and could not restore Hall A. No live data was changed.
   The full suite was not rerun.
 
-### Batch 71 proposed — Venue changes
+### Batch 71 local — Venue changes
 
-- A volunteer reviewed Hall A and was confirmed after the venue changed to Hall B.
-  Include the venue in the [signup review](app/routes/events.py) and require
-  a fresh review when it changes.
-- A move to Hall C sent no in-app notice to the confirmed volunteer. Notify
-  pending and confirmed account holders of the old and new venues. Combine
-  simultaneous schedule and venue changes in one notice. Skip unchanged saves.
+- [Volunteer signup](app/routes/events.py) checks the location reviewed before
+  joining. A change clears consent and requires a fresh review. Withdrawal
+  checks remain separate.
+- [Coordinator edits](app/routes/coordinator.py) record old and new locations
+  in the existing audit entry and notify pending and confirmed account holders
+  once per change. Schedule and venue changes share one notice. Clearing a
+  venue directs volunteers to the Coordinator. Unchanged locations send no notice.
+- In an isolated 1366 × 768 Chromium walkthrough, an old Hall A form could
+  not register after the move to Hall B. Fresh consent succeeded. Moving to
+  Hall C created one location notice. Both edits appeared in the audit log.
+- All 23 tests in `tests/test_volunteer_journey.py` and
+  `tests/test_coordinator_activities_refined.py` passed, including recipient
+  scope, combined notices and cross-campus denial. The full suite was not run.
+
+### Usability roadmap
+
+- **72** — Walk the Director, Coordinator and Volunteer tasks from dashboard
+  to completion with disposable data. Record actual clicks, screens, repeated
+  fields, unclear labels and errors. Separate required decisions from avoidable
+  navigation. Document the baseline before proposing changes.
+- **73** — Use consistent, literal labels. Check that every status reflects
+  the underlying record, especially missing data versus no submission.
+- **74–76** — Simplify Director review, Coordinator submission and posting,
+  then Volunteer signup and participation, in that order.
+- **77–78** — Simplify attendance, documentation and reports, then dashboard
+  tasks, navigation and notifications.
+- **79–80** — Review accessibility with older users in mind, repeat the
+  measured journeys and run end-to-end regression checks. Compare clicks,
+  completion and errors against Batch 72 and verify all standing requirements.
 
 ### Verification and next checks
 
@@ -141,11 +174,7 @@ were preserved.
   multiple activities, report deduplication, exports and commitments. The local
   `instance/impact69_check.py` probe reproduced all four defects. It prints
   observations, so a passing probe does not establish that the defects are fixed.
-- For Batch 71, extend `tests/test_coordinator_activities_refined.py` and
-  `tests/test_volunteer_journey.py`. Change the venue between signup review
-  and confirmation. Check notification recipients, combined schedule and venue
-  changes, unchanged saves and second-campus isolation. Repeat the desktop walkthrough.
-  Keep private forms and local QA files out of commits. The older full-suite
+- Keep private forms and local QA files out of commits. The older full-suite
   results below are historical. No full-suite rerun was performed for this audit.
 
 ## Current handoff, 18 December 2026

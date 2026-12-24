@@ -85,7 +85,10 @@ def _review_version(event, registration, action):
             target_id=registration.id).scalar()
         identity = [registration.id, registration.status, str(registration.policy_accepted_at), acceptance]
     signer = URLSafeSerializer(current_app.secret_key, salt='volunteer-review')
-    return signer.dumps([action, current_user.get_id(), schedule_version(event), identity])
+    review = [action, current_user.get_id(), schedule_version(event), identity]
+    if action == 'join':
+        review.append((event.location or '').strip())
+    return signer.dumps(review)
 
 
 def _withdrawal_review(registration_id, **scope):
@@ -399,7 +402,11 @@ def _join(event_id):
     accepted_nda = request.method == 'POST' and request.form.get('accept_nda') == 'yes'
     if request.method == 'POST':
         if request.form.get('review_version') != version:
-            errors['accept_agreement'] = 'Review the current schedule and withdrawal deadline before joining.'
+            message = 'Review the current location, schedule and withdrawal deadline before joining.'
+            if request.headers.get('X-Volunteer-Join') == '1':
+                flash(message, 'error')
+                return redirect(url_for('events.register_for_event', event_id=event.id, **_listing_query()))
+            errors['accept_agreement'] = message
             accepted_agreement = accepted_nda = False
         elif (request.form.get('agreement_version', agreement['version']) != agreement['version']
                 or event.nda_required and request.form.get('nda_version', event.nda_version or '') != (event.nda_version or '')):

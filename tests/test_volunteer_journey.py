@@ -246,6 +246,27 @@ def test_schedule_and_restored_registration_require_current_review(app, client):
     assert Registration.query.one().status == 'confirmed'
 
 
+def test_venue_change_requires_fresh_signup_review(app, client):
+    _login_as(client, _create_user(app))
+    event = db.session.get(Event, 1)
+    event.location = 'Hall A'
+    db.session.commit()
+    path = '/opportunities/register/1'
+    fields = dict(accept_agreement='yes', review_version=review_version(client, path))
+    event.location = 'Hall B'
+    db.session.commit()
+    stale = client.post(path, data=fields)
+    assert stale.status_code == 400
+    assert 'Hall B' in stale.text and 'Review the current location' in stale.text
+    assert 'value="yes" required checked' not in stale.text
+    result = client.post(path, data=fields, headers={'X-Volunteer-Join': '1'})
+    assert 'Review the current location' in client.get(result.json['destination']).text
+    assert not Registration.query.count()
+    fields['review_version'] = review_version(client, path)
+    assert client.post(path, data=fields).status_code == 302
+    assert Registration.query.one().status == 'confirmed'
+
+
 def test_closed_deadline_is_disclosed_before_joining(app, client):
     _login_as(client, _create_user(app))
     event = db.session.get(Event, 1)

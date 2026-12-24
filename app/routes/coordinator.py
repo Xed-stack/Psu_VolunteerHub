@@ -408,6 +408,8 @@ def edit_activity(event_id):
         if rescheduled and Attendance.query.filter_by(event_id=event.id).first():
             return edit_error('Attendance is already recorded. Keep the original start and end times.')
         old_start, old_end = event.date, event.end_date
+        old_location = (event.location or '').strip()
+        location_changed = location != old_location
         old_deadline = event.cancellation_deadline or old_start
         cancellation_deadline += date - schedule[0]
         deadline_changed = cancellation_deadline != old_deadline
@@ -448,14 +450,26 @@ def edit_activity(event_id):
         except ValueError as exc:
             db.session.rollback()
             return edit_error(str(exc))
-        if rescheduled or deadline_changed:
+        if rescheduled or deadline_changed or location_changed:
             recipients = db.session.query(Registration.user_id).filter(
                 Registration.event_id == event.id, Registration.user_id.isnot(None),
                 Registration.status.in_(('pending', 'confirmed'))).distinct()
             fmt = '%d %b %Y, %I:%M %p'
-            title = 'Activity rescheduled' if rescheduled else 'Withdrawal deadline changed'
-            kind = 'activity_rescheduled' if rescheduled else 'withdrawal_deadline_changed'
+            if rescheduled:
+                title = 'Activity schedule and location changed' if location_changed else 'Activity rescheduled'
+                kind = 'activity_rescheduled'
+            elif location_changed:
+                title = 'Activity location and withdrawal deadline changed' if deadline_changed else 'Activity location changed'
+                kind = 'activity_location_changed'
+            else:
+                title = 'Withdrawal deadline changed'
+                kind = 'withdrawal_deadline_changed'
             message = f'{event.title} · '
+            if location_changed:
+                message += (f'Previous location: {old_location or "Location not provided"}. '
+                            f'New location: {location or "Location not provided"}. ')
+                if not location:
+                    message += 'Contact the campus coordinator for the location. '
             if rescheduled:
                 previous = old_start.strftime(fmt) + (f' to {old_end.strftime(fmt)}' if old_end else '')
                 message += (f'Previous schedule: {previous}. '
@@ -467,8 +481,11 @@ def edit_activity(event_id):
                 message += ' Withdrawal is closed.'
             for user_id, in recipients:
                 notify(user_id, title, message, kind, event.id, commit=False)
-        log_activity('activity_updated', event, dict(previous_schedule=previous_schedule,
-            schedule=dict(start=str(event.date),end=str(event.end_date)), aop_goal_ids=selected_goals))
+        changes = dict(previous_schedule=previous_schedule,
+                       schedule=dict(start=str(event.date), end=str(event.end_date)), aop_goal_ids=selected_goals)
+        if location_changed:
+            changes.update(previous_location=old_location, location=location)
+        log_activity('activity_updated', event, changes)
         db.session.commit()
         if cover and old_cover:
             old_path = os.path.join(current_app.static_folder, old_cover)

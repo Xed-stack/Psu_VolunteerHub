@@ -191,6 +191,56 @@ def test_edit_counts_occupied_slots_and_rejects_stale_venue(app):
     assert event.slots == 2 and event.location == 'Hall C'
 
 
+def test_venue_notices_are_scoped_and_combined_with_schedule_changes(app):
+    from app.models.event import Registration, SdgGoal, ExternalParticipant
+    from app.models.notification import Notification
+    from app.models.user import User
+
+    event = make_event(app, attendance=False)
+    event.date = (local_now() + timedelta(days=14)).replace(second=0, microsecond=0)
+    event.end_date = event.date + timedelta(hours=1)
+    event.cancellation_deadline = event.date - timedelta(days=2)
+    event.location = 'Hall A'
+    confirmed = Registration.query.filter_by(event_id=event.id).one()
+    confirmed.status = 'confirmed'
+    for status in ('pending', 'cancelled', 'completed'):
+        user = User(name=status, email=f'{status}@test.invalid', role='volunteer',
+                    campus_id=event.campus_id, password_hash='unused')
+        db.session.add(user)
+        db.session.flush()
+        if status == 'pending':
+            pending_id = user.id
+        db.session.add(Registration(event_id=event.id, user_id=user.id, status=status))
+    db.session.add(Registration(event_id=event.id, status='confirmed',
+                                external_participant=ExternalParticipant(id_number='external')))
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+
+    def save(location, days=0):
+        url = f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}'
+        action = client.get(url).json['selected']['workflow']['edit']['action']
+        start = event.date + timedelta(days=days)
+        return client.post(action, headers={'Accept': 'application/json'}, data=dict(
+            title=event.title, description=event.description, category=event.category, slots=10,
+            location=location, date=start.isoformat(), end_date=(start + timedelta(hours=1)).isoformat(),
+            cancellation_days=2, sdg_ids=[s.id for s in SdgGoal.query.limit(1)]))
+
+    notes = Notification.query.filter_by(related_event_id=event.id)
+    assert save('Hall C').status_code == 200
+    assert sorted(n.user_id for n in notes) == sorted([confirmed.user_id, pending_id])
+    assert all('Hall A' in n.message and 'Hall C' in n.message for n in notes)
+    assert save(' Hall C ').status_code == 200
+    assert notes.count() == 2
+    assert save('', days=1).status_code == 200
+    combined = notes.filter_by(notification_type='activity_rescheduled').all()
+    assert notes.count() == 4 and len(combined) == 2
+    assert all('Hall C' in n.message and 'Location not provided' in n.message
+               and 'New schedule' in n.message for n in combined)
+    other = login(app.test_client(), app, 'coordinator_b')
+    assert other.post(f'/coordinator/events/{event.id}/edit').status_code == 403
+    assert notes.count() == 4
+
+
 def test_schedule_changes_reject_stale_actions_and_preserve_attendance(app):
     from datetime import datetime
     from app.models.event import Registration, SdgGoal
