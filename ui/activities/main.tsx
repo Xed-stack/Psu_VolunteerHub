@@ -3,6 +3,7 @@ import { readTabDraft, writeTabDraft } from '../shared/tabDraft';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActionForm } from '../shared/ActionForm';
+import { evidenceLabel, readableRequirement } from '../shared/evidenceLabels';
 import { PdfPreview } from '../shared/PdfPreview';
 import { ActivityNavigationGuard } from './ActivityNavigationGuard';
 import { CoordinatorActivityEdit } from './CoordinatorActivityEdit';
@@ -1352,6 +1353,19 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
     for (const row of targets) next[row.id] = 'present';
     setChanges(next);
   }
+  function markRow(row: AttendanceRow, mark: string) {
+    const next = value(row) === mark ? original(row) : mark;
+    setChanges({ ...changes, [row.id]: next });
+    if (statusFilter && (next || 'unmarked') !== statusFilter) {
+      requestAnimationFrame(() => {
+        const editor = heading.current;
+        const buttons = editor?.querySelectorAll<HTMLButtonElement>('.attendance-rows [data-mark=present]');
+        focusStep(buttons?.[visible.indexOf(row)] || buttons?.[0]
+          || editor?.querySelector<HTMLButtonElement>('.attendance-save button[type=submit]:enabled')
+          || editor?.querySelector<HTMLInputElement>('.attendance-tools input[type=search]'));
+      });
+    }
+  }
   const entries = <ul className="attendance-rows">
     {visible.map(row => {
       const status = value(row);
@@ -1360,7 +1374,7 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
           {row.attendance_default && ' (system default)'}</small></div>
         {data.can_edit && <div role="group" aria-label={'Attendance for ' + row.name}>
           {['present', 'absent'].map(mark => <button type="button" key={mark} data-mark={mark}
-            aria-pressed={status === mark} onClick={() => setChanges({ ...changes, [row.id]: status === mark ? original(row) : mark })}>
+            aria-pressed={status === mark} onClick={() => markRow(row, mark)}>
             {status === mark && <span aria-hidden="true">✓ </span>}{labels[mark]}</button>)}
         </div>}
       </li>;
@@ -1404,7 +1418,7 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
         setQuery(''); setRegistration(''); setStatusFilter(''); setKind('all'); setPage(1);
       }}>Clear filters</button>}
     </search>
-    <p role="status">{visible.length ? (offset + 1) + '–' + (offset + visible.length) + ' of ' + filtered.length : 'No matching participants.'}</p>
+    <p role="status">{visible.length ? (offset + 1) + '–' + (offset + visible.length) + ' of ' + filtered.length : statusFilter === 'unmarked' && !counts.unmarked && registered ? (changed.length ? 'Everyone is marked. Save attendance to keep your changes.' : 'Everyone is marked.') : 'No matching participants.'}</p>
     {!data.can_edit && !changed.length ? <>{entries}{pager}</> :
       <ActionForm action={data.submit_url!} csrf={csrf} label="Save attendance" className="attendance-form"
         hasChanges={changed.length > 0} disabled={!data.can_edit || !changed.length}
@@ -1420,13 +1434,13 @@ function AttendanceRoster({ eventId, data, csrf }: { eventId: number; data: Atte
         <input type="hidden" name="roster" value="all" />
         <input type="hidden" name="attendance_changes" value={JSON.stringify(changed.map(row => [row.id, value(row), original(row)]))} />
         {data.can_edit && <div className="attendance-actions">
-          <button type="button" disabled={!unmarked.length} onClick={() => markPresent(unmarked, 'All matching pages')}>
+          {unmarked.length > 1 && <button type="button" onClick={() => markPresent(unmarked, 'All matching pages')}>
             Mark all {term || statusFilter || registration || kind !== 'all' ? 'matching ' : ''}as attended ({unmarked.length})
-          </button>
-          {pages > 1 && <button type="button" disabled={!onPage.length} onClick={() => markPresent(onPage, 'This page only')}>
-            Mark this page ({onPage.length})
           </button>}
-          <small>Only unmarked participants will change.</small>
+          {pages > 1 && onPage.length > 1 && onPage.length < unmarked.length && <button type="button" onClick={() => markPresent(onPage, 'This page only')}>
+            Mark unmarked people on this page as attended ({onPage.length})
+          </button>}
+          <small>{unmarked.length > 1 ? 'Only unmarked participants will change. ' : ''}Check the marks before saving attendance.</small>
         </div>}
         {entries}
         {pager}
@@ -1447,9 +1461,7 @@ function takeActivitySave(id: number): ActivitySaveKind | null {
     return ['attendance', 'evidence', 'activity'].includes(value.kind) && Date.now() - value.at < 300000 ? value.kind : null;
   } catch { return null; }
 }
-function readableRequirement(value: string) {
-  return value.replace(/\b(post_evaluation|terminal_report|client_survey)\b/g, kind => evidenceLabel(kind));
-}
+
 
 function useAttendanceClock(deadline?: number) {
   const [now, setNow] = useState(Date.now);
@@ -1526,13 +1538,15 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   const firstGap = readiness?.evidence_gaps[0];
   const reportLink = useRef<HTMLAnchorElement>(null);
   function focusEvidence() {
-    const review = document.querySelector<HTMLElement>('form.ev-batch');
+    const review = document.querySelector<HTMLElement>('form.ev-review a, form.ev-batch:not(.ev-review)');
     if (review) return focusStep(review);
     const row = document.querySelector<HTMLElement>('.ev-mov-form[data-blocker="true"]');
+    const preview = row?.querySelector<HTMLButtonElement>('[data-preview-upload]');
+    if (preview && firstGap?.includes(': verify')) return focusStep(preview);
     const reuse = document.querySelector<HTMLInputElement>('.ev-mov-form input[name=verify_proposal]')?.form?.querySelector('button');
     if (reuse) return focusStep(reuse);
     const batch = document.querySelector<HTMLButtonElement>('.ev-drop button:enabled');
-    if (batch && (!row || postFileNames.has(row.dataset.evidenceKind || ''))) return focusStep(batch);
+    if (batch && (!row || (firstGap?.includes('required form has no document') && postFileNames.has(row.dataset.evidenceKind || '')))) return focusStep(batch);
     const upload = row?.querySelector<HTMLDetailsElement>('.ev-upload-choice');
     if (upload) upload.open = true;
     const target = upload?.querySelector('summary') || row?.querySelector('button') || row || document.getElementById('ev-mov-title');
@@ -1588,7 +1602,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
         ? formatDateTime(selected.date) : 'Schedule not recorded'}{selected.end_date
         ? ` – ${formatDateTime(selected.end_date)}` : ''}</>}</p>
     </header>
-    {role === 'coordinator' && savedAction && <section className="av-save-confirmation" role="status" aria-live="polite"><span aria-hidden="true">✓</span><div><strong>{savedAction === 'attendance' ? `Attendance saved — ${stats.present} recorded present for ${readiness?.reference || `Activity #${selected.id}`}.` : savedAction === 'evidence' ? `Evidence saved for ${readiness?.reference || `Activity #${selected.id}`}.` : `Activity changes saved for ${readiness?.reference || `Activity #${selected.id}`}.`}</strong><p>{savedAction === 'attendance' ? 'Attendance records physical presence; impact is recorded separately. ' : ''}{readiness?.ready ? readiness.report_note : `Next step: ${readableRequirement(readiness?.blocker || 'Review the remaining requirements.')}`}</p></div><button type="button" className="ac-button ac-button--quiet" onClick={() => setSavedAction(null)}>Dismiss</button></section>}
+    {role === 'coordinator' && savedAction && <section className="av-save-confirmation" role="status" aria-live="polite"><span aria-hidden="true">✓</span><div><strong>{savedAction === 'attendance' ? `Attendance saved — ${stats.present} recorded present for ${readiness?.reference || `Activity #${selected.id}`}.` : savedAction === 'evidence' ? `Evidence saved for ${readiness?.reference || `Activity #${selected.id}`}.` : `Activity changes saved for ${readiness?.reference || `Activity #${selected.id}`}.`}</strong><p>{savedAction === 'attendance' ? 'Record impact separately from attendance. ' : ''}{readiness?.ready ? readiness.report_note : `${readableRequirement(readiness?.blocker || 'Review the remaining requirements.')}`}</p></div><button type="button" className="ac-button ac-button--quiet" onClick={() => setSavedAction(null)}>Dismiss</button></section>}
     <ol className="av-steps" aria-label="Activity lifecycle">{steps.map(step => <li key={step.label}
       className={step.ok && (!cancelled || role === 'coordinator' && step.label === 'Preparation') ? 'is-ok' : role === 'coordinator' && !cancelled && step.label === nextIncomplete ? 'is-action-needed' : 'is-upcoming'}><span aria-hidden="true">{!cancelled && step.ok ? '✓' : '○'}</span>
       <div><p>{step.label}</p>{role === 'coordinator' && <strong className="av-step-state">{cancelled && step.label !== 'Preparation' ? 'Not applicable' : step.ok ? 'Complete' : step.label === nextIncomplete ? 'Next incomplete' : step.label === 'Report readiness' && readiness?.ended ? 'Blocked' : step.note.startsWith('Action needed') ? 'Action needed' : step.label === 'Preparation' ? 'Needs attention' : 'Upcoming'}</strong>}<span>{role === 'coordinator' ? step.label === 'Report readiness' && readiness?.ended && !readiness.ready && !cancelled ? 'Waiting on required readiness checks' : readableRequirement(step.note.replace(/^(Action needed|Upcoming) · /, '')) : step.note}</span></div></li>)}</ol>
@@ -1598,7 +1612,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
     {role === 'coordinator' && <div className="av-metrics">{metrics.map(item => <div key={item.label} className="av-metric">
       <span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</div>}
     {role === 'coordinator' && readiness && <section className={`av-next-action${readiness.needs_action ? ' is-attention' : ''}`}>
-      <div><div className="av-next-heading"><h3>{readiness.needs_action ? 'Next action' : 'Current status'}</h3><span className={`av-badge av-badge--${readiness.needs_action ? 'warning' : 'info'}`}>{nextIncomplete ? `Next incomplete: ${nextIncomplete}` : cancelled ? 'Read-only cancellation record' : readiness.ready ? readiness.attendance_open ? 'Ready to draft' : 'Report readiness checks passed' : 'Activity schedule'}</span></div><p>{readiness.needs_action ? 'Blocker: ' : ''}{readableRequirement(cancelled ? readiness.cancellation_reason || 'Cancelled activity · Excluded from reporting' : readiness.blocker)}</p>{cancelled && <p className="av-task-note">Cancelled activities cannot be published, edited, or included in campus reports.</p>}</div>
+      <div><div className="av-next-heading"><h3>{readiness.needs_action ? 'Next action' : 'Current status'}</h3><span className={`av-badge av-badge--${readiness.needs_action ? 'warning' : 'info'}`}>{nextIncomplete ? `Next incomplete: ${nextIncomplete}` : cancelled ? 'Read-only cancellation record' : readiness.ready ? readiness.attendance_open ? 'Ready to draft' : 'Report readiness checks passed' : 'Activity schedule'}</span></div><p>{readiness.needs_action ? 'Needs attention. ' : ''}{cancelled ? readiness.cancellation_reason || 'Cancelled activity · Excluded from reporting' : readableRequirement(readiness.blocker)}</p>{cancelled && <p className="av-task-note">Cancelled activities cannot be published, edited, or included in campus reports.</p>}</div>
       {!cancelled && readiness.published && !readiness.ended && (detail === 'summary' || detail === 'documents') &&
         <a className="ac-button ac-button--quiet" href={`/opportunities/${selected.id}`}>View volunteer listing</a>}
       {!cancelled && readiness.ended && readiness.section === 'attendance' && readiness.evidence_gaps.length > 0 && detail !== 'documents' &&
@@ -1613,7 +1627,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
         <a className="ac-button ac-button--quiet av-next-pending" href={nextActivity.href}>
           Next pending activity · {nextActivity.title}
         </a>}
-      {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={focusEvidence}>Complete evidence</button>}
+      {!cancelled && detail === 'documents' && readiness.needs_action && readiness.section === 'documents' && <button className="ac-button" type="button" onClick={focusEvidence}>Go to required documents</button>}
       {draft && !cancelled && workflow && detail === 'summary' && <div className="av-preview-action">
         <a href={`#publication-checks-${selected.id}`}>Check posting requirements</a>
         {workflow.publish_url ? <form method="post" action={workflow.publish_url} className="av-inline-form"><input type="hidden" name="csrf_token" value={csrf} /><button className="av-primary" type="submit">Post activity for volunteers</button></form> : <button className="av-primary" disabled>Post activity for volunteers</button>}
@@ -1752,7 +1766,8 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
           <small>{row.category} · {row.conducted ? 'Conducted' : 'Not conducted'} · {row.participated ? 'Participation recorded' : 'No participation recorded'} · Beneficiaries: {row.beneficiary_encounters ?? 'Not recorded'}</small></span>
           <a href={row.url}>Open report version</a></li>)}</ul> : <p>No report results include this activity.</p>}
     </section><DetailPager detail="results" page={data?.page || page} pages={data?.pages || 1} /></div>}
-    {role === 'coordinator' && readiness && <section className={`av-report-handoff${readiness.ready && workflow?.report_preparation_url ? ' is-ready' : ''}`} aria-label="Prepare the activity report"><div><div className="av-next-heading"><h3>Prepare the activity report</h3><span className={`av-badge av-badge--${readiness.ready ? 'success' : cancelled ? 'muted' : 'warning'}`}>{cancelled ? 'Not applicable' : readiness.ready ? 'Evidence complete' : !readiness.ended ? 'After the activity' : 'Blocked'}</span></div><p>{cancelled ? 'Cancelled activities are excluded from campus reports.' : readiness.ready ? readiness.report_note : !readiness.ended ? 'After the activity ends, check attendance and upload the required documents.' : `Report preparation unlocks after all readiness checks pass. ${readableRequirement(readiness.blocker)}`}</p></div>{readiness.ready && workflow?.report_preparation_url ? <a className="ac-button" href={workflow.report_preparation_url}>{readiness.report_label}</a> : <button className="ac-button ac-button--quiet" type="button" disabled>Prepare report</button>}</section>}
+    {role === 'coordinator' && readiness && <section className={`av-report-handoff${readiness.ready && workflow?.report_preparation_url ? ' is-ready' : ''}`} aria-label="Prepare the activity report"><div><div className="av-next-heading"><h3>Prepare the activity report</h3><span className={`av-badge av-badge--${readiness.ready ? 'success' : cancelled ? 'muted' : 'warning'}`}>{cancelled ? 'Not applicable' : readiness.ready ? 'Evidence complete' : !readiness.ended ? 'After the activity' : 'Blocked'}</span></div><p>{cancelled ? 'Cancelled activities are excluded from campus reports.' : readiness.ready ? readiness.report_note : !readiness.ended ? 'After the activity ends, check attendance and upload the required documents.' : `Before preparing the report, check the following. ${readableRequirement(readiness.blocker)}`}</p></div>{readiness.ready && workflow?.report_preparation_url ? <a className="ac-button" href={workflow.report_preparation_url}>{readiness.report_label}</a> : !cancelled && readiness.ended && readiness.needs_action && detail !== readiness.section &&
+      <a className="ac-button ac-button--quiet" href={detailUrl(readiness.section)}>{readiness.section === 'documents' ? 'Review required documents' : readiness.action}</a>}</section>}
     {role === 'coordinator' && readiness?.proposal && <section className="av-proposal-context"><h3>Approved proposal</h3><dl className="av-kv">
       <div><dt>Proposal reference &amp; version</dt><dd>{readiness.proposal} · Version {readiness.proposal_version}</dd></div>
       <div><dt>Campus &amp; implementing unit</dt><dd>{selected.campus || 'Assigned campus'} · {readiness.unit || 'Not recorded'}</dd></div>
@@ -1761,17 +1776,7 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   </div>;
 }
 
-const EVIDENCE_KINDS: Array<[string, string]> = [
-  ['proposal', 'PSU Outreach & Volunteerism Proposal Form'],
-  ['post_evaluation', 'Outreach & Volunteer Evaluation Form'],
-  ['terminal_report', 'Extension Terminal Report'],
-  ['client_survey', 'Client Satisfaction Survey'],
-  ['report', 'Supporting evidence'],
-];
-function evidenceLabel(kind: string) {
-  const known = EVIDENCE_KINDS.find(([key]) => key === kind);
-  return known ? known[1] : kind.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
-}
+
 function evidenceReviewState(row: { document: { verified_at?: string | null;
   replaces_milestone_id?: number; correction_requested_at?: string | null; correction_reason?: string | null } | null }) {
   if (row.document?.correction_requested_at) {
@@ -2013,8 +2018,8 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
         {tab === 'movs' && <div className="ev-panel">
           <section className="ev-card ev-mov-card" aria-labelledby="ev-mov-title">
             <div className="ev-panel-head"><div><h3 id="ev-mov-title" tabIndex={-1}>{role === 'coordinator' ? 'Documents & evidence' : 'Means of Verification (MOVs)'}</h3>
-              <p>{role === 'coordinator' ? 'Required evidence completeness is evaluated per requirement, not by raw file count.' : 'Versioned uploads. Form applicability is decided per activity with a reason.'}</p></div>
-              <span className="ev-tag">{docs.length} uploaded</span></div>
+              <p>{role === 'coordinator' ? 'Check each required form. Uploading a file does not verify it.' : 'Versioned uploads. Form applicability is decided per activity with a reason.'}</p></div>
+              <span className="ev-tag">{docs.length} {docs.length === 1 ? 'file' : 'files'} uploaded</span></div>
             {missing.length > 0 && data.upload_url && !saved.length && <div className="ev-batch ev-drop"
               onDragOver={event => {
                 event.preventDefault();
@@ -2034,7 +2039,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                 }} />
               <button type="button" className="ac-button" disabled={saving || missing.every(row => pending[row.kind])}
                 onClick={() => batchPicker.current?.click()}>Choose post-activity files</button>
-              <small>Drop files here or use the button. Clearly named PDF and DOCX forms save automatically. Review each file before verification.</small>
+              <small>You can choose several files at once. PDF and DOCX files that match a form by name save automatically. Review each file before verifying it.</small>
             </div>}
             {canUpload && (count > 0 || unassigned.length > 0 || saving || saved.length > 0) && <form ref={uploadForm} className="ev-batch" method="post" tabIndex={-1} aria-label="Save selected documents"
               onSubmit={event => { event.preventDefault(); if (!unassigned.length) void saveFiles(pending); }}
@@ -2094,11 +2099,12 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
               const uploadFirstTerminal = !unassigned.length && !pending.terminal_report && row.kind === 'terminal_report' && !uploaded && !freshTerminal;
               const formCode = ({proposal: 'F1', post_evaluation: 'F2', terminal_report: 'F4', client_survey: 'F5'} as Record<string, string>)[row.kind];
               const blocker = gaps[0]?.startsWith(row.kind + ':') || (row.kind === 'terminal_report' && gaps[0]?.startsWith('Terminal report'));
-              return <div data-evidence-kind={row.kind} data-blocker={!!blocker} tabIndex={-1} className={`ev-mov-form ${row.status === 'not_applicable' || row.document?.verified_at ? 'is-satisfied' : freshTerminal || (uploaded && !row.document?.correction_requested_at) ? 'is-uploaded' : 'is-missing'}`} key={row.kind}>
+              const satisfied = row.status === 'not_applicable' || (row.document?.verified_at && !row.document.correction_requested_at);
+              return <div data-evidence-kind={row.kind} data-blocker={!!blocker} tabIndex={-1} className={`ev-mov-form ${satisfied ? 'is-satisfied' : freshTerminal || (uploaded && !row.document?.correction_requested_at) ? 'is-uploaded' : 'is-missing'}`} key={row.kind}>
                 <div className="ev-mov-copy"><span className="ev-form-code">{formCode}</span><strong>{title}</strong><small>{freshTerminal ? firstTerminalFile.current?.name
                   : row.status === 'not_applicable' ? `Not applicable · ${row.reason || 'Reason not recorded'}` : uploaded ? `${evidenceReviewState(row)} · ${row.document?.filename || 'Document saved'}` : row.status === 'required' ? 'Required after delivery' : ended ? 'No requirement recorded before the activity ended' : 'Applicability not recorded · Decide whether this form is required'}</small></div>
                 <div className="ev-mov-actions">
-                  {role === 'coordinator' && <span className={`ev-tag ev-evidence-state ${row.status === 'not_applicable' || row.document?.verified_at ? 'ev-tag--ok' : 'ev-tag--warn'}`}>{freshTerminal ? 'Uploaded' : row.status === 'not_applicable' ? 'Not applicable' : row.document?.correction_requested_at ? 'Returned' : uploaded ? evidenceReviewState(row) : row.status === 'required' ? 'Missing' : ended ? 'Locked' : 'Decision needed'}</span>}
+                  {role === 'coordinator' && <span className={`ev-tag ev-evidence-state ${satisfied ? 'ev-tag--ok' : 'ev-tag--warn'}`}>{freshTerminal ? 'Uploaded' : row.status === 'not_applicable' ? 'Not applicable' : row.document?.correction_requested_at ? 'Returned' : uploaded && row.can_verify && !row.document?.verified_at ? 'Needs verification' : uploaded ? evidenceReviewState(row) : row.status === 'required' ? 'Missing' : ended ? 'Locked' : 'Decision needed'}</span>}
                   {uploaded && row.document?.download_url && row.document.milestone_id && row.verify_url ? <button className="ev-small-button" type="button" data-preview-upload={row.document.milestone_id}
                     onClick={() => {
                       const url = new URL(row.document!.download_url!, window.location.href);
@@ -2109,7 +2115,7 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
                         draftOption: row.draft_option,
                         verifiedAt: row.document!.verified_at});
                       previewDialogRef.current?.showModal();
-                    }}>View Document</button> : null}
+                    }} aria-label={`Review file for ${title}`}>Review file</button> : null}
                   {role === 'coordinator' && !count && !unassigned.length && !saving && row.can_verify && row.verify_url &&
                     row.document?.milestone_id && !row.document.verified_at && row.document.download_url &&
                     <form method="post" action={row.verify_url} aria-label={`Verify ${title}`}>
@@ -2287,14 +2293,14 @@ function EvidenceScreen({ selected, csrf, role, detailUrl, onSaved }: {
       </section>
 
       <EvidenceContext className="ev-support-details">{role === 'coordinator' && <summary>Evidence and reporting context</summary>}{selected.status !== 'cancelled' ? <aside className="ev-aside" aria-label="Report Readiness Action Panel">
-        <div className="ev-card ev-do-now"><p>Do Now</p>
+        <div className="ev-card ev-do-now"><p>Next step</p>
           <p>{ready ? selected.readiness?.report_note || 'All attendance and evidence requirements are recorded.'
             : !selected.readiness?.ended ? 'Report readiness is evaluated after the activity ends.'
-            : (requirements[0] || gaps[0] || (attendanceGaps ? `${attendanceGaps} attendance outcome(s) are not recorded.` : 'Review the outstanding requirements.'))}</p>
+            : readableRequirement(requirements[0] || gaps[0] || (attendanceGaps ? `${attendanceGaps} attendance outcome(s) are not recorded.` : 'Review the outstanding requirements.'))}</p>
         </div>
         <div className={`ev-card ${ready ? 'ev-card--ok' : 'ev-card--warn'}`}>
-          <p>Required Before Continuing</p>
-          <p>{ready ? 'No outstanding requirements.' : (requirements.length
+          <p>Remaining requirements</p>
+          <p>{ready ? 'No outstanding requirements.' : readableRequirement(requirements.length
             ? requirements.join(' ') : [...gaps, ...(attendanceGaps ? [`${attendanceGaps} attendance outcome(s) not recorded.`] : [])].join(' '))}</p>
         </div>
         <div className="ev-card ev-verification"><div className="ev-verification-head">

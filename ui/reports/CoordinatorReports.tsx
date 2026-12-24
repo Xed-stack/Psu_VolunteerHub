@@ -1,3 +1,4 @@
+import { readableRequirement } from '../shared/evidenceLabels';
 import { focusStep } from '../shared/focusStep';
 import { correctionPresets, focusCorrection } from './correctionPresets';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -20,9 +21,9 @@ function Requirements({rows}: {rows: ActivityRequirement[]}) {
   if (!rows.length) return null;
   return <ul className="cr-requirements">{rows.map(row => <li key={row.id}>
     <strong>{row.title}</strong>
-    {row.evidence.map(gap => <p key={gap}>{gap.replaceAll('_', ' ')}</p>)}
+    {row.evidence.map(gap => <p key={gap}>{readableRequirement(gap)}</p>)}
     {row.missing > 0 && <a href={row.attendance_url}>{row.locked ? 'View locked attendance' : 'Record attendance'} ({row.missing} unmarked)</a>}
-    {row.evidence.length > 0 && <a href={row.evidence_url}>Review evidence ({row.evidence.length})</a>}
+    {row.evidence.length > 0 && <a href={row.evidence_url}>Review documents ({row.evidence.length})</a>}
   </li>)}</ul>;
 }
 
@@ -42,7 +43,7 @@ function ActivitySelection({report, csrf}: {report: NonNullable<Workspace['selec
       }} />
     {rows.map(row => <label key={row.id}><input type="checkbox" name="activity_id" value={row.id} />
       {row.reference} · {row.title}</label>)}
-    {!!selected.length && <div role="status"><strong>Adding {selected.length} activities to this draft</strong>
+    {!!selected.length && <div role="status"><strong>{selected.length} {selected.length === 1 ? 'activity' : 'activities'} selected for this draft</strong>
       <ul>{rows.filter(row => selected.includes(row.id)).map(row => <li key={row.id}>{row.title}</li>)}</ul>
     </div>}
     <button type="submit" disabled={!selected.length} className="cr-button">Include selected activities</button>
@@ -283,15 +284,19 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   }, [report, dirty, busy]);
 
   useEffect(() => {
-    if (!report || String(report.id) !== filters.record) return;
     const source = Number(new URLSearchParams(location.search).get('activity'));
-    const destination = report.eligible_activities?.some(row => row.id === source)
-      ? '#cr-activities' : '.cr-detail';
+    if (!report && !filters.record && source && quarter) {
+      return focusStep(root.current?.querySelector('.cr-create .cr-section-head .cr-primary'), 'center');
+    }
+    if (!report || String(report.id) !== filters.record) return;
+
     const firstRequest = requested.find(item => item.field);
     const correction = editable && firstRequest
       ? root.current?.querySelector<HTMLInputElement>(`[name="${firstRequest.field}"]`) : null;
     if (correction && firstRequest) return focusCorrection(correction, report.correction?.original[firstRequest.field.slice('actual.'.length)]);
-    const section = root.current?.querySelector<HTMLElement>(destination);
+    const activity = root.current?.querySelector<HTMLInputElement>(`#cr-activities input[name="activity_id"][value="${source}"]`);
+    if (activity) return focusStep(activity);
+    const section = root.current?.querySelector<HTMLElement>('.cr-detail');
     if (!section) return;
     if (editable && report.impact_suggestion?.automatic && !source && !location.hash
         && window.matchMedia('(min-width: 1024px)').matches) {
@@ -537,15 +542,15 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
   }
 
   const reportDirectory = <>
-    {prep && <section className="cr-create"><div className="cr-section-head"><div><h2>Create campus report</h2><p>Target period: {year} · {type === 'quarterly' ? period : type === 'annual' ? 'Full year' : 'Project'}. Selecting a type previews its scope without creating a draft.</p></div>
+    {prep && <section className="cr-create"><div className="cr-section-head"><div><h2>Create campus report</h2><p>{year} · {type === 'quarterly' ? period : type === 'annual' ? 'Full year' : 'Project'}. Only your campus can see a draft until you endorse it.</p></div>
       {draft ? <a className="cr-button cr-primary" href={link(draft.id)}>Resume {type === 'quarterly' ? period : 'annual'} draft</a>
         : existingAnnual ? <a className="cr-button cr-primary" href={link(existingAnnual.id)}>Open annual report</a>
         : existingQuarter ? <a className="cr-button cr-primary" href={link(existingQuarter.id)}>Open Q{existingQuarter.quarter} report</a>
-        : type === 'quarterly' && <form method="post" action={prep.quarterly_url}><input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="year" value={year} /><input type="hidden" name="quarter" value={quarter || 4} /><button type="submit" className="cr-primary" disabled={busy}>Create {quarter ? period : 'Q4'} report</button></form>}</div>
+        : type === 'quarterly' && <form method="post" action={prep.quarterly_url}><input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="year" value={year} /><input type="hidden" name="quarter" value={quarter || 4} /><button type="submit" className="cr-primary" disabled={busy}>Create {quarter ? period : 'Q4'} report draft</button></form>}</div>
       <div className="cr-types" role="group" aria-label="Report type">{([['quarterly', 'Quarterly accomplishment', 'Q1–Q4', 'Consolidates completed activities for the selected quarter. Drafts remain campus-private until endorsed.'], ['annual', 'Annual accomplishment', 'Full cycle', 'Distinct annual summary across endorsed quarterly accomplishments for the selected reporting year.'], ['project', 'Project / special activity', 'Project', 'Standalone report for a multi-session extension project or special partner deliverable.']] as const).map(([value, title, tag, text]) => <button type="button" key={value} aria-pressed={type === value} onClick={() => { const form = root.current?.querySelector('.cr-create-fields[data-inline-dirty=true]'); if (!form || window.confirm('Change report type? Unsaved creation fields will be lost.')) setType(value); }}><strong>{title}<span className="cr-badge">{tag}</span></strong><span>{text}</span></button>)}</div>
-      {incomplete.length > 0 && <details className="cr-incomplete">
-        <summary>Activities missing attendance or evidence ({incomplete.length})</summary>
-        <p>These activities stay out of new reports until all requirements are met.</p>
+      {incomplete.length > 0 && <details className="cr-incomplete" open>
+        <summary>Activities missing attendance or documents ({incomplete.length})</summary>
+        <p>Complete the items below to include these activities in a new report.</p>
         <Requirements rows={incomplete} />
       </details>}
       {!draft && !existingAnnual && type !== 'quarterly' && <form key={type} method="post" action={type === 'annual' ? prep.annual_url : prep.project_url} className="cr-create-fields"><input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="year" value={year} />
@@ -634,7 +639,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         }}>Discard edits</button></div>}
 
         {editor}
-        <section id="cr-activities"><h3>Include additional ready activities</h3>{report.include_url && (report.eligible_activities.length ? <ActivitySelection key={report.draft_revision} report={report} csrf={csrf} /> : <p>No additional ready activities in this quarter.</p>)}<a href={`/workspaces/activities?year=${report.year}&view=react`}>Review campus activities</a></section>
+        <section id="cr-activities"><h3>Add activities to this draft</h3>{report.include_url && (report.eligible_activities.length ? <ActivitySelection key={report.draft_revision} report={report} csrf={csrf} /> : <p>No additional ready activities in this quarter.</p>)}<a href={`/workspaces/activities?year=${report.year}&view=react`}>Review campus activities</a></section>
         <section className="report-preview" id="cr-preview" tabIndex={-1} aria-live="polite">
           <h3>Activity totals</h3>
           {dirty ? <p>Save changes to refresh the totals.</p> : preview && <>

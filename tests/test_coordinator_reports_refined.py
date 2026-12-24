@@ -56,6 +56,29 @@ def test_return_revision_is_reused_and_endorsement_preserves_old_note(app):
     assert not frozen['actions']['results'] and not frozen['actions']['endorse']
 
 
+def test_report_links_open_missing_attendance_and_documents_in_campus_scope(app, monkeypatch):
+    from datetime import datetime
+    from urllib.parse import parse_qs, urlsplit
+
+    for module in ('app.routes.api_v1_reports', 'app.routes.api_v1_activities', 'app.services.activity_workflow'):
+        monkeypatch.setattr(module + '.local_now', lambda: datetime(2026, 11, 11, 18))
+    event = make_event(app, attendance=False, evidence=False)
+    make_event(app, campus_id=app.extra['campus_b'], attendance=False, evidence=False)
+    client = login(app.test_client(), app, 'coordinator_a')
+    page = client.get('/api/v1/workspaces/reports?year=2026&quarter=4').json
+    row, = page['preparation']['requirements']
+    assert row['id'] == event.id and row['missing'] == 1 and row['evidence']
+    for key, detail in [('attendance_url', 'attendance'), ('evidence_url', 'documents')]:
+        query = urlsplit(row[key]).query
+        params = parse_qs(query)
+        assert params['detail'] == [detail] and params['record'] == [str(event.id)]
+        assert params.get('attendance_status') == (['unmarked'] if detail == 'attendance' else None)
+        selected = client.get(f'/api/v1/workspaces/activities?{query}&roster_view=interactive&roster=all').json['selected']
+        assert selected['id'] == event.id
+        if detail == 'attendance':
+            assert selected['detail_data']['attendance_filter'] == 'unmarked'
+
+
 def test_readiness_uses_actual_results_and_applicability(app):
     report = make_report(app)
     report.expected = {}

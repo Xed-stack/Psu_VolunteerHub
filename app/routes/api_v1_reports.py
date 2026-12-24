@@ -186,7 +186,8 @@ def workspace_reports():
             requirements[event.id] = dict(
                 id=event.id, title=event.title, quarter=hub_reports.quarter_for(event.date),
                 missing=missing, evidence=gaps, locked=not event.end_date or attendance_close(event) <= now,
-                attendance_url=url_for('workspaces.activities', detail='attendance', **params),
+                attendance_url=url_for('workspaces.activities', detail='attendance',
+                                       attendance_status='unmarked', **params),
                 evidence_url=url_for('workspaces.activities', detail='documents', **params)
             ) if missing or gaps else None
         return requirements[event.id]

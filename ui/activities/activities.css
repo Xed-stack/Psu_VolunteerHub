@@ -404,7 +404,10 @@
 .attendance-counts{position:sticky;top:68px;z-index:3;border:1px solid #d6dfed}
 .attendance-tools,.attendance-actions,.attendance-pages{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}
 .attendance-tools{align-items:end}
-.attendance-tools label{display:grid;gap:4px;font-size:13px;min-width:0}
+.attendance-tools label{display:grid;gap:4px;font-size:15px;min-width:0}
+.attendance-editor button, .ev-review a { min-height:44px; overflow-wrap:anywhere }
+.ev-review a { display:inline-flex; align-items:center; max-width:100% }
+.attendance-editor :focus-visible, .ev-mov-form :focus-visible { scroll-margin-block:6rem }
 .attendance-tools label:first-child{flex:1 1 205px}
 .attendance-tools input,.attendance-tools select{min-width:0;width:100%;min-height:44px;border:1px solid #8295b0;background:white;border-radius:7px;padding:8px;font-size:16px}
 .attendance-tools :is(input,select):focus-visible{outline:3px solid #164fc2;outline-offset:2px}
