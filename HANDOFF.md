@@ -4,10 +4,50 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`94e9d2b7`**
-after the Coordinator and Director fixes. The [Batch 80 comparison](docs/batch-80-usability.md)
-records the earlier usability measurements.
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`9af36282`**
+with the [Batch 81 workflow reliability fixes and regression tests](docs/batch-81-reliability.md).
 Deployment was not verified. The pre-existing local `AGENTS.md` edit is unrelated.
+
+### Next step — Batch 81.1
+
+**Investigate the 278 unresolved regression failures.** The local inventory
+at `tmp/tests/batch81/remaining.csv` contains 278 rows and is excluded from Git.
+On another computer, run `python -m pytest` to generate a fresh failure list.
+
+1. Start with the 106 failures in `tests/test_app.py` and the dashboard tests.
+   Group related failures by cause. Rerun timing-sensitive cases without
+   parallel load.
+2. Check each failure against the current workflow, routes and role permissions.
+   Fix product defects and update obsolete test expectations only when the
+   intended behavior is confirmed. Preserve all standing requirements below.
+3. Rerun affected tests, then the full Python suite and the separate Chromium
+   journeys. Record fresh totals and unresolved cases before Batch 82.
+
+### Batch 81 published — Workflow reliability (`9af36282`)
+
+- **Cover uploads.** A replacement keeps the previous cover until the database
+  commit succeeds. Failed saves discard the staged file. Tests covered first
+  saves, replacements, invalid extensions, oversized files and rollback.
+- **Director reminders.** Changed evidence permits a new reminder even if
+  the previous notice is unread. Repeat clicks with unchanged evidence stay
+  deduplicated. Schedule reminders stay within the reporting period, and
+  missed-target evidence shows attendance and the target.
+- **Workflow checks.** Chromium verified draft reopening, image contents,
+  posting, stale-tab rejection and volunteer signup. The two-campus journey
+  checked negative findings, outdated revisions, approval, duplicate posting,
+  reporting and consolidation. The original cover was unavailable, so browser
+  checks used generated images.
+
+The initial Python run covered 1,706 cases in 49 groups while fixes were in
+progress. **1,400 passed, 287 failed and 19 skipped.** All 287 failing cases
+also failed at `c6d44761`. Messages matched exactly for 269. The other 18
+may have different causes. Sixteen skips required optional database setups
+and three covered retired withdrawal behavior.
+
+All 15 final focused checks passed, including nine previously failing cases,
+four new regression cases and two browser journeys. All 29 Node tests and
+TypeScript checking passed. The **278 remaining failures** reflect the initial
+run minus the nine confirmed fixes. The full suite was not repeated afterward.
 
 ### Published Coordinator and Director fixes (`94e9d2b7`)
 
@@ -37,20 +77,18 @@ reminder tests checked campus and year boundaries with review storage enabled
 and disabled. The original upload failure was not consistently reproducible.
 The full repository suite was not run.
 
-### Recommended next steps
+### Follow-up checks after Batch 81.1
 
 1. **Retest the original cover image** in an isolated demo with the affected
    browser. Check saving, reopening, posting and volunteer signup. If it fails,
    record the file type, size, response status and visible error without
    committing the image or private data.
-2. Run `python -m pytest` and the separate Chromium commands below. Check
-   duplicate prevention with two tabs and verify that changed evidence returns
-   a waiting task to the Director for review.
-3. **Observe older first-time users** completing the six tasks below with
+2. **Observe older first-time users** completing the six tasks in the
+   [Batch 80 comparison](docs/batch-80-usability.md) with
    isolated demo accounts. Give each person a goal without coaching them through
    the controls. Record completion, time, errors, confusing labels and requests
    for help. Include both Volunteer Home and Find activities.
-4. Repeat the journeys on a phone and with keyboard-only navigation and
+3. Repeat the journeys on a phone and with keyboard-only navigation and
    enlarged text. Check focus, wrapping and touch targets. Recheck the earlier
    44 px profile control failure in `scripts/qa_profile_settings.py`.
 
