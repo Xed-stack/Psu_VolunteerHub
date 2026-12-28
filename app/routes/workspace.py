@@ -1195,6 +1195,35 @@ def finding_advice():
                            advice=advice.get(code, 'Review the evidence with the campus Coordinator.'), **data)
 
 
+def _sent_guidance(items, year):
+    """Match reminders to current evidence when review storage is disabled."""
+    from app.models.notification import Notification
+    campuses = {item['campus'].id for item in items if item['campus']}
+    event_ids = {item['event'].id for item in items if item['event']}
+    notes = db.session.query(Notification.message).join(User, User.id == Notification.user_id).filter(
+        Notification.notification_type == 'campus_guidance', User.role == 'coordinator',
+        or_(Notification.related_event_id.is_(None), Notification.related_event_id.in_(event_ids)),
+        User.campus_id.in_(campuses))
+    sent = {}
+    for message, in notes:
+        try:
+            payload = json.loads(message)
+            identity = payload['identity']
+            if payload['version'] != 1 or identity['goal_year'] != year:
+                continue
+            key = (identity['campus_id'], identity['rule'], identity.get('event_id'))
+            if isinstance(payload['text'], str):
+                sent.setdefault(key, []).append((payload.get('evidence'), payload['text']))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    for item in items:
+        key = (item['campus'].id if item['campus'] else None, item['code'],
+               item['event'].id if item['event'] else None)
+        item['sent'] = any(
+            evidence == item['evidence'] if evidence is not None else f" {item['evidence']} " in message
+            for evidence, message in sent.get(key, []))
+
+
 @workspace_bp.route('/follow-up')
 @login_required
 @roles_required('director', 'admin', 'coordinator')
@@ -1242,19 +1271,30 @@ def follow_up():
             item['phase'] = 'current' if event.date >= now else 'past'
         else:
             item['phase'] = 'current'
+    if current_user.role == 'director':
+        _sent_guidance(items, data['year'])
+        waiting = [item for item in items if item['sent']]
+        pending = [item for item in items if not item['sent']]
+        items = waiting if queue_tab == 'waiting' else pending
+        queue_counts = dict(active=len(pending), your_action=sum(bool(i['has_coordinator']) for i in pending),
+                            waiting=len(waiting))
+    else:
+        queue_counts = dict(active=len(items), your_action=sum(bool(i['has_coordinator']) for i in items),
+                            waiting=sum(not i['has_coordinator'] for i in items))
     category_counts = {key: sum(item['code'] in codes for item in items) for key, (_, codes) in finding_reviews.GROUPS.items()}
-    queue_counts = dict(active=len(items), your_action=sum(bool(item['has_coordinator']) for item in items),
-                        waiting=sum(not item['has_coordinator'] for item in items))
     if finding_type:
         items = [item for item in items if item['code'] == finding_type]
     if review_group:
         items = [item for item in items if item['code'] in finding_reviews.GROUPS[review_group][1]]
     if queue_tab == 'your_action':
         items = [item for item in items if item['has_coordinator']]
-    elif queue_tab == 'waiting':
+    elif queue_tab == 'waiting' and current_user.role != 'director':
         items = [item for item in items if not item['has_coordinator']]
     elif queue_tab == 'reviewed':
         items = []
+    if request.args.get('sort') in ('newest', 'oldest'):
+        items.sort(key=lambda item: item['event'].date if item['event'] else datetime(data['year'], 1, 1),
+                   reverse=request.args['sort'] == 'newest')
     # The queue is bounded in the UI even when the report scope spans many years.
     page = request.args.get('page',1,type=int)
     if page is None or page < 1:

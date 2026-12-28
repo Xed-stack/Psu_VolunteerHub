@@ -120,6 +120,10 @@ def home():
         from app.services import hub_reports, hub_tracking
         context.update(cycle_years=hub_reports.reporting_years(year, local_now().year, campus_id),
                        call_published=hub_tracking.call_published(year))
+    order = request.args.get('task_order')
+    if order in ('newest', 'oldest') and current_user.role in ('director', 'coordinator'):
+        queue = context[current_user.role + '_home']['queue']
+        queue.sort(key=lambda item: item['created_at'], reverse=order == 'newest')
     template = ('workspaces/director_home.html' if current_user.role == 'director' else
                 'workspaces/home.html' if is_director else 'workspaces/coordinator_home.html')
     return render_template(template, ui_page_title='Home',

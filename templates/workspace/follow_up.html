@@ -28,6 +28,16 @@
       <a href="{{ query_url(remove=['review_tab'],queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for others <span>{{ na_waiting }}</span></a>
       <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if queue_tab=='reviewed' }}>Completed reviews <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
     </nav>
+    {% if queue_tab != 'reviewed' and current_user.role in ('director', 'coordinator') %}
+      <div class="na-review-tools">
+        <a class="na-button" href="{{ query_url(sort='oldest' if request.args.get('sort') == 'newest' else 'newest', page=1) }}#na-queue-title">
+          {{ 'Show oldest first' if request.args.get('sort') == 'newest' else 'Show newest first' }}
+        </a>
+        {% if request.args.get('sort') in ('newest', 'oldest') %}
+          <a class="na-button" href="{{ query_url(remove=['sort'],page=1) }}#na-queue-title">Restore priority order</a>
+        {% endif %}
+      </div>
+    {% endif %}
     <details class="workflow-filters" {{ 'open' if request.args.get('q') or review_group or finding_type }}>
     <summary>Search, filters and queue details</summary>
     {{ categories() }}
@@ -36,7 +46,7 @@
     {% endif %}
     {% if reviews_ready %}
     {% if current_user.role=='director' %}
-    <div class="na-review-tools"><form method="get" class="needs-sort">{% from 'partials/filter_ui.html' import context_fields with context %}{{ context_fields(['sort','page','export']) }}<label for="needs-sort">Sort by</label><select id="needs-sort" name="sort" {{ 'disabled' if queue_tab=='reviewed' }}><option value="actionable" {{ 'selected' if request.args.get('sort','actionable')=='actionable' }}>Actionable first</option><option value="campus" {{ 'selected' if request.args.get('sort')=='campus' }}>Campus</option><option value="title" {{ 'selected' if request.args.get('sort')=='title' }}>Finding title</option></select><button class="na-button" {{ 'disabled' if queue_tab=='reviewed' }}>Sort</button></form><a class="na-button" href="{{ query_url(export='csv',page=1) }}">Export CSV</a></div>
+    <div class="na-review-tools"><form method="get" class="needs-sort">{% from 'partials/filter_ui.html' import context_fields with context %}{{ context_fields(['sort','page','export']) }}<label for="needs-sort">Sort by</label><select id="needs-sort" name="sort" {{ 'disabled' if queue_tab=='reviewed' }}><option value="actionable" {{ 'selected' if request.args.get('sort','actionable')=='actionable' }}>Actionable first</option><option value="campus" {{ 'selected' if request.args.get('sort')=='campus' }}>Campus</option><option value="title" {{ 'selected' if request.args.get('sort')=='title' }}>Finding title</option><option value="newest" {{ 'selected' if request.args.get('sort')=='newest' }}>Newest first</option><option value="oldest" {{ 'selected' if request.args.get('sort')=='oldest' }}>Oldest first</option></select><button class="na-button" {{ 'disabled' if queue_tab=='reviewed' }}>Sort</button></form><a class="na-button" href="{{ query_url(export='csv',page=1) }}">Export CSV</a></div>
     {% endif %}{% endif %}
     <form class="na-search" method="get">{% from 'partials/filter_ui.html' import context_fields with context %}{{ context_fields(['q','page']) }}
       <label class="sr-only" for="na-q">Search issue, campus or record</label>

@@ -51,6 +51,7 @@ def overview(campus_id, year, quarter, comparison):
 
     def add(record, title, campus, task, status, label, url, note):
         queue.append(dict(reference=record.reference, version=record.version,
+            created_at=getattr(record, 'endorsed_at', None) or record.created_at,
             title=title, campus=campus, task=task, status=status, label=label, url=url, note=note))
 
     for entry in director_report_review.queue(year, quarter, campus_id):

@@ -367,7 +367,7 @@ function OverviewApp() {
           {data.selected.rejection_reason && <p><strong>Rejection Reason</strong> {data.selected.rejection_reason}</p>}
           {data.selected.newer_revision_url && <p>A newer proposal revision was submitted.{' '}
             <a href={data.selected.newer_revision_url}>Open the Latest Revision</a></p>}
-          {data.selected.status === 'confirmed' && data.selected.prepare_activity && csrf && <div className="proposal-document-links">
+          {data.selected.status === 'confirmed' && (data.selected.prepare_activity || data.selected.activity_url) && csrf && <div className="proposal-document-links">
             <ActivityLinks source={data.selected} />
           </div>}
           {role === 'coordinator' && csrf && <ReviewForms key={data.selected.id}
@@ -1241,7 +1241,7 @@ function CoordinatorProposalDetail({ data, csrf, tabUrl, reload, refreshing, row
                 <div><dt>Review notes</dt><dd>{selected.findings.notes || 'Not recorded'}</dd></div>
               </dl> : <p>No review findings recorded.</p>}</div>}
           {!selected.newer_revision_url && selected.include_action && <IncludeProposal action={selected.include_action} csrf={csrf} choices={selected.draft_choices} />}
-          {selected.prepare_activity && <div className="pc-actions">
+          {(selected.prepare_activity || selected.activity_url) && <div className="pc-actions">
             <ActivityLinks source={selected} />
           </div>}
           <div className="pc-actions cd-nav">

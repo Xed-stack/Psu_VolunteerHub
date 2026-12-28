@@ -168,6 +168,13 @@ def approved_proposal(proposal_id, campus_id, version=None, lock=False):
     return query.first()
 
 
+def published_activity(proposal):
+    from app.models.event import Event
+    return db.session.query(HubActivityLink.id).join(Event, Event.id == HubActivityLink.event_id).filter(
+        HubActivityLink.proposal_id == proposal.id, HubActivityLink.proposal_version == proposal.version,
+        HubActivityLink.campus_id == proposal.campus_id, Event.lifecycle_status == 'approved')
+
+
 def validate_draft(payload):
     """Recheck approval before a posting draft is saved."""
     raw = payload.get('_hub_proposal_id')
@@ -178,9 +185,11 @@ def validate_draft(payload):
         version = int(payload.get('_hub_proposal_version') or 0) or None
     except (TypeError, ValueError):
         raise ValueError('The linked proposal reference is invalid.') from None
-    proposal = approved_proposal(proposal_id, current_user.campus_id, version)
+    proposal = approved_proposal(proposal_id, current_user.campus_id, version, lock=True)
     if proposal is None:
         raise ValueError('This proposal is not approved for your campus. Prepare an activity from an approved proposal.')
+    if published_activity(proposal).first():
+        raise ValueError('An activity is already posted for this proposal. Open it in Activities.')
     return proposal
 
 
@@ -217,4 +226,6 @@ def validate_publication(link, event, campus_id):
         raise ValueError('The linked proposal is no longer approved. Recheck the masterlist.')
     if event.lifecycle_status != 'draft':
         raise ValueError('Only a draft activity can be published here.')
+    if published_activity(proposal).first():
+        raise ValueError('An activity is already posted for this proposal. Open it in Activities.')
     return proposal

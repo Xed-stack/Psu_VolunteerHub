@@ -11,6 +11,8 @@ from tests.html_helpers import parse_html
 
 
 def findings(count=6):
+    from flask import current_app
+    current_app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = local_now().isoformat() + '+08:00'
     now = local_now()
     for index in range(count):
         event = Event(title=f'Coordinator finding {index}', description='Synthetic',
@@ -38,7 +40,7 @@ def test_coordinator_generated_queue_opens_scoped_activity_records(client, app, 
     page = parse_html(response.text)
     surface = active_board(page)
     assert surface.one('nav', **{'aria-label': 'Queue views'})
-    assert surface.one('aside', **{'class': 'na-policy'})
+    assert 'Overdue status requires a configured deadline.' in surface.text
     assert 'Coordinator' in surface.text
     assert len(surface.all('a', **{'class': 'na-action'})) == 5
     assert len(data['items']) == 5 and data['total'] >= 6
@@ -48,6 +50,20 @@ def test_coordinator_generated_queue_opens_scoped_activity_records(client, app, 
                for action in surface.all('a', **{'class': 'na-action'}))
     assert all('record=' in action.attrs['href'] and 'detail=' in action.attrs['href']
                for action in surface.all('a', **{'class': 'na-action'}))
+
+
+def test_date_order_precedes_pagination_for_both_roles(client, app, actors):
+    findings()
+    for role in ('coordinator', 'director'):
+        sign_in(client, actors, role)
+        app.config['FINDING_REVIEWS_ENABLED'] = role == 'director'
+        url = '/workspace/follow-up?period=all&review_group=attendance&sort='
+        for order, first in [('newest', 0), ('oldest', 5)]:
+            response, data = screen(client, app, url + order)
+            rows = data.get('board_items', data['items'])
+            assert rows[0]['event'].title == f'Coordinator finding {first}'
+            opposite = 'oldest' if order == 'newest' else 'newest'
+            assert f'Show {opposite} first' in response.text
 
 
 def test_coordinator_category_links_keep_scope_and_counts(client, app, actors):

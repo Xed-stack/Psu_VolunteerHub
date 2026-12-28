@@ -162,7 +162,8 @@ def test_only_actionable_followups_send_and_decode(client,app,actors,review_case
     assert post(client,item,'follow_up').status_code==302
     assert FindingReview.query.one().status=='follow_up_sent'
     notes=Notification.query.filter_by(notification_type='campus_guidance').all();assert len(notes)==1
-    item=active(client,app,'record_attendance')[0]
+    assert not active(client,app,'record_attendance')
+    item=active(client,app,'record_attendance',queue_tab='waiting')[0]
     assert post(client,item,'follow_up').status_code==302
     assert Notification.query.filter_by(notification_type='campus_guidance').count()==1
     assert FindingReviewEvent.query.count()==1

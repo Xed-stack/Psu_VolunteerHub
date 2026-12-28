@@ -678,10 +678,11 @@ def _activity_actions(proposal, version, confirmed=True):
             status=event.lifecycle_status, url=url_for('workspaces.activities',
                 year=event.date.year, record=event.id, view='react')))
     activities.sort(key=lambda row: row['status'] != 'draft')
+    posted = any(activity['status'] == 'approved' for activity in activities)
     return dict(activities=activities, activity_url=activities[0]['url'] if activities else None,
                 activity_label=activities[0]['label'] if activities else None,
-                prepare_activity=url_for('hub.activity_start'),
-                compose_url=url_for('workspaces.activities', year=tracking.cycle_for(proposal.call),
+                prepare_activity=None if posted else url_for('hub.activity_start'),
+                compose_url=None if posted else url_for('workspaces.activities', year=tracking.cycle_for(proposal.call),
                                     compose=proposal.id, revision=version))
 
 

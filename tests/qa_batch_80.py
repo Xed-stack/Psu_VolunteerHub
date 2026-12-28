@@ -132,7 +132,21 @@ def test_journeys(app, server, via_listing, monkeypatch):
             coordinator.locator(f'.ac-compose-form select[name="{name}"]').select_option(index=1)
         print('Posting fields', len(fields), 'dropdowns', len(choices))
         tap(coordinator, 'Proposal reviewed', coordinator.locator('[name=proposal_reviewed]'))
-        tap(coordinator, 'Save and review activity')
+        if via_listing:
+            from PIL import Image
+            cover = BytesIO()
+            Image.effect_noise((1280, 720), 45).save(cover, 'PNG')
+            coordinator.get_by_text('Optional activity settings', exact=True).click()
+            coordinator.locator('[name=cover_image]').set_input_files(
+                dict(name='bad.png', mimeType='image/png', buffer=b'not an image'))
+            coordinator.get_by_role('button', name='Save and review activity').click()
+            expect(coordinator.locator('.ac-compose-form [role=alert]')).to_contain_text('valid cover image')
+            coordinator.locator('[name=cover_image]').set_input_files(
+                dict(name='🌱.png', mimeType='image/png', buffer=cover.getvalue()))
+        with monkeypatch.context() as patch:
+            patch.setattr(app, 'static_folder', app.config['PRIVATE_UPLOAD_FOLDER'])
+            with coordinator.expect_response('**/hub/activities/new'):
+                tap(coordinator, 'Save and review activity')
         expect(coordinator.get_by_text('Post activity for volunteers', exact=True).first).to_be_visible()
         assert not Event.query.filter_by(title=title, lifecycle_status='approved').count()
         tap(coordinator, 'Post activity for volunteers')
@@ -140,9 +154,34 @@ def test_journeys(app, server, via_listing, monkeypatch):
         db.session.expire_all()
         event = Event.query.filter_by(title=title).one()
         assert event.lifecycle_status == 'approved'
+        if via_listing:
+            assert (Path(app.config['PRIVATE_UPLOAD_FOLDER']) / event.cover_image_path).read_bytes() == cover.getvalue()
         link = HubActivityLink.query.filter_by(event_id=event.id).one()
         assert (link.proposal_id, link.proposal_version) == (proposal_id, 1)
         measure('Posting', 5)
+        if via_listing:
+            from app.services.hub_tracking import cycle_for
+            year = cycle_for(db.session.get(ProposalCall, call_id))
+            response = coordinator.request.get(
+                f'{server}/api/v1/workspaces/proposals?tab=submissions&year={year}&record={proposal_id}')
+            proposal = response.json()['selected']
+            assert proposal['activity_url'] and not proposal['compose_url'] and not proposal['prepare_activity']
+            for page in (director, coordinator):
+                page.goto(f'{server}/workspaces/calendar')
+                expect(page.locator('.cy-board')).to_be_visible()
+                expect(page.locator('.cy-head .cy-primary')).to_have_count(int(page is coordinator))
+            director.set_viewport_size({'width': 390, 'height': 844})
+            for label, view in [('Documents', 'documents'), ('Open record', 'summary')]:
+                director.goto(f'{server}/workspaces/activities?year={event.date.year}')
+                director.get_by_role('searchbox', name='Search activities').fill(title)
+                expect(director.locator('.ac-table-wrap')).to_contain_text(title)
+                row = director.locator('.ac-table-wrap tr').filter(has_text=title)
+                row.get_by_role('link', name=label, exact=True).click()
+                heading = director.locator('.av-head h2')
+                expect(heading).to_have_text(title)
+                expect(heading).to_be_focused()
+                expect(heading).to_be_in_viewport()
+                assert f'detail={view}' in director.url or view == 'summary'
 
         volunteer = start('volunteer', '/volunteer_dash')
         signup = volunteer.locator(f'.v-choices a[href*="/register/{event.id}?"]')

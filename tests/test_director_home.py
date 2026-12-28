@@ -45,7 +45,10 @@ def test_director_filters_scope_queue_and_coverage_without_private_drafts(app):
     client = login(app.test_client(), app, 'director')
     html = client.get('/workspaces/home?year=2026&quarter=4').get_data(as_text=True)
     assert 'PUBLIC-A' in html and 'PUBLIC-B' in html
-    assert 'Review masterlist ·' in html and 'Review campus report /' in html
+    assert 'Review campus masterlist /' not in html and 'Review campus masterlist: ML-B' in html
+    assert 'Review campus report /' in html
+    assert 'Show newest first' in html
+    assert 'Show oldest first' in client.get('/workspaces/home?year=2026&quarter=4&task_order=newest').text
     assert 'OTHER-PERIOD' not in html and 'CAMPUS-PRIVATE-DRAFT' not in html
     assert 'Endorsed 2</span>' in html
     selected = client.get(f"/workspaces/home?year=2026&quarter=4&campus_id={app.extra['campus_a']}")

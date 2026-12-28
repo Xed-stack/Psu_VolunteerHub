@@ -1403,6 +1403,8 @@ def activity_start():
             abort(400, description='Choose an approved proposal for your campus.')
         if 'proposal_version' in request.form and request.form.get('proposal_version', type=int) != proposal.version:
             return jsonify(error='The approved proposal changed. Reopen it before saving.'), 409
+        if hub_activity.published_activity(proposal).first():
+            return jsonify(error='An activity is already posted for this proposal. Open it in Activities.'), 409
         from app.routes.workspace import draft_for
         key = hub_activity.posting_key(proposal)
         draft = draft_for(key)
@@ -1513,6 +1515,7 @@ def external_agency_record(link_id):
 @login_required
 @role_required('coordinator')
 def activity_publish(link_id):
+    tracking.reserve_sqlite_writer()
     link = db.session.get(HubActivityLink, link_id) or abort(404)
     if link.campus_id != _campus_scope():
         abort(403)

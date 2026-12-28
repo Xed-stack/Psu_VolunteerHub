@@ -130,6 +130,14 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
   listUrl: (page: number) => string;
 }) {
   const items = payload.items || [];
+  const detailPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const heading = detailPanel.current?.querySelector<HTMLElement>('.av-head h2');
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [payload.selected]);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   useEffect(() => {
@@ -201,7 +209,7 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
     </div>
     <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl}
       onPage={query ? setSearchPage : undefined} />
-    {payload.selected ? <div className="ac-inline-detail">
+    {payload.selected ? <div className="ac-inline-detail" ref={detailPanel}>
       <ActivityDetailScreen key={payload.selected.id + '-' + filters.detail} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'director'}
         detailUrl={detailUrl} backUrl={tabUrl('all')} page={Number(filters.detailPage)} />
@@ -1249,7 +1257,10 @@ function ActivityComposer({ data: saved, csrf, backUrl }: { data: Compose; csrf:
         </div></details>
         <details className="ac-advanced"><summary>Optional activity settings</summary>
         <div className="ac-advanced-body">
-        <label>Activity cover image<input name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" /></label>
+        <label>Activity cover image (optional, up to 5 MB)
+          <input name="cover_image" type="file" accept=".jpg,.jpeg,.png,.webp" />
+          <span>Choose a JPG, PNG or WebP file.</span>
+        </label>
         {data.cover && <p>Saved cover: {data.cover}</p>}
         {checkboxGroup('required_skills', 'Required skills', data.skills)}
         {checkboxGroup('aop_goal_ids', 'AOP goals with a campus commitment', data.goals)}

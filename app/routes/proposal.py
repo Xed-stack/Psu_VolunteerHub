@@ -135,10 +135,14 @@ def create_proposal(step, draft, *, compact=False):
                         payload[key]=request.form.getlist(key)
                     cover=request.files.get('cover_image')
                     if cover and cover.filename:
-                        metadata=stage_cover(cover)
-                        previous=payload.get('_files',{}).get('cover_image')
-                        payload['_files']=dict(payload.get('_files',{}),cover_image=metadata)
-                        if previous:remove_staged_files({'cover_image':previous})
+                        try:
+                            metadata=stage_cover(cover)
+                        except ValueError as exc:
+                            field_errors['cover_image'] = str(exc)
+                        else:
+                            previous=payload.get('_files',{}).get('cover_image')
+                            payload['_files']=dict(payload.get('_files',{}),cover_image=metadata)
+                            if previous:remove_staged_files({'cover_image':previous})
                 if step==3 or compact:
                     payload['departments']=request.form.getlist('departments')
                     document=request.files.get('partnership_document')
@@ -187,7 +191,7 @@ def create_proposal(step, draft, *, compact=False):
                 if step==4 and not target:
                     payload['_show_validation']=True
                     from app.services.activity_fields import stage_errors
-                    field_errors=validate_posting_record(record)
+                    field_errors.update(validate_posting_record(record))
                     for stage in (2,3):
                         field_errors.update(stage_errors(payload,stage,record,posting=True))
                     _,publication_errors=publish_draft(payload,validate_only=True)

@@ -28,7 +28,7 @@ def attendance_reminders(campus_id, now):
     for event, count in pending:
         when = ('Closes at midnight on ' + event.end_date.strftime('%b %d')
                 if attendance_open(event, now) else 'Opens ' + attendance_start(event).strftime('%b %d at %I:%M %p'))
-        reminders.append(dict(id=event.id, active=attendance_open(event, now), title=event.title, missing=count, when=when,
+        reminders.append(dict(id=event.id, created_at=event.date, active=attendance_open(event, now), title=event.title, missing=count, when=when,
             url=url_for('workspaces.activities', year=event.date.year, record=event.id,
                         detail='attendance', view='react')))
     return reminders
@@ -61,11 +61,13 @@ def overview(campus_id, year, quarter):
 
     def add(record, title, task, status, label, url, note=''):
         queue.append(dict(reference=record.reference, title=title, task=task,
+                          created_at=record.created_at,
                           status=status, label=label, url=url, note=note))
 
     reminders = attendance_reminders(campus_id, now)
     for reminder in reminders:
         queue.append(dict(reference=hub_tracking.reference_for_activity(reminder['id']),
+            created_at=reminder['created_at'],
             title=reminder['title'], task=f"Attendance reminder · {reminder['missing']} unmarked",
             status='Attendance open' if reminder['active'] else 'Opening soon',
             label='Record attendance' if reminder['active'] else 'View roster',
@@ -83,6 +85,7 @@ def overview(campus_id, year, quarter):
             continue
         replace = bool(doc.get('correction_requested_at'))
         queue.append(dict(reference=hub_tracking.reference_for_activity(event.id), title=event.title,
+            created_at=decision.created_at,
             task=hub_reports.FORM_LABELS.get(decision.kind, decision.kind),
             status='Correction requested' if replace else 'Replacement uploaded',
             label='Replace file' if replace else 'Review replacement',
@@ -96,6 +99,7 @@ def overview(campus_id, year, quarter):
             continue
         attendance_missing = bool(hub_reports.attendance_gaps(event.id, now))
         queue.append(dict(reference=hub_tracking.reference_for_activity(event.id),
+            created_at=event.end_date,
             title=event.title, task='Review locked attendance gap' if attendance_missing else 'Complete activity evidence',
             status='Ended incomplete', label='View attendance gap' if attendance_missing else 'Complete evidence',
             url=activity_url(event, 'attendance' if attendance_missing else 'documents'),
@@ -165,6 +169,7 @@ def overview(campus_id, year, quarter):
         count = sum((event.date.month - 1) // 3 + 1 == period for event in ready)
         if count:
             queue.append(dict(reference=f'Q{period} {year}', title='Quarterly accomplishment report',
+                created_at=max(event.end_date for event in ready if (event.date.month - 1) // 3 + 1 == period),
                 task='Create a private draft', status='Ready to draft',
                 note=f'{count} eligible ' + ('activity' if count == 1 else 'activities'),
                 label=f'Create Q{period} draft', quarter=period,

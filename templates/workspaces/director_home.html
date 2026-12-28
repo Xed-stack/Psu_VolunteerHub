@@ -8,19 +8,17 @@
   <header class="ch-pagehead">
     <div><p class="ch-eyebrow">{{ campus_name }} · {{ period }}</p>
       <h1>Extension Services Director overview</h1>
-      {% if home.queue %}
-        {% set masterlists = home.queue|selectattr('status', 'equalto', 'Awaiting approval')|list %}
+      {% if home.queue and home.queue[0].status != 'Awaiting approval' %}
         {% set reports = home.queue|selectattr('status', 'equalto', 'Endorsed by campus')|list %}
         <div class="ch-actions">
           <a class="workflow-primary" href="{{ home.queue[0].url }}">{{ home.queue[0].label }} / {{ home.queue[0].reference }}</a>
-          {% if masterlists and masterlists[0] != home.queue[0] %}
-            <a class="secondary" href="{{ masterlists[0].url }}">Review masterlist · {{ masterlists[0].campus }} ({{ masterlists|length }} pending)</a>
-          {% endif %}
           {% if reports and reports[0] != home.queue[0] %}
             <a class="secondary" href="{{ reports[0].url }}">Review report · {{ reports[0].campus }} ({{ reports|length }} pending)</a>
           {% endif %}
         </div>
-      {% else %}<p class="ch-lede">Director actions, followed by {{ period }} reporting coverage and {{ 'campus' if campus_id else 'university' }} summary.</p>{% endif %}
+      {% else %}
+        <p class="ch-lede">Review campus submissions and check {{ period }} reporting progress {{ 'for this campus' if campus_id else 'across campuses' }}.</p>
+      {% endif %}
     </div>
     <form class="ch-filter" method="get" aria-label="Director overview filters">
       <label>Year<select name="year">{% for y in [year-1,year,year+1] %}<option value="{{ y }}"{% if y == year %} selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
@@ -43,6 +41,7 @@
   <section class="ch-section" aria-labelledby="director-actions">
     <div class="ch-section-head"><div><div class="dh-title"><h2 id="director-actions">Director actions</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div><p class="ch-hint">Reviews and consolidation in {{ period }}. Call memoranda and masterlists cover the {{ year }} annual cycle.</p></div>
       <div class="ch-actions">
+        {% include 'workspaces/task_order.html' %}
         {% if home.next_call %}<a href="{{ home.next_call.url }}">Prepare {{ home.next_call.year }} annual call</a>{% endif %}
         <a class="secondary" href="{{ url_for('workspace.follow_up', review_tab='reviewed', year=year, period='all', campus_id=campus_id) }}">View completed reviews for {{ year }}</a>
       </div>

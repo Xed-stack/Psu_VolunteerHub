@@ -148,10 +148,13 @@ def workspace_activities():
                 publish_blockers.append('This activity is not owned by your campus.')
             else:
                 from app.services import hub_activity
-                if hub_activity.approved_proposal(
-                        link.proposal_id, current_user.campus_id, link.proposal_version) is None:
+                source = hub_activity.approved_proposal(
+                    link.proposal_id, current_user.campus_id, link.proposal_version)
+                if source is None:
                     publish_blockers.append(
                         'The linked proposal is no longer approved. Recheck the masterlist.')
+                elif hub_activity.published_activity(source).first():
+                    publish_blockers.append('An activity is already posted for this proposal. Open it in Activities.')
             if selected.lifecycle_status != 'draft':
                 publish_blockers.append('Only a draft activity can be published here.')
             if not selected.date or selected.date <= now:
@@ -521,13 +524,14 @@ def workspace_activities():
     compose_id = request.args.get('compose', type=int)
     start = None
     if role == 'coordinator':
-        from app.services.hub_activity import posting_drafts, posting_key, posting_snapshot
+        from app.services.hub_activity import posting_drafts, posting_key, posting_snapshot, published_activity
         drafts = posting_drafts()
         from app.models.simple_hub import ProposalCall
         from app.services.hub_tracking import call_cycle
         proposals = (DepartmentProposal.query.join(ProposalCall)
                      .filter(DepartmentProposal.campus_id == campus_id,
-                             DepartmentProposal.status == 'confirmed', call_cycle() == year)
+                             DepartmentProposal.status == 'confirmed', call_cycle() == year,
+                             ~published_activity(DepartmentProposal).exists())
                      .order_by(DepartmentProposal.id.desc()).all())
         draft_links = {(row.proposal_id, row.proposal_version): row for row in HubActivityLink.query.join(Event,
             HubActivityLink.event_id == Event.id).filter(HubActivityLink.campus_id == campus_id,

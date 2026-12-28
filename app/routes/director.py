@@ -287,7 +287,7 @@ def campus_follow_up():
     canonical_scope.update(start_date=[str(period['start'] or '')], end_date=[str(period['end'] or '')])
     identity = dict(campus_id=campus_id, rule=code, event_id=event_id,
                     scope={} if code in ('no_targets', 'remaining_goals') else canonical_scope, goal_year=year)
-    message = json.dumps(dict(version=1, identity=identity, text=text), sort_keys=True)
+    message = json.dumps(dict(version=1, identity=identity, text=text, evidence=record['evidence']), sort_keys=True)
     title = f'Campus Goal Follow-Up: {campus.name}' if code in ('no_targets', 'remaining_goals') else f'Campus Follow-Up: {campus.name}'
     # Serialize sends for each recipient before checking their unread reminders.
     coordinators = User.query.filter_by(role='coordinator', campus_id=campus.id, _is_active=True).order_by(User.id).with_for_update().all()

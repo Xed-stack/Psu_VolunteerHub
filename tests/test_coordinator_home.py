@@ -63,6 +63,21 @@ def test_home_current_report_actions_are_campus_and_period_scoped(app):
     assert 'Draft Ready' not in html
 
 
+def test_home_orders_tasks_by_date_within_scope(app):
+    for day in (1, 3, 2):
+        db.session.add(HubReport(reference=f'R-{day}', version=1, title=f'Report {day}',
+            campus_id=app.extra['campus_a'], year=2026, quarter=4, status='draft',
+            created_at=datetime(2026, 12, day)))
+    db.session.commit()
+    client = login(app.test_client(), app, 'coordinator_a')
+    url = '/workspaces/home?year=2026&quarter=4&task_order='
+    for order, days in [('newest', (3, 2, 1)), ('oldest', (1, 2, 3))]:
+        page = client.get(url + order).text
+        positions = [page.index(f'Report {day}') for day in days]
+        assert positions == sorted(positions)
+        assert 'Restore priority order' in page
+
+
 def test_home_create_quarterly_draft_once(app):
     from tests.test_consolidated_reports import make_event
     from flask import url_for

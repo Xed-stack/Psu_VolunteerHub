@@ -138,13 +138,14 @@ def validate_cover(content, filename):
             image.verify()
         if suffix not in {'JPEG':('.jpg','.jpeg'),'PNG':('.png',),'WEBP':('.webp',)}.get(detected,()):
             raise ValueError('The image contents must match its filename.')
-    except (UnidentifiedImageError, OSError) as exc:
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ValueError('Choose a valid cover image.') from exc
 
 
 def stage_cover(file):
     content = file.read(5 * 1024 * 1024 + 1)
-    name = secure_filename(file.filename)
+    suffix = Path(file.filename).suffix.lower()
+    name = (secure_filename(Path(file.filename).stem)[:120] or 'cover') + suffix
     validate_cover(content,name)
     folder = Path(current_app.config['PRIVATE_UPLOAD_FOLDER']) / 'draft-uploads'
     folder.mkdir(parents=True,exist_ok=True)

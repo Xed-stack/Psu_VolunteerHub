@@ -15,8 +15,9 @@ from tests.test_ui_reimagining import screen
 from tests.html_helpers import parse_html, form_values
 
 
-def reminder_form(client):
-    page=parse_html(client.get('/workspace/follow-up?period=all&review_group=attendance').text)
+def reminder_form(client, waiting=False):
+    path = '/workspace/follow-up?period=all&review_group=attendance'
+    page=parse_html(client.get(path + ('&queue_tab=waiting' if waiting else '')).text)
     return next(form for form in page.all('form') if any(b.text=='Remind Coordinator' for b in form.all('button')))
 
 
@@ -47,16 +48,37 @@ def test_quick_reminder_native_post_and_duplicate(client,app,actors,ongoing,enab
     app.config['FINDING_REVIEWS_ENABLED']=enabled
     sign_in(client,actors,'director')
     for attempt in range(2):
-        form=reminder_form(client)
+        form=reminder_form(client, waiting=bool(attempt))
         response=client.post(form.attrs['action'],data=MultiDict(form_values(form)))
         assert response.status_code==302
-        assert response.location=='/workspace/follow-up?period=all&review_group=attendance'
+        assert response.location.startswith('/workspace/follow-up?period=all&review_group=attendance')
         assert Notification.query.filter_by(notification_type='campus_guidance').count()==1
+        assert not active(client, app, 'record_attendance')
+        assert active(client, app, 'record_attendance', queue_tab='waiting')
     if enabled:assert FindingReviewEvent.query.filter_by(action='follow_up_sent').count()==1
     sign_in(client,actors)
     page=client.get('/notifications').text
     assert 'guidance message is unavailable' not in page
     assert '/workspace/activities/1' in page
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_annual_reminder_moves_only_that_campus_to_waiting(client, app, actors, enabled):
+    app.config['FINDING_REVIEWS_ENABLED'] = enabled
+    sign_in(client, actors, 'director')
+    year = local_now().year
+    scope = dict(year=year, campus_id=1)
+    item = active(client, app, 'no_targets', **scope)[0]
+    if enabled:
+        result = post(client, item, 'follow_up')
+    else:
+        result = client.post('/director/campus-follow-up', data=dict(
+            follow_up_campus_id=1, goal_year=year, guidance_kind='no_targets'))
+    assert result.status_code == 302
+    assert not active(client, app, 'no_targets', **scope)
+    assert len(active(client, app, 'no_targets', queue_tab='waiting', **scope)) == 1
+    assert active(client, app, 'no_targets', campus_id=2, year=year)
+    assert active(client, app, 'no_targets', campus_id=1, year=year + 1)
 
 
 def test_quick_reminder_preserves_assessment_and_recommendation(client,app,actors,ongoing):
@@ -131,13 +153,15 @@ def test_attendance_choices_bulk_and_legacy_preservation(client,actors,ongoing,e
     assert 'Excused (Existing Record)' in select.text and 'Attended' in select.text
     button=page.one('button',**{'data-attendance-bulk':'present'})
     assert button.text=='All Attended' and 'hidden' in button.attrs
+    assert client.post(path,data=data).status_code==409
+    data['original_status']='excused'
     assert client.post(path,data=data).status_code==302
     db.session.expire_all();assert db.session.get(Registration,reg.id).attendance_record.status=='excused'
     assert client.post(path,data=dict(data,status='')).status_code==302
     db.session.expire_all();assert db.session.get(Registration,reg.id).attendance_record.status=='excused'
     data['status']='present';assert client.post(path,data=data).status_code==302
     db.session.expire_all();assert db.session.get(Registration,reg.id).attendance_record.status=='present'
-    assert client.post(path,data=dict(data,status='excused')).status_code==400
+    assert client.post(path,data=dict(data,status='excused',original_status='present')).status_code==400
 
 
 def test_recognition_entry_is_report_card(client,actors):

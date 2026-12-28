@@ -95,26 +95,30 @@ def queue_view(args):
         history=service.history_query(data)
         actions=service.proposal_history(data)
         action_count=actions.count()
-        presentation['tab_counts']=dict(active=len(active_rows),reviewed=history.count()+action_count)
-        queue_counts = dict(active=len(active_rows), your_action=sum(row['status'] != 'follow_up_sent' for row in active_rows), waiting=sum(row['status'] == 'follow_up_sent' for row in active_rows))
+        waiting = [row for row in active_rows if row['status'] == 'follow_up_sent']
+        pending = [row for row in active_rows if row['status'] != 'follow_up_sent']
+        active_rows = waiting if queue_tab == 'waiting' else pending
+        presentation['tab_counts']=dict(active=len(pending),reviewed=history.count()+action_count)
+        queue_counts = dict(active=len(pending), your_action=len(pending), waiting=len(waiting))
         if tab=='active':
             presentation['category_counts']={key:sum(row['group']==key for row in active_rows) for key in service.GROUPS}
         else:
             presentation['category_counts']={key:history.filter(FindingReview.finding_type.in_(codes)).count() for key,(_,codes) in service.GROUPS.items()}
             presentation['category_counts']['annual']+=action_count
         sort=args.get('sort','actionable')
-        if sort not in ('actionable','campus','title'):abort(400,description='Choose a listed review order.')
+        if sort not in ('actionable','campus','title','newest','oldest'):abort(400,description='Choose a listed review order.')
         presentation['sort']=sort
     if tab=='active':
         items=active_rows if director else service.active_items(data)
         if group:items=[i for i in items if i['group']==group]
         if code:items=[i for i in items if i['snapshot']['code']==code]
-        if director and queue_tab == 'your_action':items=[i for i in items if i['status'] != 'follow_up_sent']
-        elif director and queue_tab == 'waiting':items=[i for i in items if i['status'] == 'follow_up_sent']
         if director:
             items.sort(key=lambda row: ((not row['can_follow_up'],not row['changed']) if sort=='actionable' else ()) +
                 ((row['snapshot']['campus'].casefold(),row['snapshot']['title'].casefold()) if sort!='title' else
                  (row['snapshot']['title'].casefold(),row['snapshot']['campus'].casefold())))
+            if sort in ('newest', 'oldest'):
+                items.sort(key=lambda row: row['snapshot'].get('activity_date') or str(data['year']),
+                           reverse=sort == 'newest')
             presentation['reminder_count']=sum(row['can_follow_up'] and row['detected'] for row in items)
             presentation['missing_coordinator_count']=sum(row['detected'] and not row.get('has_coordinator',True) for row in items)
             export_items=items

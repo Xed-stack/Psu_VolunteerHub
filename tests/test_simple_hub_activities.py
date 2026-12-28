@@ -210,6 +210,15 @@ def test_multiple_activities_per_proposal(app):
     assert client.post(f'/hub/activities/{first.id}/publish').status_code == 302
     assert first.event.lifecycle_status == 'approved'
     assert second.event.lifecycle_status == 'draft'
+    assert client.post(f'/hub/activities/{second.id}/publish').status_code == 409
+    assert client.post('/hub/activities/new', data={'proposal_id': proposal.id}).status_code == 409
+    api = f'/api/v1/workspaces/activities?year={tracking.cycle_for(proposal.call)}'
+    assert not client.get(api).json['start']['proposals']
+    record = client.get(api + f'&record={second.event_id}').json['selected']
+    assert not record['workflow']['publish_url']
+    assert 'already posted' in record['workflow']['publish_blockers'][0]
+    assert client.get(api + f'&compose={proposal.id}').status_code == 404
+    assert second.event.lifecycle_status == 'draft'
 
 
 def test_publication_visibility_on_volunteer_surfaces(app):
@@ -365,13 +374,13 @@ def test_same_revision_lists_all_sessions_with_correct_year_and_status(app):
                         data=dict(proposal_id=proposal.id, proposal_version=1, posting_snapshot=snapshot,
                                   proposal_reviewed='yes'))
     assert retry.status_code == 409 and HubActivityLink.query.count() == 2
-    start = client.get(base + f'&compose={proposal.id}').json['start']
-    assert start['form']['posting_snapshot'] != snapshot
-    assert start['proposals'][0]['draft_year'] == 2027
+    assert client.get(base + f'&compose={proposal.id}').status_code == 404
+    assert not client.get(base).json['start']['proposals']
     root = '/api/v1/workspaces/proposals?year=2026&tab='
     detail = client.get(root + f'submissions&record={proposal.id}').json['selected']
     item = client.get(root + f'masterlist&record={batch.id}').json['selected']['items'][0]
     assert item['activities'] == detail['activities']
+    assert not item['compose_url'] and not detail['compose_url']
     assert [row['label'] for row in item['activities']] == ['Resume draft', 'View published activity']
     for row, link in zip(item['activities'], [first, second]):
         assert f'year={link.event.date.year}' in row['url']
