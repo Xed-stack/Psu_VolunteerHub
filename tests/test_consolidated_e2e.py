@@ -34,7 +34,7 @@ from tests.hub_test_helpers import (YEAR, pdf, login, anon, data_for, make_activ
 
 
 def correction_deadline():
-    return (date.today() + timedelta(days=5)).isoformat()
+    return min(local_now().date() + timedelta(days=5), date(YEAR, 12, 31)).isoformat()
 
 
 def past_event(hub, days=20):
@@ -364,13 +364,17 @@ def test_full_two_campus_journey(hub):
         selection = coord_l.get(f'/api/v1/workspaces/proposals?tab=submissions&year={YEAR}'
                                 f'&record={to_return.id}').json['selected']
         assert 'findings' in selection['review']
-        accepted = coord_l.post(f'/hub/proposals/{lingayen.id}/accept', data={
+        blocked = coord_l.post(f'/hub/proposals/{lingayen.id}/accept', data={
             'finding_campus_owned': 'yes', 'finding_complete': 'no', 'finding_aligned': 'yes',
             'finding_notes': 'Uncatalogued unit remains unverified'})
+        assert blocked.status_code == 400 and lingayen.status == 'submitted'
+        accepted = coord_l.post(f'/hub/proposals/{lingayen.id}/accept', data={
+            'finding_campus_owned': 'yes', 'finding_complete': 'yes', 'finding_aligned': 'yes',
+            'finding_notes': 'Verified unit and completed review'})
         assert accepted.status_code == 302 and lingayen.status == 'accepted'
-        assert lingayen.uncatalogued is True and lingayen.unit_verified is False
+        assert not lingayen.uncatalogued and lingayen.unit_verified
         review_row = ProposalUnitReview.query.filter_by(proposal_id=lingayen.id).first()
-        assert review_row is not None and review_row.uncatalogued_unverified is True
+        assert review_row.verified_unit_id == lingayen.unit_id and not review_row.uncatalogued_unverified
         returned = coord_l.post(f'/hub/proposals/{to_return.id}/return', data={
             'note': 'Fix the budget; no new PDF is needed.', 'needs_new_pdf': 'no',
             'return_deadline': correction_deadline(),
@@ -407,6 +411,11 @@ def test_full_two_campus_journey(hub):
         selected = coord_l.post('/hub/masterlists', data={
             'call_id': str(calls['coordinator_l'].id),
             'proposal_id': [str(lingayen.id), str(to_return.id), str(versions[1].id)]})
+        assert selected.status_code == 400
+        assert ProposalMasterlist.query.filter_by(call_id=lingayen.call_id).count() == 0
+        selected = coord_l.post('/hub/masterlists', data={
+            'call_id': str(calls['coordinator_l'].id),
+            'proposal_id': [str(lingayen.id), str(versions[1].id)]})
         assert selected.status_code == 302
         master_l = ProposalMasterlist.query.filter_by(campus_id=hub.extra['campuses'][
             'Lingayen'].id).first()
@@ -529,6 +538,9 @@ def test_full_two_campus_journey(hub):
         composer = coord_l.get(f'/api/v1/workspaces/activities?year={YEAR}&compose={lingayen.id}')
         assert composer.json['start']['form']['proposal_id'] == lingayen.id
         assert coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id),
+                            'title': 'Incomplete'}, headers=headers).status_code == 409
+        assert coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id),
+                            'posting_snapshot': composer.json['start']['form']['posting_snapshot'],
                             'title': 'Incomplete'}, headers=headers).status_code == 400
         prefill = coord_l.post('/hub/activities/new', data={'proposal_id': str(lingayen.id)})
         assert prefill.status_code == 302
@@ -580,7 +592,8 @@ def test_full_two_campus_journey(hub):
                                     f'&record={second.event_id}').json['selected']['workflow']['preparation']
         assert not external_page['calendar_configured']
         assert external_page['due_date'] is None
-        assert coord_l.post(f'/hub/activities/{second.id}/publish').status_code == 302
+        assert coord_l.post(f'/hub/activities/{second.id}/publish').status_code == 409
+        assert second.event.lifecycle_status == 'draft'
         future = make_activity(hub, urdaneta, 'Urdaneta external outreach',
                                start=datetime.utcnow() + timedelta(days=9))
         coord_u = login(coord_u, hub, 'coordinator_u')

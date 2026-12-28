@@ -261,8 +261,13 @@ def test_staff_support_apis_respect_roles_and_campus(app):
 
 
 def test_report_draft_action_returns_to_react_with_serializable_history(app):
+    from tests.hub_test_helpers import complete_event
     coordinator = login(app.test_client(), app, 'coordinator_a')
     link = db.session.get(HubActivityLink, app.extra['link_id'])
+    blocked = coordinator.post('/hub/reports/project/new', headers={'Accept': 'application/json'},
+        data={'title': 'Campus project report', 'year': '2026', 'activity_id': str(link.event_id)})
+    assert blocked.status_code == 400
+    complete_event(app, link.event, coordinator='coordinator_a')
     result = coordinator.post('/hub/reports/project/new', headers={'Accept': 'application/json'},
         data={'title': 'Campus project report', 'year': '2026', 'activity_id': str(link.event_id)})
     assert result.status_code == 200
@@ -411,6 +416,15 @@ def test_confirmed_proposal_exposes_prepare_activity_to_coordinator_only(app):
     # The stored route is exercised by the activity-posting tests; this check
     # only proves the confirmed proposal exposes it to the authorized role.
     director = login(app.test_client(), app, 'director')
+    assert director.get(path).status_code == 404
+    source = db.session.get(DepartmentProposal, app.extra['confirmed_proposal_id'])
+    masterlist = ProposalMasterlist(reference='ML-2025-CONFIRMED', version=1, call_id=source.call_id,
+                                    campus_id=source.campus_id, status='confirmed')
+    db.session.add(masterlist)
+    db.session.flush()
+    db.session.add(ProposalMasterlistItem(masterlist_id=masterlist.id, proposal_id=source.id,
+                                         proposal_version=source.version))
+    db.session.commit()
     reviewer = director.get(path)
     assert reviewer.status_code == 200
     assert reviewer.json['selected']['prepare_activity'] is None
@@ -516,6 +530,10 @@ def test_react_proposal_review_uses_existing_permissions_and_csrf(app):
     assert findings.status_code == 200 and findings.json['status'] == 'submitted'
     assert client.get(path).json['selected']['findings']['notes'] == 'Review note'
     accepted = client.post(actions['accept'], headers=accepts_json, data={'csrf_token': token})
+    assert accepted.status_code == 400 and proposal.status == 'submitted'
+    accepted = client.post(actions['accept'], headers=accepts_json, data={
+        'csrf_token': token, 'finding_campus_owned': 'yes',
+        'finding_complete': 'yes', 'finding_aligned': 'yes'})
     assert accepted.status_code == 200 and accepted.json['status'] == 'accepted'
     assert set(client.get(path).json['selected']['review']) == {'findings'}
     stale = client.post(actions['reject'], headers=accepts_json,
@@ -657,7 +675,7 @@ def test_home_uses_stitch_template_and_other_shells_use_built_assets(app, tmp_pa
     assert home.status_code == 200
     html = home.get_data(as_text=True)
     assert 'Coordinator overview' in html
-    assert 'Your next actions' in html
+    assert 'id="coordinator-attention">Needs Attention' in html
     assert 'id="overview-root"' not in html
     assert '/static/build/assets/main.js' not in html
 

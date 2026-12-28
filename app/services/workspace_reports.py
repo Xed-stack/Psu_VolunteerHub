@@ -402,9 +402,12 @@ def follow_up_items(data):
             else:
                 href = url_for('workspace.finding_advice', event_id=event.id, finding_type=code, period='all', year=data['year'],
                                return_to=request.full_path.rstrip('?') if request.endpoint == 'workspace.follow_up' else None)
+            metrics = row['metrics']
+            evidence = (f"{metrics['present']} attended / {event.target_participants} participant target"
+                        if code == 'missed_targets' else
+                        f"{metrics['missing']} unrecorded; {metrics['present']} recorded present / {metrics['registrations']} registrations")
             items.append(dict(code=code,event=event,campus=event.campus,title=title,action=action,url=href,
-                evidence=f"{row['metrics']['missing']} unrecorded; {row['metrics']['present']} recorded present / {row['metrics']['registrations']} registrations",
-                scope=data['period_label']))
+                              evidence=evidence, scope=data['period_label']))
     from app.annual_goals import goal_guidance
     campuses = {campus.id:campus for campus in data['campuses']}
     allowed = {row['id'] for row in data['campus_chart']}

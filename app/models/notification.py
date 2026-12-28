@@ -15,6 +15,13 @@ def workflow_message(text, record_type, record_id, campus_id):
                            record_id=record_id, campus_id=campus_id))
 
 
+def matches_guidance_evidence(payload, evidence):
+    if 'evidence' in payload:
+        return payload['evidence'] == evidence
+    text = payload.get('text')
+    return isinstance(text, str) and f' {evidence} ' in text
+
+
 class Notification(db.Model):
     __tablename__ = 'notifications'
 

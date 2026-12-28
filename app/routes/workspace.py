@@ -1195,33 +1195,37 @@ def finding_advice():
                            advice=advice.get(code, 'Review the evidence with the campus Coordinator.'), **data)
 
 
-def _sent_guidance(items, year):
+def _sent_guidance(items, data):
     """Match reminders to current evidence when review storage is disabled."""
-    from app.models.notification import Notification
+    from app.models.notification import Notification, matches_guidance_evidence
     campuses = {item['campus'].id for item in items if item['campus']}
     event_ids = {item['event'].id for item in items if item['event']}
     notes = db.session.query(Notification.message).join(User, User.id == Notification.user_id).filter(
         Notification.notification_type == 'campus_guidance', User.role == 'coordinator',
         or_(Notification.related_event_id.is_(None), Notification.related_event_id.in_(event_ids)),
-        User.campus_id.in_(campuses))
+        User.campus_id.in_(campuses)).order_by(Notification.id.desc())
     sent = {}
     for message, in notes:
         try:
             payload = json.loads(message)
             identity = payload['identity']
-            if payload['version'] != 1 or identity['goal_year'] != year:
+            if payload['version'] != 1 or identity['goal_year'] != data['year']:
                 continue
+            if identity['rule'] == 'no_activities':
+                scope = identity['scope']
+                if (scope.get('start_date') != [str(data['start'])] or
+                        scope.get('end_date') != [str(data['end'])]):
+                    continue
             key = (identity['campus_id'], identity['rule'], identity.get('event_id'))
             if isinstance(payload['text'], str):
-                sent.setdefault(key, []).append((payload.get('evidence'), payload['text']))
+                sent.setdefault(key, payload)
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
     for item in items:
         key = (item['campus'].id if item['campus'] else None, item['code'],
                item['event'].id if item['event'] else None)
-        item['sent'] = any(
-            evidence == item['evidence'] if evidence is not None else f" {item['evidence']} " in message
-            for evidence, message in sent.get(key, []))
+        item['sent'] = (key in sent if item['code'] == 'no_activities' else
+                        matches_guidance_evidence(sent.get(key, {}), item['evidence']))
 
 
 @workspace_bp.route('/follow-up')
@@ -1272,7 +1276,7 @@ def follow_up():
         else:
             item['phase'] = 'current'
     if current_user.role == 'director':
-        _sent_guidance(items, data['year'])
+        _sent_guidance(items, data)
         waiting = [item for item in items if item['sent']]
         pending = [item for item in items if not item['sent']]
         items = waiting if queue_tab == 'waiting' else pending

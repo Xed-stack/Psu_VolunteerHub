@@ -1,5 +1,6 @@
 """Focused checks for Step 2: proposal-driven activity drafts and publication."""
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -290,6 +291,53 @@ def test_external_agency_requirement_and_tracking(app):
     actions = WorkflowAction.query.filter_by(reference=link.reference).all()
     assert len(actions) >= 3
     assert any(row.action == 'Published activity for volunteers' for row in actions)
+
+
+def test_saved_cover_survives_invalid_replacement_and_database_rollback(app, monkeypatch):
+    from PIL import Image
+    from sqlalchemy.exc import SQLAlchemyError
+
+    client = login(app.test_client(), app, 'coordinator_a')
+    proposal = make_confirmed(app)
+    url = f'/api/v1/workspaces/activities?year={tracking.cycle_for(proposal.call)}&compose={proposal.id}'
+    folder = Path(app.config['PRIVATE_UPLOAD_FOLDER']) / 'draft-uploads'
+
+    def save(content, name):
+        form = client.get(url).json['start']['form']
+        return client.post(form['action'], headers={'Accept': 'application/json'}, data=dict(
+            proposal_id=proposal.id, proposal_version=proposal.version, save_draft='yes',
+            posting_snapshot=form['posting_snapshot'], cover_image=(BytesIO(content), name)))
+
+    image = Image.new('RGB', (24, 24), 'green')
+    original = BytesIO()
+    image.save(original, 'JPEG')
+
+    def fail_commit():
+        raise SQLAlchemyError('Interrupted save')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db.session, 'commit', fail_commit)
+        failed = save(original.getvalue(), 'original.jpg')
+    assert failed.status_code == 400 and 'posting' in failed.json['errors']
+    assert not list(folder.iterdir()) and FormDraft.query.count() == 0
+    assert save(original.getvalue(), 'original.jpg').status_code == 200
+    path, = folder.iterdir()
+    for data, name in [(original.getvalue(), 'wrong.png'), (b'x' * (5 * 1024 * 1024 + 1), 'large.jpg')]:
+        response = save(data, name)
+        assert response.status_code == 400 and response.json['errors']['cover_image']
+        assert path.read_bytes() == original.getvalue()
+    replacement = BytesIO()
+    image.save(replacement, 'WEBP')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db.session, 'commit', fail_commit)
+        assert save(replacement.getvalue(), 'replacement.webp').status_code == 400
+    assert list(folder.iterdir()) == [path]
+    assert path.read_bytes() == original.getvalue()
+    assert client.get(url).json['start']['form']['cover'] == 'original.jpg'
+    assert save(replacement.getvalue(), 'replacement.webp').status_code == 200
+    new_path, = folder.iterdir()
+    assert new_path != path and new_path.read_bytes() == replacement.getvalue()
 
 
 def test_resume_incomplete_posting_publish_and_register(app):

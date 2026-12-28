@@ -19,7 +19,7 @@ from app.models import db
 from app.models.event import Event, Campus, SdgGoal, capacity_query
 from app.campuses import campus_query, campus_rows
 from app.models.user import User
-from app.models.notification import Notification
+from app.models.notification import Notification, matches_guidance_evidence
 from sqlalchemy.orm import selectinload, joinedload
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.datastructures import MultiDict
@@ -297,16 +297,17 @@ def campus_follow_up():
         try:
             sent = 0
             for coordinator in coordinators:
-                unread = Notification.query.filter_by(user_id=coordinator.id,
-                    notification_type='campus_guidance', is_read=False).all()
+                notes = Notification.query.filter_by(user_id=coordinator.id, related_event_id=event_id,
+                    notification_type='campus_guidance').order_by(Notification.id.desc())
                 duplicate = False
-                for note in unread:
+                for note in notes:
                     try:
-                        duplicate = json.loads(note.message).get('identity') == identity
+                        previous = json.loads(note.message)
+                        if previous.get('identity') == identity:
+                            duplicate = not note.is_read and matches_guidance_evidence(previous, record['evidence'])
+                            break
                     except (ValueError, AttributeError):
                         continue
-                    if duplicate:
-                        break
                 if not duplicate:
                     db.session.add(Notification(user_id=coordinator.id, title=title,
                         message=message, notification_type='campus_guidance', related_event_id=event_id))

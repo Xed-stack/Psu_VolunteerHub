@@ -63,6 +63,31 @@ def test_quick_reminder_native_post_and_duplicate(client,app,actors,ongoing,enab
 
 
 @pytest.mark.parametrize('enabled', [False, True])
+def test_changed_roster_reopens_task_and_allows_one_new_reminder(client, app, actors, ongoing, enabled):
+    app.config['FINDING_REVIEWS_ENABLED'] = enabled
+    sign_in(client, actors, 'director')
+
+    def send(waiting=False):
+        form = reminder_form(client, waiting)
+        assert client.post(form.attrs['action'], data=MultiDict(form_values(form))).status_code == 302
+
+    send()
+    assert not active(client, app, 'record_attendance')
+    extra = ExternalParticipant(name='Second attendee', id_number='QA81-2')
+    db.session.add(extra)
+    db.session.flush()
+    db.session.add(Registration(event_id=1, external_participant_id=extra.id, status='confirmed'))
+    db.session.commit()
+    assert active(client, app, 'record_attendance')
+    assert not active(client, app, 'record_attendance', queue_tab='waiting')
+    send()
+    assert not active(client, app, 'record_attendance')
+    send(waiting=True)
+    assert Notification.query.filter_by(notification_type='campus_guidance').count() == 2
+    assert FindingReviewEvent.query.filter_by(action='follow_up_sent').count() == (2 if enabled else 0)
+
+
+@pytest.mark.parametrize('enabled', [False, True])
 def test_annual_reminder_moves_only_that_campus_to_waiting(client, app, actors, enabled):
     app.config['FINDING_REVIEWS_ENABLED'] = enabled
     sign_in(client, actors, 'director')
@@ -79,6 +104,25 @@ def test_annual_reminder_moves_only_that_campus_to_waiting(client, app, actors, 
     assert len(active(client, app, 'no_targets', queue_tab='waiting', **scope)) == 1
     assert active(client, app, 'no_targets', campus_id=2, year=year)
     assert active(client, app, 'no_targets', campus_id=1, year=year + 1)
+
+
+def test_schedule_reminder_stays_in_its_reporting_period(client, app, actors):
+    import json
+    app.config['FINDING_REVIEWS_ENABLED'] = False
+    sign_in(client, actors, 'director')
+    Event.query.filter_by(campus_id=1).update({'lifecycle_status': 'cancelled'})
+    db.session.commit()
+    now = local_now()
+    scope = dict(year=str(now.year), period='annual', campus_id='1')
+    assert active(client, app, 'no_activities', **scope)
+    response = client.post('/director/campus-follow-up', data=dict(
+        follow_up_campus_id=1, goal_year=now.year, guidance_kind='no_activities',
+        report_scope=json.dumps({key: [value] for key, value in scope.items()})))
+    assert response.status_code == 302
+    assert not active(client, app, 'no_activities', **scope)
+    assert active(client, app, 'no_activities', queue_tab='waiting', **scope)
+    scope.update(period='quarterly', segment=str((now.month - 1) // 3 + 1))
+    assert active(client, app, 'no_activities', **scope)
 
 
 def test_quick_reminder_preserves_assessment_and_recommendation(client,app,actors,ongoing):

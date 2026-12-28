@@ -134,6 +134,9 @@ def test_journeys(app, server, via_listing, monkeypatch):
         tap(coordinator, 'Proposal reviewed', coordinator.locator('[name=proposal_reviewed]'))
         if via_listing:
             from PIL import Image
+            stale = coordinator.context.new_page()
+            stale.goto(coordinator.url)
+            expect(stale.locator('.ac-compose-form')).to_be_visible()
             cover = BytesIO()
             Image.effect_noise((1280, 720), 45).save(cover, 'PNG')
             coordinator.get_by_text('Optional activity settings', exact=True).click()
@@ -143,10 +146,23 @@ def test_journeys(app, server, via_listing, monkeypatch):
             expect(coordinator.locator('.ac-compose-form [role=alert]')).to_contain_text('valid cover image')
             coordinator.locator('[name=cover_image]').set_input_files(
                 dict(name='🌱.png', mimeType='image/png', buffer=cover.getvalue()))
-        with monkeypatch.context() as patch:
-            patch.setattr(app, 'static_folder', app.config['PRIVATE_UPLOAD_FOLDER'])
-            with coordinator.expect_response('**/hub/activities/new'):
-                tap(coordinator, 'Save and review activity')
+            with coordinator.expect_navigation():
+                coordinator.get_by_role('button', name='Save and finish later').click()
+            expect(coordinator.locator('.ac-compose-form')).to_contain_text('Saved cover: cover.png')
+            expect(coordinator.locator('[name=title]')).to_have_value(title)
+            coordinator.locator('[name=proposal_reviewed]').check()
+            from app.routes import coordinator as coordinator_routes
+            save_cover = coordinator_routes._save_event_cover
+
+            def save_test_cover(file):
+                with monkeypatch.context() as patch:
+                    patch.setattr(app, 'static_folder', app.config['PRIVATE_UPLOAD_FOLDER'])
+                    return save_cover(file)
+
+            monkeypatch.setattr(coordinator_routes, '_save_event_cover', save_test_cover)
+        with coordinator.expect_response('**/hub/activities/new') as review:
+            tap(coordinator, 'Save and review activity')
+        assert review.value.status == 200
         expect(coordinator.get_by_text('Post activity for volunteers', exact=True).first).to_be_visible()
         assert not Event.query.filter_by(title=title, lifecycle_status='approved').count()
         tap(coordinator, 'Post activity for volunteers')
@@ -156,6 +172,12 @@ def test_journeys(app, server, via_listing, monkeypatch):
         assert event.lifecycle_status == 'approved'
         if via_listing:
             assert (Path(app.config['PRIVATE_UPLOAD_FOLDER']) / event.cover_image_path).read_bytes() == cover.getvalue()
+            with stale.expect_response('**/hub/activities/new') as attempt:
+                stale.get_by_role('button', name='Save and finish later').click()
+            assert attempt.value.status == 409
+            expect(stale.locator('.ac-compose-form [role=alert]')).to_contain_text('already posted')
+            assert HubActivityLink.query.filter_by(proposal_id=proposal_id, proposal_version=1).count() == 1
+            stale.close(run_before_unload=False)
         link = HubActivityLink.query.filter_by(event_id=event.id).one()
         assert (link.proposal_id, link.proposal_version) == (proposal_id, 1)
         measure('Posting', 5)

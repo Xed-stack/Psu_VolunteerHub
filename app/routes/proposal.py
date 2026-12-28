@@ -54,6 +54,16 @@ def create_proposal(step, draft, *, compact=False):
     from app.routes.coordinator import _activity_categories, _max_event_slots
     from app.utils.audit import log_activity
     payload=deepcopy(draft.payload)
+    previous_cover = None
+    staged_cover = None
+
+    def commit_with_cover():
+        nonlocal previous_cover, staged_cover
+        db.session.commit()
+        if previous_cover:
+            remove_staged_files({'cover_image': previous_cover})
+        previous_cover = staged_cover = None
+
     record=stored_record(payload)
     errors, field_errors = [], {}
     if step>1 and not payload.get('_proposal'):
@@ -140,9 +150,9 @@ def create_proposal(step, draft, *, compact=False):
                         except ValueError as exc:
                             field_errors['cover_image'] = str(exc)
                         else:
-                            previous=payload.get('_files',{}).get('cover_image')
+                            previous_cover=payload.get('_files',{}).get('cover_image')
+                            staged_cover=metadata
                             payload['_files']=dict(payload.get('_files',{}),cover_image=metadata)
-                            if previous:remove_staged_files({'cover_image':previous})
                 if step==3 or compact:
                     payload['departments']=request.form.getlist('departments')
                     document=request.files.get('partnership_document')
@@ -152,7 +162,7 @@ def create_proposal(step, draft, *, compact=False):
                         payload['_partnership_document']=saved
                         # Keep the new file referenced before removing its predecessor.
                         draft.payload=payload
-                        db.session.commit()
+                        commit_with_cover()
                         _remove_proposal(previous)
                     if record.get('partnership_status')=='none':
                         record['agency_id']=''
@@ -179,7 +189,7 @@ def create_proposal(step, draft, *, compact=False):
                     payload['_row_counts']=counts
                     payload['proposal_record']=[json.dumps(record,ensure_ascii=False)]
                     draft.payload=payload
-                    db.session.commit()
+                    commit_with_cover()
                     return redirect(url_for('workspace.create_activity',step=step,_anchor='pr-'+table))
                 target=request.form.get('save_step',type=int)
                 if target and target not in (1,2,3,4):abort(400)
@@ -250,7 +260,7 @@ def create_proposal(step, draft, *, compact=False):
                                     link=hub_activity.create_link(event,payload,linked_proposal)
                                 log_activity('activity_created',event,{'proposal':True,'structured_proposal':1,'draft':bool(link)})
                                 db.session.delete(draft)
-                                db.session.commit()
+                                commit_with_cover()
                                 remove_staged_files(payload.get('_files',{}))
                                 _remove_proposal(payload.get('_proposal_replacement',{}).get('document'))
                                 if link:
@@ -263,7 +273,7 @@ def create_proposal(step, draft, *, compact=False):
                                 flash('Approved activity published.','success')
                                 return redirect(url_for('workspace.activity',event_id=event.id))
             draft.payload=payload
-            db.session.commit()
+            commit_with_cover()
             if not errors and not field_errors:
                 if compact:
                     flash('Posting draft saved.', 'success')
@@ -280,15 +290,23 @@ def create_proposal(step, draft, *, compact=False):
             db.session.refresh(draft)
             errors.append(str(exc))
             draft.payload=payload
-            db.session.commit()
+            commit_with_cover()
         except SQLAlchemyError:
             db.session.rollback()
+            if staged_cover:
+                remove_staged_files({'cover_image': staged_cover})
             if created_cover:
                 path=(Path(current_app.static_folder)/created_cover).resolve()
                 if path.is_relative_to((Path(current_app.static_folder)/'uploads'/'events').resolve()):
                     path.unlink(missing_ok=True)
-            db.session.refresh(draft)
-            errors.append('The activity could not be saved. Your saved draft is retained. Try again.')
+            if inspect(draft).persistent:
+                db.session.refresh(draft)
+                errors.append('The activity could not be saved. Your saved draft is retained. Try again.')
+            elif compact:
+                draft = None
+                errors.append('The activity could not be saved. Please try again.')
+            else:
+                abort(503, description='The activity could not be saved. Please try again.')
     if compact:
         from app.services.hub_activity import posting_snapshot
         from app.models.simple_hub import DepartmentProposal

@@ -1,6 +1,6 @@
 """Recommendations must be explainable, live, scoped, and safe to send."""
 import json
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -73,22 +73,28 @@ def test_primary_plus_two_and_goal_actions(app, client, decisions):
 
 
 def test_reminder_delivery_identity_links_and_scope_state(app, client):
+    from tests.test_aop_commitments import publish, submit
     coordinator = _create_user(app, role='coordinator', campus_id=1)
     other = _create_user(app, email='second@test.com', role='coordinator', campus_id=1)
     inactive = _create_user(app, email='inactive@test.com', role='coordinator', campus_id=1)
     db.session.get(User, inactive)._is_active = False
     db.session.commit()
     director = _create_user(app, email='director@test.com', role='director')
-    target(campus=1, actual=0)
+    year = date.today().year
+    _login_as(client, director)
+    goal = publish(client, year=year, start_date=f'{year}-01-01', end_date=f'{year}-12-31')
+    _login_as(client, coordinator)
+    assert submit(client, goal, 4).status_code == 302
     _login_as(client, director)
     data = post_data(calendar_year='2026', calendar_month='12', award_year='2025', category='Environment')
     response = client.post('/director/campus-follow-up', data=data)
     query = parse_qs(urlsplit(response.location).query)
-    assert query['calendar_month'] == ['12'] and query['category'] == ['Environment']
-    assert query['guidance_open'] == ['1'] and urlsplit(response.location).fragment == 'campus-guidance'
+    assert query['period'] == ['all']
+    assert urlsplit(response.location).path == '/workspace/overview'
+    assert urlsplit(response.location).fragment == 'follow-up'
     assert Notification.query.filter_by(notification_type='campus_guidance').count() == 2
     assert Notification.query.filter_by(user_id=inactive).count() == 0
-    note = Notification.query.filter_by(user_id=coordinator).one()
+    note = Notification.query.filter_by(user_id=coordinator, notification_type='campus_guidance').one()
     payload = json.loads(note.message)
     assert '0.0%' in payload['text'] and '0 of 1' in payload['text']
     client.post('/director/campus-follow-up', data=data)
@@ -137,6 +143,9 @@ def test_operational_reminder_and_resolved_condition(app, client, decisions):
     coordinator = _create_user(app, role='coordinator', campus_id=1)
     _login_as(client, _create_user(app, email='director@test.com', role='director'))
     activity = decisions['Recorded low attendance']
+    event = db.session.get(Event, activity)
+    event.end_date = event.date + timedelta(hours=1)
+    db.session.commit()
     data = post_data('missed_targets', guidance_event_id=str(activity))
     assert client.post('/director/campus-follow-up', data=data).status_code == 302
     note = Notification.query.filter_by(user_id=coordinator).one()
@@ -170,7 +179,7 @@ def test_coordinator_lookup_is_batched(app, client):
             queries.append(statement)
     sa_event.listen(db.engine, 'before_cursor_execute', capture)
     try:
-        assert client.get('/director_dash').status_code == 200
+        assert client.get('/workspace/follow-up?period=all').status_code == 200
     finally:
         sa_event.remove(db.engine, 'before_cursor_execute', capture)
     assert len([sql for sql in queries if 'DISTINCT users.campus_id' in sql]) == 1

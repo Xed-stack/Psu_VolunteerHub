@@ -73,9 +73,7 @@ def pdf(name='evidence.pdf'):
 
 
 def future_deadline():
-    year = datetime.utcnow().year
-    candidate = date(year, 12, 20)
-    return candidate if candidate > date.today() else date.today() + timedelta(days=5)
+    return date(2026, 12, 20)
 
 
 def make_proposal(app, status='submitted', version=1, receipt=None, **fields):
@@ -176,7 +174,8 @@ def test_unconfigured_reference_and_missing_commitment_are_explicit(app):
     assert db.session.get(ProposalCall, app.extra['call_id']).campus_commitment is None
 
 
-def test_proposal_return_reject_and_findings(app):
+def test_proposal_return_reject_and_findings(app, monkeypatch):
+    monkeypatch.setattr('app.routes.simple_hub.local_now', lambda: datetime(2026, 12, 15))
     proposal = make_proposal(app, receipt='return-case', uncatalogued=True)
     client = login(app.test_client(), app, 'coordinator_a')
     missing_choice = client.post(f'/hub/proposals/{proposal.id}/return', data={
