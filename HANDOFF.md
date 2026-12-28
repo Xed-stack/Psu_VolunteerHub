@@ -1,25 +1,58 @@
 # PSU Volunteer Hub — Continuation Handoff
 
-## Current handoff, 24 December 2026
+## Current handoff, 29 December 2026
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`abb3bdab`**
-with [Batch 80 regression tests and usability comparison](docs/batch-80-usability.md).
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`94e9d2b7`**
+after the Coordinator and Director fixes. The [Batch 80 comparison](docs/batch-80-usability.md)
+records the earlier usability measurements.
 Deployment was not verified. The pre-existing local `AGENTS.md` edit is unrelated.
+
+### Published Coordinator and Director fixes (`94e9d2b7`)
+
+- **Coordinator posting.** Save and review activity now reports invalid cover
+  images without losing the form. Cover filenames retain their extension even
+  when sanitizing the name removes all other characters. JPG, PNG and WebP
+  files are limited to 5 MB. Posting still requires a separate confirmation.
+- **Duplicate prevention.** Once an activity is published, its approved proposal
+  revision disappears from the preparation dropdown. Proposal and masterlist
+  views link to existing activities. The server blocks a second posting from
+  a stale tab or another draft for that revision. Existing records remain intact.
+- **Both dashboards and Tasks and reviews.** Users can show newest or oldest
+  tasks first and restore priority order. Task lists sort before pagination.
+- **Director navigation.** Home replaces the repeated masterlist shortcut with
+  explanatory text. Review remains available in Director actions. Documents and
+  Open record move focus to the selected activity. Calendar shows Prepare
+  Activity only to Coordinators.
+- **Director follow-up.** Sent reminders move from All open tasks to Waiting
+  for others. Completed reviews retain the decision history. When review
+  storage is disabled, the queue matches saved notifications to current evidence.
+
+All 79 targeted checks passed across runs, including two isolated
+[Chromium journeys](tests/qa_batch_80.py). TypeScript and the React production
+build passed. Browser checks covered invalid-image recovery, posting with a
+larger PNG, saved image contents and Director focus at 390 × 844. Annual
+reminder tests checked campus and year boundaries with review storage enabled
+and disabled. The original upload failure was not consistently reproducible.
+The full repository suite was not run.
 
 ### Recommended next steps
 
-1. **Observe older first-time users** completing the six tasks below with
+1. **Retest the original cover image** in an isolated demo with the affected
+   browser. Check saving, reopening, posting and volunteer signup. If it fails,
+   record the file type, size, response status and visible error without
+   committing the image or private data.
+2. Run `python -m pytest` and the separate Chromium commands below. Check
+   duplicate prevention with two tabs and verify that changed evidence returns
+   a waiting task to the Director for review.
+3. **Observe older first-time users** completing the six tasks below with
    isolated demo accounts. Give each person a goal without coaching them through
    the controls. Record completion, time, errors, confusing labels and requests
    for help. Include both Volunteer Home and Find activities.
-2. Repeat the journeys on a phone and with keyboard-only navigation and
+4. Repeat the journeys on a phone and with keyboard-only navigation and
    enlarged text. Check focus, wrapping and touch targets. Recheck the earlier
    44 px profile control failure in `scripts/qa_profile_settings.py`.
-3. Run the full Python suite with `python -m pytest` and run the opt-in
-   Chromium checks separately. Prioritize observed blockers and repeat the
-   affected journeys after fixes. Keep required approvals and consent intact.
 
 ### Batch 80 published — Regression and usability comparison (`abb3bdab`)
 
