@@ -36,6 +36,10 @@ def server(app):
 
 @pytest.mark.parametrize('via_listing', [False, True], ids=['home', 'full-list'])
 def test_journeys(app, server, via_listing, monkeypatch):
+    run_journeys(app, server, via_listing, monkeypatch)
+
+
+def run_journeys(app, server, via_listing, monkeypatch, audit=None, cover_format='PNG'):
     call_id, memo_id = make_call(app)
     db.session.get(ProposalCall, call_id).memorandum_id = memo_id
     db.session.commit()
@@ -56,7 +60,10 @@ def test_journeys(app, server, via_listing, monkeypatch):
         user = db.session.get(User, users[role])
         cookie = app.session_interface.get_signing_serializer(app).dumps(
             dict(_user_id=str(user.id), _fresh=True, auth_version=user.auth_version))
-        context = browser.new_context(viewport={'width': 1366, 'height': 768})
+        options = audit.options if audit else dict(viewport={'width': 1366, 'height': 768})
+        context = browser.new_context(**options)
+        if audit:
+            audit.prepare(context)
         context.add_cookies([dict(name='session', value=cookie, url=server)])
         page = context.new_page()
         page.on('pageerror', lambda exc: errors.append(str(exc)))
@@ -66,7 +73,10 @@ def test_journeys(app, server, via_listing, monkeypatch):
 
     def tap(page, label, control=None):
         target = control if control is not None else page.get_by_text(label, exact=True).filter(visible=True).first
-        target.click()
+        if audit:
+            audit.activate(page, target, label)
+        else:
+            target.click()
         page.wait_for_load_state('networkidle')
         steps.append(label)
 
@@ -93,7 +103,12 @@ def test_journeys(app, server, via_listing, monkeypatch):
         tap(director, 'Review Lingayen masterlist')
         for name, value in [('approving_authority', 'Board'), ('approval_identifier', 'QA80'),
                             ('decision_date', local_now().date().isoformat())]:
-            director.locator(f'[name={name}]').fill(value)
+            field = director.locator(f'[name={name}]')
+            if audit:
+                audit.field(director, field, name)
+            field.fill(value)
+        if audit:
+            audit.field(director, director.locator('[name=supporting_document]'), 'Approval PDF')
         director.locator('[name=supporting_document]').set_input_files(
             dict(name='approval.pdf', mimeType='application/pdf', buffer=pdf.getvalue()))
         tap(director, 'Save document and approve masterlist')
@@ -125,11 +140,17 @@ def test_journeys(app, server, via_listing, monkeypatch):
                       end_date=(start_time + timedelta(hours=1)).isoformat(timespec='minutes'),
                       slots='12', target_participants='20')
         for name, value in fields.items():
-            coordinator.locator(f'[name={name}]').fill(value)
+            field = coordinator.locator(f'[name={name}]')
+            if audit:
+                audit.field(coordinator, field, name)
+            field.fill(value)
         tap(coordinator, 'SDG', coordinator.locator('[name=sdg_ids]').nth(3))
         choices = ('category', 'participant_type', 'pr.partnership_status')
         for name in choices:
-            coordinator.locator(f'.ac-compose-form select[name="{name}"]').select_option(index=1)
+            field = coordinator.locator(f'.ac-compose-form select[name="{name}"]')
+            if audit:
+                audit.field(coordinator, field, name)
+            field.select_option(index=1)
         print('Posting fields', len(fields), 'dropdowns', len(choices))
         tap(coordinator, 'Proposal reviewed', coordinator.locator('[name=proposal_reviewed]'))
         if via_listing:
@@ -138,17 +159,18 @@ def test_journeys(app, server, via_listing, monkeypatch):
             stale.goto(coordinator.url)
             expect(stale.locator('.ac-compose-form')).to_be_visible()
             cover = BytesIO()
-            Image.effect_noise((1280, 720), 45).save(cover, 'PNG')
+            extension = 'jpg' if cover_format == 'JPEG' else cover_format.lower()
+            Image.effect_noise((1280, 720), 45).save(cover, cover_format)
             coordinator.get_by_text('Optional activity settings', exact=True).click()
             coordinator.locator('[name=cover_image]').set_input_files(
                 dict(name='bad.png', mimeType='image/png', buffer=b'not an image'))
             coordinator.get_by_role('button', name='Save and review activity').click()
             expect(coordinator.locator('.ac-compose-form [role=alert]')).to_contain_text('valid cover image')
             coordinator.locator('[name=cover_image]').set_input_files(
-                dict(name='🌱.png', mimeType='image/png', buffer=cover.getvalue()))
+                dict(name=f'🌱.{extension}', mimeType=f'image/{cover_format.lower()}', buffer=cover.getvalue()))
             with coordinator.expect_navigation():
                 coordinator.get_by_role('button', name='Save and finish later').click()
-            expect(coordinator.locator('.ac-compose-form')).to_contain_text('Saved cover: cover.png')
+            expect(coordinator.locator('.ac-compose-form')).to_contain_text(f'Saved cover: cover.{extension}')
             expect(coordinator.locator('[name=title]')).to_have_value(title)
             coordinator.locator('[name=proposal_reviewed]').check()
             from app.routes import coordinator as coordinator_routes
@@ -181,7 +203,7 @@ def test_journeys(app, server, via_listing, monkeypatch):
         link = HubActivityLink.query.filter_by(event_id=event.id).one()
         assert (link.proposal_id, link.proposal_version) == (proposal_id, 1)
         measure('Posting', 5)
-        if via_listing:
+        if via_listing and not audit:
             from app.services.hub_tracking import cycle_for
             year = cycle_for(db.session.get(ProposalCall, call_id))
             response = coordinator.request.get(
@@ -222,12 +244,18 @@ def test_journeys(app, server, via_listing, monkeypatch):
         tap(volunteer, 'Cancel my registration')
         db.session.refresh(reg)
         assert reg.status == 'confirmed'
-        tap(volunteer, 'Yes, cancel my registration')
+        with volunteer.expect_response(lambda response: response.request.method == 'POST'
+                                       and f'/registrations/{reg.id}/cancel' in response.url) as withdrawal:
+            tap(volunteer, 'Yes, cancel my registration')
+        assert withdrawal.value.status == 302
+        volunteer.wait_for_url(server + withdrawal.value.headers['location'], wait_until='networkidle')
         db.session.refresh(reg)
         assert reg.status == 'cancelled'
         logs = AuditLog.query.filter_by(actor_id=users['volunteer'], target_id=reg.id).all()
         assert {'participation_agreement_accepted', 'volunteer_withdrawn'} <= {log.action for log in logs}
         measure('Withdrawal', 2)
+        if audit:
+            audit.layout(volunteer, 'Withdrawal confirmed')
         if not via_listing:
             nda_event = Event(title='Confidential workshop', description='Check both agreements.',
                               date=start_time, end_date=start_time + timedelta(hours=1),

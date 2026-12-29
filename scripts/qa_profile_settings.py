@@ -32,7 +32,7 @@ def main():
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f'http://127.0.0.1:{server.server_port}'
-    errors, checks = [], []
+    errors, checks, short_controls = [], [], []
     try:
         with sync_playwright() as runtime:
             browser = runtime.chromium.launch(headless=True)
@@ -51,14 +51,26 @@ def main():
                     control.press('Enter')
                     assert disclosure.get_attribute('open') is not None
                     assert control.bounding_box()['height'] >= 44
+                    if section != 'password':
+                        page.keyboard.press('Tab')
+                        discard = disclosure.get_by_role('button', name='Discard Draft')
+                        assert discard.evaluate('''el => {
+                            const r = el.getBoundingClientRect();
+                            return el.matches(':focus-visible') &&
+                                el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                        }'''), (width, section)
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1'), width
-                assert page.locator('.profile-account-section').evaluate_all('''sections =>
-                    sections.every(section => [...section.querySelectorAll('input, select, button')]
-                        .filter(control => !control.hidden && control.type !== 'hidden')
-                        .every(control => control.getBoundingClientRect().height >= 44))''')
+                short = page.locator('.profile-account-section').evaluate_all('''sections =>
+                    sections.flatMap(section => [...section.querySelectorAll('input, select, button')]
+                        .filter(el => !el.hidden && el.type !== 'hidden')
+                        .filter(el => el.getBoundingClientRect().height < 44)
+                        .map(el => [el.id || el.innerText, el.getBoundingClientRect().height]))''')
+                if short:
+                    print('Controls below 44px:', width, short, flush=True)
+                    short_controls.append((width, short))
                 assert page.locator('#account-current_password').get_attribute('autocomplete') == 'current-password'
                 assert page.locator('#account-new_password').get_attribute('autocomplete') == 'new-password'
-                page.get_by_role('button', name='Show new password', exact=True).click()
+                page.get_by_role('button', name='Show New Password', exact=True).click()
                 assert page.locator('#account-new_password').get_attribute('type') == 'text'
                 if width in (1440, 390):
                     page.evaluate('document.activeElement.blur(); window.scrollTo(0, 0)')
@@ -73,7 +85,7 @@ def main():
             assert page.locator('#account-college_affiliation').input_value() == ''
             page.locator('#account-college_affiliation').select_option(college)
             with page.expect_navigation():
-                page.get_by_role('button', name='Save campus', exact=True).click()
+                page.get_by_role('button', name='Save Campus', exact=True).click()
             assert page.locator('#change-campus').get_attribute('open') is not None
             with app.app_context():
                 assert db.session.get(User, identity).campus_id == int(campus_id)
@@ -82,24 +94,26 @@ def main():
             page.locator('#account-new_password').fill('UpdatedPassword2!')
             page.locator('#account-password_confirmation').fill('UpdatedPassword2!')
             with page.expect_navigation():
-                page.get_by_role('button', name='Change password', exact=True).click()
+                page.get_by_role('button', name='Change Password', exact=True).click()
             assert page.locator('[data-profile-errors]').evaluate('(el) => el===document.activeElement')
             assert page.locator('#change-password').get_attribute('open') is not None
             assert page.locator('#account-current_password').input_value() == ''
             page.locator('#change-name summary').click()
             page.locator('#account-name').fill('Unsaved name')
-            page.locator('input[name="interests"]').first.click()
+            page.locator('#account-current_password').fill('UnsavedPassword1!')
             dialogs = []
             def cancel(dialog):
                 dialogs.append(dialog.type)
                 dialog.dismiss()
             page.on('dialog', cancel)
-            page.get_by_role('button', name='Save name', exact=True).click()
+            with page.expect_event('dialog', timeout=5000):
+                page.get_by_role('button', name='Save Name', exact=True).click()
             page.wait_for_function('!document.querySelector("#change-name form").hasAttribute("aria-busy")')
             assert dialogs == ['beforeunload']
             with app.app_context():
                 assert db.session.get(User, identity).name != 'Unsaved name'
-            page.get_by_role('button', name='Save name', exact=True).click()
+            with page.expect_event('dialog', timeout=5000):
+                page.get_by_role('button', name='Save Name', exact=True).click()
             assert len(dialogs) == 2
             page.remove_listener('dialog', cancel)
             page.once('dialog', lambda dialog: dialog.accept())
@@ -112,6 +126,7 @@ def main():
             native.close()
             browser.close()
         assert not errors, errors
+        assert not short_controls, short_controls
         print(json.dumps(dict(checks=checks, campus_save=True, inline_errors=True,
                              unsaved_guard=True, page_errors=errors), indent=2))
     finally:

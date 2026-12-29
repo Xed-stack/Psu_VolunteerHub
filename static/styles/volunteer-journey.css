@@ -89,6 +89,7 @@ body.role-page--volunteer, body.public-page, body.auth-page {
 .v-updates li { padding-block: 10px; }
 .v-tabs { justify-content: flex-start; border-bottom: 1px solid var(--v-line); margin-block: 12px 18px; gap: 4px; }
 .v-tabs a { padding: 12px; min-height: 44px; font-weight: 600; }
+.profile-account-section .draft-status button { min-block-size: 44px; min-inline-size: 44px; }
 .v-tabs a[aria-current], .profile-section-nav a[aria-current] { border-bottom: 3px solid #f8bd18; color: var(--v-ink); }
 .v-columns .calendar-day { min-width: 0; min-height: 62px; }
 .v-columns .calendar-entry { white-space: normal; overflow-wrap: anywhere; }
