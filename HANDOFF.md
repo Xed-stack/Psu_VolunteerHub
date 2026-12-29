@@ -4,30 +4,48 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`9d40c75d`**.
-Batch 81.1 resolved all 278 cases carried forward from Batch 81. The local
-`tmp/tests/batch81/remaining.csv` is now a historical inventory.
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`566aa4ca`**.
+The [Batch 82 usability report](docs/batch-82-usability.md) records the
+automated results. Sessions with older users and physical phone checks remain open.
 Deployment was not verified. The pre-existing local `AGENTS.md` edit is unrelated.
 
-### Recommended next step — Batch 82 usability and accessibility checks
+### Recommended next step — Batch 83 first-time user and physical phone checks
 
-1. **Retest the original cover image** in an isolated demo with the affected
-   browser. Check saving, reopening, posting and volunteer signup. If it fails,
-   record the file type, size, response status and visible error without
-   committing the image or private data.
-2. **Observe older first-time users** completing the six tasks in the
-   [Batch 80 comparison](docs/batch-80-usability.md) with
-   isolated demo accounts. Give each person a goal without coaching them through
-   the controls. Record completion, time, errors, confusing labels and requests
-   for help. Include both Volunteer Home and Find activities.
-3. Repeat the journeys on a phone and with keyboard-only navigation and
-   enlarged text. Check focus, wrapping and touch targets. Recheck the earlier
-   44 px profile control failure in `scripts/qa_profile_settings.py`.
-4. Compare the observations with Batch 80. Prioritize steps where users
-   could not finish independently, then retest those steps after any changes.
+1. Observe older first-time users attempting the six tasks with isolated demo
+   accounts. Give each person a goal without naming the controls. Alternate
+   between Volunteer Home and Find activities. Use the
+   [session table](docs/batch-82-usability.md#recommended-next-checks-with-people)
+   to record unaided completion, time, errors, confusing labels and requests for help.
+2. Check how Coordinators and Directors reach their first masterlist action.
+   The scripted desktop route took 22 forward Tab presses from each overview.
+   Look for shorter existing routes before changing focus order or adding shortcuts.
+3. Repeat on a physical phone at the participant's preferred text size. Check
+   wrapping, touch targets and whether fixed navigation obscures focused controls.
+4. Prioritize tasks people cannot finish independently. Retest any changes
+   against the [Batch 80 comparison](docs/batch-80-usability.md) and Batch 82 checks.
    Preserve the [standing requirements](#standing-requirements-for-every-batch).
 
+### Batch 82 published — Usability and accessibility (`566aa4ca`)
+
+- **Profile.** Both Discard Draft buttons were 20 CSS pixels high. They now
+  have a minimum target of 44 × 44 CSS pixels. The [profile check](scripts/qa_profile_settings.py)
+  passed at widths of 320, 390, 768, 900 and 1,440 pixels, including keyboard
+  focus, unobstructed button centers and no page-wide horizontal scrolling.
+- **Workflow checks.** All five [accessibility journeys](tests/qa_batch_82.py),
+  both [desktop journeys](tests/qa_batch_80.py) and 72 focused regression tests
+  passed. Chromium covered emulated touch, keyboard navigation, simulated 200%
+  zoom and a 200% root font size. The six tasks still took 17 actions from
+  Volunteer Home or 18 through Find activities. These counts exclude data
+  entry and Tab presses. The full Python suite was last verified in Batch 81.1.
+- **Cover uploads.** Generated PNG, JPEG and WebP covers passed invalid-file
+  recovery, draft reopening, posting, duplicate prevention and volunteer signup.
+  The original image is unavailable. If the issue recurs, record the browser,
+  file type and size, response status and visible error. Keep private data out of Git.
+
 ### Batch 81.1 published — Regression fixes (`9d40c75d`)
+
+Batch 81.1 resolved all 278 cases carried forward from Batch 81. The local
+`tmp/tests/batch81/remaining.csv` is now a historical inventory.
 
 - **Home and reporting.** Director and Coordinator Home reuse analytics and
   group attendance, evidence and activity reference lookups. Coordinator Home
