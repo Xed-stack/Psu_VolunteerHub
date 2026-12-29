@@ -13,8 +13,8 @@ def test_operational_tables_keep_visible_mobile_labels():
     templates = {
         'coordinator/Coordinator_dash.html': ('data-label="Activity"', 'data-label="Actions"'),
         'coordinator/attendance_MnGmt.html': ('data-label="Volunteer"', 'data-label="Status"'),
-        'admin/Admin_mngmt_dash.html': ('data-label="User"', 'data-label="Actions"'),
-        'volunteer/Volunteer_Profile.html': ('data-label="Activity"', 'data-label="Certificate"'),
+        'admin/Admin_mngmt_dash.html': ('data-label="User"', 'data-label="Record"'),
+        'workspace/partner.html': ('data-label="Reference"', 'data-label="Details"'),
     }
 
     for path, labels in templates.items():
@@ -22,14 +22,15 @@ def test_operational_tables_keep_visible_mobile_labels():
         assert 'table-scroll--record' in content
         assert 'data-table--record' in content
         assert all(label in content for label in labels)
-        assert '<th scope="col">' in content
+        assert '<thead>' in content and '<th' in content
+        for label in labels:
+            assert '>' + label.split('"')[1] + '</th>' in content
 
 
 def test_report_tables_keep_scroll_guidance_and_semantics():
     templates = (
         'coordinator/coordinator_analytics.html',
         'director/Director_impact_anlaytics_dash.html',
-        'admin/Admin_mngmt_dash.html',
         'admin/policy_management.html',
         'admin/terms_management.html',
     )

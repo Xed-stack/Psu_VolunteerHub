@@ -215,7 +215,10 @@ def test_multiple_activities_per_proposal(app):
     assert client.post('/hub/activities/new', data={'proposal_id': proposal.id}).status_code == 409
     api = f'/api/v1/workspaces/activities?year={tracking.cycle_for(proposal.call)}'
     assert not client.get(api).json['start']['proposals']
-    record = client.get(api + f'&record={second.event_id}').json['selected']
+    detail = client.get('/api/v1/workspaces/activities', query_string={
+        'year': second.event.date.year, 'record': second.event_id})
+    assert detail.status_code == 200
+    record = detail.json['selected']
     assert not record['workflow']['publish_url']
     assert 'already posted' in record['workflow']['publish_blockers'][0]
     assert client.get(api + f'&compose={proposal.id}').status_code == 404

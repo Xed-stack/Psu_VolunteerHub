@@ -1,6 +1,5 @@
 """Summary-to-detail navigation must preserve the filtered report evidence."""
 from datetime import datetime
-import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -18,26 +17,20 @@ from tests.test_app import app, client, _create_user, _login_as
 ])
 def test_analytics_groups_hide_details_but_keep_the_overview(app, client, role, path):
     _login_as(client, _create_user(app, role=role, campus_id=1))
-    response = client.get(path)
-    assert response.status_code == 200
-    page = parse_html(response.get_data(as_text=True))
-    groups = [page.one('details', id=key) for key in (
-        'participation-breakdowns', 'detailed-report', 'supporting-insights')]
-    for group in groups:
-        assert 'open' not in group.attrs
-        assert not group.all('details', **{'class': 'secondary-workspace'})
-        assert 'Participation Outcomes' not in group.text
-        assert 'Apply Filters' not in group.text
-        assert 'Export CSV' not in group.text
-    assert groups[0].one('div', id='engagementChart')
-    assert groups[1].one('section', id='decision-records')
-    assert 'How these numbers are counted' not in page.text
-    assert 'Attendance Rate' in page.text
-    assert 'Back to Dashboard' in page.text
-    assert 'Data Scope:' in page.text
-    if role in ('director', 'admin'):
-        assert page.one('section', id='filters')
-        assert 'Export CSV' in page.text
+    response = client.get(path, follow_redirects=True)
+    assert response.status_code == 200 and response.request.path == '/workspace/reports/results'
+    page = parse_html(response.text)
+    views = page.one('nav', **{'aria-label': 'Report Views'})
+    assert views.one('a', **{'aria-current': 'page'}).text == 'Summary'
+    assert not page.all('table', **{'class': 'activity-report-table'})
+    assert not page.all('table', **{'class': 'participation-report-table'})
+    assert page.one('nav', **{'aria-label': 'Report Exports'})
+    comparison = page.one('section', id='campus-comparison')
+    if role == 'coordinator':
+        assert 'Lingayen' in comparison.text and 'Urdaneta' not in comparison.text
+    for link, table in zip(views.all('a')[1:], ['activity-report-table', 'participation-report-table'], strict=True):
+        detail = parse_html(client.get(link.attrs['href']).text)
+        assert detail.one('table', **{'class': table})
 
 
 @pytest.mark.parametrize('path,query', [
@@ -49,27 +42,31 @@ def test_analytics_groups_hide_details_but_keep_the_overview(app, client, role, 
 def test_targeted_report_requests_reveal_the_report(app, client, path, query):
     role = 'coordinator' if path.startswith('/coordinator') else 'director'
     _login_as(client, _create_user(app, role=role, campus_id=1))
-    response = client.get(path + query)
+    if query == '?page=2':
+        for index in range(26):
+            db.session.add(Event(title=f'Page record {index}', description='Report fixture',
+                                 date=datetime.now(), campus_id=1))
+        db.session.commit()
+    response = client.get(path + query + '&view=activities&period=all', follow_redirects=True)
     assert response.status_code == 200
-    page = parse_html(response.get_data(as_text=True))
-    assert 'open' in page.one('details', id='detailed-report').attrs
-    assert 'open' not in page.one('details', id='participation-breakdowns').attrs
+    page = parse_html(response.text)
+    assert page.one('table', **{'class': 'activity-report-table'})
+    assert page.one('nav', **{'aria-label': 'Report Views'}).one(
+        'a', **{'aria-current': 'page'}).text == 'Activity Records'
+    for key, values in parse_qs(query[1:]).items():
+        assert response.request.args.getlist(key) == values
 
 
 def test_director_dashboard_links_to_the_analytics_campus_chart(app, client):
     _login_as(client, _create_user(app, role='director', campus_id=1))
-    page = parse_html(client.get('/director_dash?period=all').get_data(as_text=True))
-    comparison = page.one('section', id='cross-campus-comparison')
-    assert comparison.one('section', id='filters')
-    assert not page.all('div', **{'data-chart': 'grouped'})
-    page = parse_html(client.get('/analytics?period=all').get_data(as_text=True))
-    group = page.one('details', id='participation-breakdowns')
-    data = json.loads(group.one('script', id='campusComparison-data').text)
-    table = group.one('table', **{'class': 'data-table campus-chart-values'})
-    rows = table.one('tbody').all('tr')
-    assert [row.one('th', scope='row').text for row in rows] == data['labels']
-    assert [[int(cell.text) for cell in row.all('td')] for row in rows] == list(
-        map(list, zip(data['primary'], data['secondary'])))
+    page = parse_html(client.get('/director_dash?period=all', follow_redirects=True).text)
+    link = next(a for a in page.all('a') if a.text == 'Open Report')
+    assert parse_qs(urlsplit(link.attrs['href']).query)['period'] == ['all']
+    report = parse_html(client.get(link.attrs['href']).text)
+    comparison = report.one('section', id='campus-comparison')
+    options = comparison.one('form', id='comparison-options').all('input', name='campus')
+    assert len(options) == 9
+    assert 'Lingayen' in comparison.text
 
 
 @pytest.mark.parametrize('primary,secondary', [([], []), ([0], [0]), ([1], [0]), ([3], [3]), ([12000], [11000])])
@@ -77,7 +74,7 @@ def test_campus_values_are_readable_without_javascript(app, primary, secondary):
     data = dict(labels=['Long Campus Name'] if primary else [], primary=primary, secondary=secondary)
     with app.test_request_context():
         markup = render_template_string(
-            "{% from 'partials/dashboard_ui.html' import chart %}"
+            "{% from 'partials/dashboard_ui.html' import chart with context %}"
             "{{ chart('Campus participation', 'Recorded counts', 'All dates', 'campus', data, 'grouped') }}",
             data=data)
     page = parse_html(markup)
@@ -91,16 +88,17 @@ def test_campus_values_are_readable_without_javascript(app, primary, secondary):
 
 
 def test_report_pagination_keeps_scope_and_targets_the_expanded_report(app, client):
-    for index in range(12):
+    for index in range(26):
         db.session.add(Event(title=f'Grouped report {index}', description='Test record',
                              date=datetime.now(), campus_id=1, category='Environment'))
     db.session.commit()
     _login_as(client, _create_user(app, role='director', campus_id=1))
     page = parse_html(client.get(
-        '/analytics?period=all&activity_name=Grouped&campus=1').get_data(as_text=True))
-    links = page.one('nav', **{'aria-label': 'Live Activity Report Pages'}).all('a')
+        '/analytics?period=all&activity_name=Grouped&campus=1&view=activities', follow_redirects=True).get_data(as_text=True))
+    links = page.one('nav', **{'aria-label': 'Report Pages'}).all('a')
+    assert len(links) == 1
     for link in links:
         url = urlsplit(link.attrs['href'])
         query = parse_qs(url.query)
-        assert url.fragment == 'decision-records'
+        assert query['page'] == ['2'] and query['view'] == ['activities']
         assert query['activity_name'] == ['Grouped'] and query['campus'] == ['1']

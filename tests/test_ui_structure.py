@@ -50,7 +50,7 @@ def test_director_menu_has_no_admin_only_items():
     # User Management/Settings items.
     assert "current_user.role == 'admin'" not in sidebar
     staff_navigation = sidebar.split("{% else %}", 1)[1]
-    assert "workspace.management" in staff_navigation
+    assert "admin.admin_dash" in staff_navigation
     assert "User Management" not in staff_navigation
     assert "Settings" not in staff_navigation
 
@@ -62,7 +62,7 @@ def test_staff_navigation_preserves_director_analytics_access():
     staff_navigation = sidebar.split("{% else %}", 1)[1]
     assert "Analytics" in staff_navigation
     assert "workspaces.reports" in staff_navigation
-    assert "workspace.reports" in staff_navigation
+    assert "Reports & Analytics" in staff_navigation
 
 
 def test_mobile_sidebar_has_a_labeled_logout_action():

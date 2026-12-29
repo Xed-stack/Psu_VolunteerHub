@@ -20,7 +20,8 @@ def test_reports_primary_more_count_and_inactive_period_fields(client,app,actors
     assert page.one('section',id='campus-comparison').all('select',name='campus_mode')
     assert not more.all('input',name='activity_name')
     assert 'data-period-inactive' in next(label for label in form.all('label') if 'data-period-segment' in label.attrs).attrs
-    assert form_values(form)['campus'] == ['1','2']
+    assert 'campus' not in form_values(form)
+    assert form_values(page.one('form',id='comparison-options'))['campus'] == ['1','2']
     assert form_values(form)['category'] == ['No such category']
     assert len(form.all('button')) == 1
 
@@ -43,7 +44,8 @@ def test_specialist_alias_clear_and_reset_preserve_other_filters(client,actors):
     form=form_with_control(page,'period',tags=('select',));values=form_values(form)
     assert values['activity_name']==['100%_'] and values['affiliation']==['Mixed Affiliation']
     assert 'q' not in values and 'college_affiliation' not in values
-    assert values['campus']==['1','2'] and 'page' not in values
+    assert 'campus' not in values and 'page' not in values
+    assert form_values(page.one('form',id='comparison-options'))['campus'] == ['1','2']
     assert '2 Active' in form.text
     chip=next(a for a in page.all('a') if a.attrs.get('aria-label','').startswith('Remove Search:'))
     query=parse_qs(urlsplit(chip.attrs['href']).query)
@@ -64,13 +66,18 @@ def test_coordinator_scope_and_authored_case_stay_unchanged(client,app,actors):
     assert Event.query.first().title=='aUTHORED title in PSU 100%_'
 
 
-def test_other_more_forms_and_historical_year_range_preservation(client,actors):
+def test_other_more_forms_and_historical_year_range_preservation(client,actors,monkeypatch):
+    monkeypatch.setattr('app.ui.staff_vite_entry', lambda source: None)
     sign_in(client,actors,'director')
     for path,primary,secondary in [('/workspace/activities','q','category'),('/admin_dash','search','role'),
             ('/workspace/reports/historical?year=2025&start_year=2020&end_year=2026','year','start_year'),
-            ('/annual-goals','year','program')]:
+            ('/annual-goals?history=1','year','program')]:
         response=client.get(path);assert response.status_code==200
-        form=form_with_control(parse_html(response.get_data(as_text=True)),primary)
+        page = parse_html(response.get_data(as_text=True))
+        forms = [f for f in page.all('form') if f.all('input', name=primary) or f.all('select', name=primary)]
+        if path == '/workspace/activities':
+            assert any(f.all('select', name=secondary) and not f.all('details') for f in forms)
+        form, = [f for f in forms if f.all('details')]
         more=form.one('details',**{'class':'filter-more'})
         assert more.all('input',name=secondary) or more.all('select',name=secondary)
         if 'historical' in path:
@@ -93,4 +100,4 @@ def test_newspaper_case_and_sentence_copy(client,actors):
     g.pop('_login_user',None)
     with client.session_transaction() as session:session.clear()
     public=client.get('/auth/login').get_data(as_text=True)
-    assert '>Sign In</button>' in public and 'Registered Email' not in public
+    assert 'Sign In' in parse_html(public).one('button', **{'class':'button button--primary button--block login-card__submit'}).text and 'Registered Email' not in public

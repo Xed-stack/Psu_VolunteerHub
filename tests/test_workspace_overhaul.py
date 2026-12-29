@@ -120,6 +120,10 @@ def test_legacy_proposal_extract_resume_and_publish(client, app, actors):
     assert client.post('/workspace/create/2', data=details).status_code == 302
     assert client.post('/workspace/create/3', data={'participant_type': 'Students'}).status_code == 302
     assert client.get('/workspace/create/4').status_code == 200
+    assert client.post('/workspace/create/4').status_code == 200
+    assert Event.query.filter_by(title='Campus learning day').first() is None
+    from tests.test_proposal_record import link_confirmed_proposal
+    link_confirmed_proposal(FormDraft.query.filter_by(user_id=actors['coordinator'], key='activity:new').one())
     response = client.post('/workspace/create/4')
     assert response.status_code == 302, response.data[:1000]
     with app.app_context():
@@ -154,7 +158,7 @@ def test_attendance_window_server_and_external(client, app, actors, phase):
         db.session.commit()
         reg_id = reg.id
         assert attendance_open(event) == (phase == 'ongoing')
-    response = client.post('/attendance', data={'event_id':'1','registration_id':str(reg_id),'status':'present'})
+    response = client.post('/attendance', data={'event_id':'1','registration_id':str(reg_id),'status':'present','original_status':''})
     assert response.status_code == 302
     with app.app_context():
         assert Attendance.query.filter_by(registration_id=reg_id).count() == (1 if phase == 'ongoing' else 0)
@@ -236,13 +240,15 @@ def test_external_existing_attendance_edit_is_time_locked(client, app, actors):
     with app.app_context():
         reg = Registration.query.filter_by(event_id=1).one()
         reg_id = reg.id
-    response = client.post('/workspace/activities/1/external',data={'action':'attendance','registration_id':str(reg_id),'status':'absent'})
+    response = client.post('/workspace/activities/1/external',data={'action':'attendance','registration_id':str(reg_id),'status':'absent','original_status':'present'})
     assert response.status_code == 302
     with app.app_context():
         assert db.session.get(Registration,reg_id).attendance_record.status == 'absent'
-        db.session.get(Event,1).end_date = local_now()-timedelta(minutes=1)
+        event = db.session.get(Event, 1)
+        event.end_date = local_now() - timedelta(days=1)
+        event.date = event.end_date - timedelta(hours=1)
         db.session.commit()
-    assert client.post('/workspace/activities/1/external',data={'action':'attendance','registration_id':str(reg_id),'status':'present'}).status_code == 409
+    assert client.post('/workspace/activities/1/external',data={'action':'attendance','registration_id':str(reg_id),'status':'present','original_status':''}).status_code == 409
 
 
 def test_confirmation_required_for_user_import(client, app, actors):

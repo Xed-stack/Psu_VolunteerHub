@@ -59,3 +59,11 @@ def hub(tmp_path):
         (folder / 'evidence.pdf').write_bytes(b'%PDF-1.4 consolidated e2e')
         app.extra = dict(users=users, campuses=campuses, unit_id=unit.id)
         yield app
+
+
+@pytest.fixture
+def server_activity_pages(monkeypatch):
+    """Exercise the supported server-rendered activity pages without a client bundle."""
+    from app import ui
+    entry = ui.vite_entry
+    monkeypatch.setattr(ui, 'vite_entry', lambda name: None if name == 'ui/activities/main.tsx' else entry(name))

@@ -553,7 +553,7 @@ class TestPhaseOnePublicExperience:
             ])
             db.session.commit()
         _login_as(client, user_id)
-        body = client.get('/coordinator_dash').get_data(as_text=True)
+        body = client.get('/coordinator_dash?period=all', follow_redirects=True).get_data(as_text=True)
         assert 'Upcoming scope check' in body
         assert 'Past scope check' not in body
 
@@ -564,14 +564,14 @@ class TestPhaseOnePublicExperience:
         user_id = _create_user(app, email=f'dates-{role}@test.com', role=role, campus_id=1)
         _login_as(client, user_id)
         response = client.get(path + '?start_date=2026-10-18&end_date=2020-01-01', follow_redirects=True)
-        assert response.status_code == 200
-        assert 'Use valid report dates' in response.get_data(as_text=True)
+        assert response.status_code == 400
+        assert 'complete that request' in response.get_data(as_text=True)
 
     @pytest.mark.parametrize('role,path', [
         ('volunteer', '/volunteer_dash'),
-        ('coordinator', '/coordinator_dash'),
-        ('director', '/director_dash'),
-        ('admin', '/admin_dash'),
+        ('coordinator', '/workspace/overview'),
+        ('director', '/workspace/overview'),
+        ('admin', '/workspace/overview'),
     ])
     def test_first_dashboard_starts_its_role_guide(self, client, app, role, path):
         user_id = _create_user(app, email=f'tour-{role}@test.com', role=role, campus_id=1)
@@ -589,9 +589,9 @@ class TestPhaseOnePublicExperience:
         body = response.get_data(as_text=True)
 
         assert response.status_code == 200
-        assert 'Serve with purpose.' in body
-        assert 'Featured opportunities' in body
-        assert 'Institutional record' in body
+        assert 'Your campus. Your community. Your contribution.' in body
+        assert 'Upcoming Campus Activities' in body
+        assert 'Volunteerism Results' in body
         assert '/historical-activities' in body
         assert '/help' in body
 
@@ -600,9 +600,9 @@ class TestPhaseOnePublicExperience:
         pytest.param(-2, -1, True, id='ended'),
         pytest.param(-2, 0, True, id='ends-now'),
         pytest.param(1, 2, False, id='upcoming'),
-        pytest.param(-1, None, True, id='legacy-past-start'),
+        pytest.param(-1, None, False, id='legacy-past-start'),
         pytest.param(1, None, False, id='legacy-future-start'),
-        pytest.param(0, None, True, id='legacy-starts-now'),
+        pytest.param(0, None, False, id='legacy-starts-now'),
     ])
     def test_home_completed_activities_use_effective_end_time(
             self, client, app, monkeypatch, start_hours, end_hours, completed):
@@ -615,22 +615,19 @@ class TestPhaseOnePublicExperience:
                 slots=10, campus_id=1))
             db.session.commit()
 
-        class FrozenDatetime(datetime):
-            @classmethod
-            def now(cls):
-                return now
-
-        monkeypatch.setattr('datetime.datetime', FrozenDatetime)
+        monkeypatch.setattr('app.services.activity_workflow.local_now', lambda: now)
         response = client.get('/')
         assert response.status_code == 200
         body = response.get_data(as_text=True)
-        stories = re.findall(r'<article class="story-card">.*?<h3>(.*?)</h3>', body, re.S)
+        stories = [h.text for h in parse_html(body).one(
+            'section', **{'aria-labelledby': 'stories-title'}).all('h3')]
         assert ('Schedule boundary activity' in stories) == completed
-        featured = re.findall(r'<article class="featured-card">.*?<h3>(.*?)</h3>', body, re.S)
-        assert not (completed and 'Schedule boundary activity' in featured)
+        featured = [h.text for h in parse_html(body).one(
+            'section', **{'aria-labelledby': 'upcoming-title'}).all('h3')]
+        assert ('Schedule boundary activity' in featured) == (start_hours > 0)
         if not completed:
             assert not stories
-            assert 'Completed activities will appear here' in body
+            assert 'Completed activity highlights will appear' in body
 
     def test_home_completed_stories_show_latest_three_finishes(self, client, app):
         now = datetime.now()
@@ -649,7 +646,8 @@ class TestPhaseOnePublicExperience:
                     slots=10, campus_id=1))
             db.session.commit()
         body = client.get('/').get_data(as_text=True)
-        stories = re.findall(r'<article class="story-card">.*?<h3>(.*?)</h3>', body, re.S)
+        stories = [h.text for h in parse_html(body).one(
+            'section', **{'aria-labelledby': 'stories-title'}).all('h3')]
         assert stories == ['Latest finish', 'Same finish, later record', 'Long-running activity']
 
     def test_historical_activity_directory_renders(self, client):
@@ -657,7 +655,7 @@ class TestPhaseOnePublicExperience:
         body = response.get_data(as_text=True)
 
         assert response.status_code == 200
-        assert 'Volunteer activities, CY 2020–2025' in body
+        assert 'Volunteer Activities, CY 2020–2025' in body
         assert 'aggregate records' in body
 
     def test_help_guide_explains_recommendations(self, client):
@@ -665,8 +663,8 @@ class TestPhaseOnePublicExperience:
         body = response.get_data(as_text=True)
 
         assert response.status_code == 200
-        assert 'How to use the Volunteer Hub' in body
-        assert 'cosine similarity' in body
+        assert 'How to use the Hub' in body
+        assert 'Quick Tasks' in body and 'Getting Started' in body
 
     def test_help_guide_shows_the_signed_in_users_dashboard_link(self, client, app):
         user_id = _create_user(
@@ -675,10 +673,9 @@ class TestPhaseOnePublicExperience:
 
         body = client.get('/help').get_data(as_text=True)
 
-        assert 'href="/dashboard"' in body
-        assert '>Dashboard</a>' in body
-        assert 'Use your dashboard' in body
-        assert 'Open dashboard' in body
+        assert 'href="/workspaces/home"' in body
+        assert 'data-screen="help"' in body
+        assert 'data-api-url="/api/v1/workspaces/staff/help"' in body
         assert 'href="/auth/login"' not in body
         assert 'href="/auth/interests"' not in body
         assert 'Create an account' not in body
@@ -706,10 +703,10 @@ class TestPhaseOnePublicExperience:
             db.session.commit()
         _login_as(client, user_id)
 
-        body = client.get('/coordinator_dash?tour=1').get_data(as_text=True)
+        body = client.get('/coordinator_dash?tour=1', follow_redirects=True).get_data(as_text=True)
         assert 'data-tour-first-use="false"' in body
         assert 'data-tour-replay="true"' in body
-        assert 'data-tour-id="activity-workspace"' in body
+        assert 'data-tour-id="overview-scope"' in body
         with app.app_context():
             assert db.session.get(User, user_id).first_use_guide_dismissed_at == dismissed_at
 
@@ -722,72 +719,63 @@ class TestPhaseOnePublicExperience:
         coordinator_id = _create_user(
             app, email='tips-coordinator@test.com', role='coordinator', campus_id=1)
         _login_as(client, coordinator_id)
-        coordinator_body = client.get('/coordinator_dash').get_data(as_text=True)
+        coordinator_body = client.get('/coordinator_analytics', follow_redirects=True).text
         assert 'class="info-tip"' in coordinator_body
         assert 'How these numbers are counted' not in coordinator_body
 
     def test_director_analytics_renders_info_tips(self, client, app):
         director_id = _create_user(app, email='tips-director@test.com', role='director', campus_id=1)
         _login_as(client, director_id)
-        director_body = client.get('/analytics').get_data(as_text=True)
+        director_body = client.get('/analytics', follow_redirects=True).text
         assert 'class="info-tip"' in director_body
-        assert 'About Live Activity Report' in director_body
+        assert 'About Conducted Activities' in director_body
 
     def test_director_analytics_separates_live_and_historical_views(self, client, app):
         director_id = _create_user(
             app, email='analytics-views@test.com', role='director', campus_id=1)
         _login_as(client, director_id)
 
-        live = client.get('/analytics?view=live').get_data(as_text=True)
-        historical = client.get('/analytics?view=historical').get_data(as_text=True)
-        invalid = client.get('/analytics?view=unsupported').get_data(as_text=True)
-
-        assert 'analytics-view-switcher' in live
-        assert 'Live Activity Report' in live
-        assert 'Historical Activities' not in live
-        assert 'Historical Activities' in historical
-        assert 'Live Activity Report' not in historical
-        assert 'Role Demographics' not in historical
-        assert 'Live Activity Report' in invalid
+        live = client.get('/analytics?view=live', follow_redirects=True)
+        historical = client.get('/analytics?view=historical', follow_redirects=True)
+        invalid = client.get('/analytics?view=unsupported', follow_redirects=True)
+        assert live.request.path == invalid.request.path == '/workspace/reports/results'
+        assert 'Activity Accomplishments' in live.text and 'Activity Accomplishments' in invalid.text
+        assert historical.request.path == '/workspace/reports/historical'
+        assert 'Historical Source Records' in historical.text and 'Report Views' not in historical.text
 
     def test_director_dashboard_keeps_advanced_filters_out_of_the_primary_scope(self, client, app):
         director_id = _create_user(
             app, email='analytics-filters@test.com', role='director', campus_id=1)
         _login_as(client, director_id)
 
-        default = client.get('/director_dash').get_data(as_text=True)
-        advanced = client.get(
-            '/director_dash?sex=female&campus_mode=include&campus=1'
-        ).get_data(as_text=True)
-        csv_href = re.search(
-            r'href="([^"]*/reports/university\.csv[^"]*)"', advanced).group(1)
-
-        assert 'Filters and Reports' in default
-        assert '<details class="analytics-advanced-filters">' in default
-        assert 'More Filters (Active)' not in default
-        assert '<details class="analytics-advanced-filters" open>' in advanced
-        assert 'More Filters (Active)' in advanced
-        assert parse_qs(urlsplit(csv_href).query)['sex'] == ['female']
+        page = parse_html(client.get('/director_dash?period=all', follow_redirects=True).text)
+        scope = page.one('section', **{'aria-label': 'Overview Scope'})
+        assert not scope.all('select', name='sex')
+        link = next(a for a in scope.all('a') if a.text == 'Advanced Filters in Reports')
+        report = parse_html(client.get(link.attrs['href'] + '&sex=female&campus_mode=include&campus=1').text)
+        assert 'selected' in report.one('select', name='sex').one('option', value='female').attrs
+        for export in report.one('nav', **{'aria-label': 'Report Exports'}).all('a'):
+            args = parse_qs(urlsplit(export.attrs['href']).query)
+            assert args['sex'] == ['female'] and args['campus'] == ['1']
 
     def test_coordinator_analytics_uses_title_case_filter_heading(self, client, app):
         coordinator_id = _create_user(
             app, email='coordinator-filters@test.com', role='coordinator', campus_id=1)
         _login_as(client, coordinator_id)
 
-        body = client.get('/coordinator_analytics').get_data(as_text=True)
-
-        assert '<h2 id="filter-heading">Filters and Reports</h2>' in body
+        page = parse_html(client.get('/coordinator_analytics', follow_redirects=True).text)
+        assert page.one('h1').text == 'Activity Accomplishments'
+        assert 'Apply Filters' in page.one('form', **{'class': 'filter-form'}).text
 
     def test_coordinator_dashboard_prioritizes_attention_before_evidence(self, client, app):
         coordinator_id = _create_user(
             app, email='dashboard-priority@test.com', role='coordinator', campus_id=1)
         _login_as(client, coordinator_id)
 
-        body = client.get('/coordinator_dash').get_data(as_text=True)
-        assert body.index('Needs Attention') < body.index('Performance Overview')
-        assert body.index('Performance Overview') < body.index('Manage Activities')
+        body = client.get('/coordinator_dash', follow_redirects=True).text
+        assert body.index('Needs Attention') < body.index('Campus summary')
+        assert body.index('Campus summary') < body.index('Report-ready source records')
         assert 'Review Requests' not in body
-        assert 'No activities need follow-up in this scope.' in body
 
     def test_guide_dismissal_only_updates_the_authenticated_user(self, client, app):
         current_id = _create_user(app, email='guide-current@test.com', role='coordinator', campus_id=1)
@@ -804,7 +792,7 @@ class TestPhaseOnePublicExperience:
         _login_as(client, user_id)
         app.config['WTF_CSRF_ENABLED'] = True
         assert client.post('/guide/dismiss').status_code == 400
-        body = client.get('/director_dash').get_data(as_text=True)
+        body = client.get('/director_dash', follow_redirects=True).get_data(as_text=True)
         token = re.search(r'name="csrf-token" content="([^"]+)"', body).group(1)
         response = client.post('/guide/dismiss', headers={
             'X-CSRFToken': token, 'Accept': 'application/json'})
@@ -828,20 +816,23 @@ class TestRoleAccess:
     def test_coordinator_can_access_coordinator_dash(self, client, app):
         uid = _create_user(app, email='coord@test.com', role='coordinator', campus_id=1)
         _login_as(client, uid)
-        resp = client.get('/coordinator_dash')
+        resp = client.get('/coordinator_dash', follow_redirects=True)
         assert resp.status_code == 200
+        assert resp.request.path == '/workspaces/home'
 
     def test_director_can_access_director_dash(self, client, app):
         uid = _create_user(app, email='dir@test.com', role='director')
         _login_as(client, uid)
-        resp = client.get('/director_dash')
+        resp = client.get('/director_dash', follow_redirects=True)
         assert resp.status_code == 200
+        assert resp.request.path == '/workspaces/home'
 
     def test_director_can_access_analytics(self, client, app):
         uid = _create_user(app, email='dir2@test.com', role='director')
         _login_as(client, uid)
-        resp = client.get('/analytics')
+        resp = client.get('/analytics', follow_redirects=True)
         assert resp.status_code == 200
+        assert resp.request.path == '/workspace/reports/results'
 
     def test_admin_can_access_admin_dash(self, client, app):
         uid = _create_user(app, email='admin@test.com', role='admin')
@@ -1113,13 +1104,10 @@ class TestAttendanceTiming:
     NOW = datetime(2040, 6, 10, 12)
 
     def _setup(self, app, client, monkeypatch, has_end=True, offset=-1):
-        import app.routes.coordinator as coordinator
         now = self.NOW
-        class FrozenDatetime(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return now
-        monkeypatch.setattr(coordinator, 'datetime', FrozenDatetime)
+        for module in ('routes.coordinator', 'services.activity_workflow', 'models.event'):
+            monkeypatch.setattr(f'app.{module}.local_now', lambda: now)
+        monkeypatch.setattr('app.ui.vite_entry', lambda entry: None)
         reviewer = _create_user(app, email='timing-coord@test.com', role='coordinator', campus_id=1)
         owner = _create_user(app, email='timing-vol@test.com', campus_id=1)
         with app.app_context():
@@ -1138,19 +1126,16 @@ class TestAttendanceTiming:
     def test_effective_end_boundary_and_ui(self, app, client, monkeypatch, has_end, offset):
         rid = self._setup(app, client, monkeypatch, has_end, offset)
         body = client.get('/attendance?event_id=1').get_data(as_text=True)
-        button = re.search(r'<button[^>]*class="[^"]*attendance-save[^>]*>.*?</button>', body).group(0)
-        assert 'disabled' not in button
-        assert ('Check-in Active' in body or 'Final Attendance Due' in body)
+        assert ('>Save Attendance</button>' in body) == has_end
         response = client.post('/attendance', data={
-            'event_id': 1, 'registration_id': rid, 'status': 'present'}, follow_redirects=True)
-        assert response.status_code == 200
+            'event_id': 1, 'registration_id': rid, 'status': 'present'},
+            headers={'Accept': 'application/json'})
+        assert response.status_code == (200 if has_end else 409)
         with app.app_context():
             registration = db.session.get(Registration, rid)
-            assert registration.status == ('confirmed' if offset > 0 else 'completed')
-            assert registration.certificate_eligible == (offset <= 0)
-            assert Attendance.query.filter_by(registration_id=rid).count() == 1
-        if offset > 0:
-            assert 'Check-in saved.' in response.get_data(as_text=True)
+            assert registration.status == 'confirmed'
+            assert registration.certificate_eligible == (has_end and offset <= 0)
+            assert Attendance.query.filter_by(registration_id=rid).count() == int(has_end)
 
     @pytest.mark.parametrize('status', ['absent', 'excused'])
     def test_all_status_writes_are_blocked_before_checkin(self, app, client, monkeypatch, status):
@@ -1213,7 +1198,9 @@ class TestAttendanceTiming:
             registration.user_id = None
             registration.external_participant_id = external.id
             db.session.commit()
-        client.post('/attendance', data={'event_id': 1, 'registration_id': rid, 'status': 'present'})
+        response = client.post('/workspace/activities/1/external', data={
+            'action': 'attendance', 'registration_id': rid, 'status': 'present', 'original_status': ''})
+        assert response.status_code == 302
         with app.app_context():
             assert db.session.get(Registration, rid).status == 'confirmed'
             assert not db.session.get(Registration, rid).certificate_eligible
@@ -1231,14 +1218,7 @@ class TestAttendanceTiming:
             assert Attendance.query.filter_by(registration_id=rid).count() == 0
 
     def test_attendance_picker_lists_today_then_next_three_and_keeps_past_events(self, app, client, monkeypatch):
-        import app.routes.coordinator as coordinator
-
-        class FrozenDatetime(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return TestAttendanceTiming.NOW
-
-        monkeypatch.setattr(coordinator, 'datetime', FrozenDatetime)
+        monkeypatch.setattr('app.routes.coordinator.local_now', lambda: self.NOW)
         coordinator_id = _create_user(
             app, email='attendance-picker@test.com', role='coordinator', campus_id=1)
         with app.app_context():
@@ -1261,17 +1241,23 @@ class TestAttendanceTiming:
             db.session.commit()
         _login_as(client, coordinator_id)
 
-        body = client.get('/attendance').get_data(as_text=True)
-        picker = re.search(
-            r'<nav class="attendance-picker__list"[^>]*>(.*?)</nav>', body, re.S).group(1)
+        from flask import template_rendered
+
+        def capture(sender, template, context, **extra):
+            rendered.update(context)
+
+        rendered = {}
+        with template_rendered.connected_to(capture, app):
+            response = client.get('/attendance')
+        assert response.status_code == 200 and b'Open Activities' in response.data
+        picker = [row['event'].title for row in rendered['quick_activities']]
         expected = ['Today morning', 'Today afternoon', 'Next one', 'Next two', 'Next three']
 
         assert [picker.index(title) for title in expected] == sorted(
             picker.index(title) for title in expected)
         assert 'Not in quick picker' not in picker
         assert 'Past review activity' not in picker
-        assert 'Past review activity' in body
-        assert 'Check-in Opens' in picker
+        assert 'Past review activity' in [event.title for event in rendered['events']]
 
     @pytest.mark.parametrize('seconds_before_start, allowed', [(1801, False), (1800, True), (1799, True)])
     def test_early_checkin_boundary_and_finalization(self, app, client, monkeypatch, seconds_before_start, allowed):
@@ -1279,11 +1265,9 @@ class TestAttendanceTiming:
         with app.app_context():
             db.session.get(Event, 1).date = self.NOW + timedelta(seconds=seconds_before_start)
             db.session.commit()
-        body = client.get('/attendance?event_id=1').get_data(as_text=True)
-        button = re.search(r'<button[^>]*>Save Check-in</button>', body).group(0)
-        assert ('disabled' not in button) == allowed
         data = {'event_id': 1, 'registration_id': rid, 'status': 'present'}
-        client.post('/attendance', data=data)
+        response = client.post('/attendance', data=data, headers={'Accept': 'application/json'})
+        assert response.status_code == (200 if allowed else 409)
         with app.app_context():
             registration = db.session.get(Registration, rid)
             assert registration.status == 'confirmed'
@@ -1293,7 +1277,8 @@ class TestAttendanceTiming:
             event.date = self.NOW - timedelta(hours=2)
             event.end_date = self.NOW
             db.session.commit()
-        client.post('/attendance', data=data)
+        data['original_status'] = 'present' if allowed else ''
+        assert client.post('/attendance', data=data).status_code == 302
         with app.app_context():
             assert db.session.get(Registration, rid).certificate_eligible
             assert Attendance.query.filter_by(registration_id=rid).count() == 1
@@ -1316,40 +1301,32 @@ class TestCancellationReview:
         _login_as(client, reviewer)
         return owner, reviewer, request_id, registration_id
 
-    @pytest.mark.parametrize('decision, expected', [('approved', 'cancelled'), ('rejected', 'confirmed')])
-    def test_decision_retains_csrf_audit_notification_and_finality(self, app, client, decision, expected):
+    @pytest.mark.parametrize('decision', ['approved', 'rejected'])
+    def test_retired_decision_preserves_request_and_audit_history(self, app, client, decision):
         owner, reviewer, request_id, registration_id = self._request(app, client)
         app.config['WTF_CSRF_ENABLED'] = True
-        body = client.get('/coordinator/cancellation-requests').get_data(as_text=True)
-        token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', body).group(1)
+        path = '/coordinator/cancellation-requests'
+        body = client.get(path, follow_redirects=True).text
+        token = re.search(r'name="csrf-token" content="([^"]+)"', body).group(1)
         data = {'request_id': request_id, 'decision': decision, 'review_note': 'Reviewed safely'}
-        assert client.post('/coordinator/cancellation-requests', data=data).status_code == 400
-        with app.app_context():
-            assert db.session.get(CancellationRequest, request_id).status == 'pending'
+        assert client.post(path, data=data).status_code == 400
         data['csrf_token'] = token
-        response = client.post('/coordinator/cancellation-requests', data=data, follow_redirects=True)
-        assert response.status_code == 200
-        assert f'Cancellation request {decision}.' in response.get_data(as_text=True)
-        with app.app_context():
-            request = db.session.get(CancellationRequest, request_id)
-            assert request.status == decision and request.reviewed_by_id == reviewer
-            assert request.reviewed_at is not None and request.review_note == 'Reviewed safely'
-            assert db.session.get(Registration, registration_id).status == expected
-            assert AuditLog.query.filter_by(action=f'cancellation_{decision}').count() == 1
-            assert Notification.query.filter_by(user_id=owner, notification_type=f'cancellation_{decision}').count() == 1
-        data['decision'] = 'rejected' if decision == 'approved' else 'approved'
-        client.post('/coordinator/cancellation-requests', data=data)
-        with app.app_context():
-            assert db.session.get(CancellationRequest, request_id).status == decision
-            assert db.session.get(Registration, registration_id).status == expected
-            assert AuditLog.query.filter_by(action=f'cancellation_{decision}').count() == 1
-            assert Notification.query.filter_by(user_id=owner, notification_type=f'cancellation_{decision}').count() == 1
+        for choice in (decision, 'rejected' if decision == 'approved' else 'approved'):
+            response = client.post(path, data=dict(data, decision=choice))
+            assert response.status_code == 302 and response.location == '/workspace/activities'
+            with app.app_context():
+                request = db.session.get(CancellationRequest, request_id)
+                assert request.status == 'pending' and request.reviewed_by_id is None
+                assert request.reviewed_at is None and not request.review_note
+                assert db.session.get(Registration, registration_id).status == 'confirmed'
+                assert AuditLog.query.filter_by(action=f'cancellation_{choice}').count() == 0
+                assert Notification.query.filter_by(user_id=owner, notification_type=f'cancellation_{choice}').count() == 0
 
     @pytest.mark.parametrize('role, campus', [('coordinator', 2), ('volunteer', 1)])
     def test_decision_cannot_cross_role_or_campus(self, app, client, role, campus):
         _, _, request_id, registration_id = self._request(app, client, role, campus)
         assert client.post('/coordinator/cancellation-requests', data={
-            'request_id': request_id, 'decision': 'approved'}).status_code == 403
+            'request_id': request_id, 'decision': 'approved'}).status_code == (403 if role == 'volunteer' else 302)
         with app.app_context():
             assert db.session.get(CancellationRequest, request_id).status == 'pending'
             assert db.session.get(Registration, registration_id).status == 'confirmed'
@@ -1361,20 +1338,22 @@ class TestCoordinatorFeatures:
         with app.app_context():
             event_id = Event.query.filter_by(campus_id=1).first().id
         _login_as(client, uid)
-        resp = client.get('/coordinator_dash')
+        resp = client.get('/coordinator_dash', follow_redirects=True)
         assert resp.status_code == 200
-        assert f'/attendance?event_id={event_id}' in resp.get_data(as_text=True)
-        assert client.get(f'/attendance?event_id={event_id}').status_code == 200
+        assert resp.request.path == '/workspaces/home'
+        assert b'Coordinator overview' in resp.data
+        roster = client.get(f'/attendance?event_id={event_id}', follow_redirects=True)
+        assert roster.status_code == 200 and roster.request.path == '/workspaces/activities'
 
     def test_create_activity_get(self, client, app):
         uid = _create_user(app, email='create1@test.com', role='coordinator', campus_id=1)
         _login_as(client, uid)
-        resp = client.get('/create_activity')
+        resp = client.get('/create_activity', follow_redirects=True)
+        assert resp.request.path == '/workspace/create/1'
         body = resp.get_data(as_text=True)
 
         assert resp.status_code == 200
-        assert 'aria-label="Assigned campus"' in body
-        assert 'Lingayen' in body
+        assert 'Upload the Approved Proposal' in body
         assert 'name="campus_id"' not in body
 
     def test_create_activity_post(self, client, app):
@@ -1392,20 +1371,19 @@ class TestCoordinatorFeatures:
         }, follow_redirects=True)
         assert resp.status_code == 200
         with app.app_context():
-            e = Event.query.filter_by(title='Test Event').first()
-            assert e is not None
-            assert e.campus_id == 2
+            assert resp.request.path == '/workspace/create/1'
+            assert Event.query.filter_by(title='Test Event').first() is None
 
     def test_attendance_renders(self, client, app):
         uid = _create_user(app, email='attend@test.com', role='coordinator', campus_id=1)
         _login_as(client, uid)
         resp = client.get('/attendance')
         assert resp.status_code == 200
-        assert 'registered</span>' in resp.get_data(as_text=True)
+        assert 'Choose an activity before opening attendance.' in resp.get_data(as_text=True)
 
     def test_deactivated_user_can_request_reactivation(self, client, app):
         user_id = _create_user(app, email='appeal@test.com')
-        admin_id = _create_user(app, email='appeal-admin@test.com', role='admin')
+        admin_id = _create_user(app, email='appeal-admin@test.com', role='director')
         with app.app_context():
             user = db.session.get(User, user_id)
             user.is_active = False
@@ -1414,7 +1392,7 @@ class TestCoordinatorFeatures:
         login = client.post('/auth/login', data={
             'identifier': 'appeal@test.com', 'password': 'password123'})
         assert login.status_code == 200
-        assert b'Account deactivated' in login.data
+        assert b'Account Deactivated' in login.data
         requested = client.post('/auth/request-reactivation', follow_redirects=True)
         assert requested.status_code == 200
         with app.app_context():
@@ -1434,13 +1412,20 @@ class TestCoordinatorFeatures:
                 user_id=volunteer_id, event_id=event_id, status='confirmed'))
             db.session.commit()
         _login_as(client, coordinator_id)
-        response = client.post(f'/coordinator/events/{event_id}/delete')
+        assert client.post(f'/coordinator/events/{event_id}/delete').status_code == 405
+        from app.services.activity_workflow import schedule_version
+        with app.app_context():
+            version = schedule_version(db.session.get(Event, event_id))
+        response = client.post(f'/workspace/activities/{event_id}/cancel',
+                               query_string={'schedule_version': version}, data={'reason': 'Storm warning'})
         assert response.status_code == 302
         with app.app_context():
-            assert db.session.get(Event, event_id) is None
-            assert Registration.query.filter_by(event_id=event_id).count() == 0
+            event = db.session.get(Event, event_id)
+            assert event.lifecycle_status == 'cancelled' and event.cancellation_reason == 'Storm warning'
+            assert Registration.query.filter_by(event_id=event_id, user_id=volunteer_id).one().status == 'cancelled'
             assert Notification.query.filter_by(
-                user_id=volunteer_id, notification_type='event_cancelled').count() == 1
+                user_id=volunteer_id, notification_type='activity_cancelled').count() == 1
+            assert AuditLog.query.filter_by(action='activity_cancelled', target_id=event_id).one().actor_id == coordinator_id
 
     def test_coordinator_cannot_delete_other_campus_event(self, client, app):
         coordinator_id = _create_user(
@@ -1448,7 +1433,8 @@ class TestCoordinatorFeatures:
         with app.app_context():
             event_id = Event.query.filter_by(campus_id=2).first().id
         _login_as(client, coordinator_id)
-        assert client.post(f'/coordinator/events/{event_id}/delete').status_code == 403
+        assert client.post(f'/coordinator/events/{event_id}/delete').status_code == 405
+        assert client.post(f'/workspace/activities/{event_id}/cancel', data={'reason': 'Storm warning'}).status_code == 404
 
     def test_private_milestone_download_is_campus_scoped(self, client, app):
         coordinator_id = _create_user(
@@ -1472,14 +1458,16 @@ class TestDirectorFeatures:
     def test_director_dash_renders(self, client, app):
         uid = _create_user(app, email='ddash@test.com', role='director')
         _login_as(client, uid)
-        resp = client.get('/director_dash')
+        resp = client.get('/director_dash', follow_redirects=True)
         assert resp.status_code == 200
+        assert resp.request.path == '/workspaces/home'
 
     def test_analytics_renders(self, client, app):
         uid = _create_user(app, email='anl@test.com', role='director')
         _login_as(client, uid)
-        resp = client.get('/analytics')
+        resp = client.get('/analytics', follow_redirects=True)
         assert resp.status_code == 200
+        assert resp.request.path == '/workspace/reports/results'
 
 # â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 # G. Admin Features
@@ -1512,7 +1500,7 @@ class TestAdminFeatures:
             target = db.session.get(User, target_id)
             assert target.is_active is True
 
-    def test_admin_category_removal_moves_events_to_general(self, client, app):
+    def test_admin_category_archive_preserves_event_history(self, client, app):
         admin_uid = _create_user(app, email='category-admin@test.com', role='admin')
         _login_as(client, admin_uid)
         with app.app_context():
@@ -1527,7 +1515,9 @@ class TestAdminFeatures:
         response = client.post(f'/admin/categories/{category_id}/delete')
         assert response.status_code == 302
         with app.app_context():
-            assert db.session.get(Event, event_id).category == 'General'
+            assert db.session.get(Event, event_id).category == 'Temporary Category'
+            assert not db.session.get(ActivityCategory, category_id).is_active
+            assert AuditLog.query.filter_by(action='catalogue_archive', target_id=category_id).one().actor_id == admin_uid
 
     def test_expired_deactivated_user_can_be_deleted(self, client, app):
         admin_uid = _create_user(app, email='delete-admin@test.com', role='admin')
@@ -1636,7 +1626,7 @@ class TestRecommendationEngine:
             assert scores.get('Future Event', 0) >= scores.get('Past Event', 1), \
                 'Future event should score higher than past event'
 
-    def test_cold_start_returns_upcoming_events(self, app):
+    def test_upcoming_matches_require_preferences(self, app):
         with app.app_context():
             past = Event(title='Past CS', description='past',
                          date=datetime.now() - timedelta(days=1),
@@ -1646,13 +1636,12 @@ class TestRecommendationEngine:
                            required_skills='Teaching', slots=10, campus_id=1)
             db.session.add_all([past, future])
             db.session.commit()
-            recs = get_recommendations(None, top_n=5)
-            titles = [r['event'].title for r in recs]
-            assert 'Future CS' in titles
-            assert 'Past CS' not in titles
-            assert all(r['score'] == 0 for r in recs)
+            assert get_recommendations(None, top_n=5) == []
+            profile = self._make_user_with_terms('upcoming@test.com', ['Teaching'], [])
+            titles = [r['event'].title for r in get_recommendations(profile, top_n=100)]
+            assert 'Future CS' in titles and 'Past CS' not in titles
 
-    def test_cold_start_prefers_popular_event(self, app):
+    def test_popularity_does_not_override_interest_scores(self, app):
         with app.app_context():
             popular = Event(title='Popular Event', description='many regs',
                             date=datetime.now() + timedelta(days=5),
@@ -1671,12 +1660,13 @@ class TestRecommendationEngine:
                 db.session.add(Registration(user_id=u.id, event_id=popular.id,
                                             status='confirmed'))
             db.session.commit()
-            recs = get_recommendations(None, top_n=2)
-            titles = [r['event'].title for r in recs]
-            assert titles.index('Popular Event') < titles.index('Quiet Event'), \
-                'Popular event should rank above quiet event'
+            assert get_recommendations(None, top_n=2) == []
+            profile = self._make_user_with_terms('popular@test.com', ['Teaching'], [])
+            rows = get_recommendations(profile, [popular, quiet], top_n=2)
+            assert [r['event'] for r in rows] == [quiet, popular]
+            assert rows[0]['score'] == rows[1]['score'] > 0
 
-    def test_cold_start_prefers_user_campus(self, app):
+    def test_matching_activities_prefer_user_campus(self, app):
         with app.app_context():
             campus2 = Event(title='Campus Two Event', description='campus 2',
                             date=datetime.now() + timedelta(days=5),
@@ -1686,10 +1676,10 @@ class TestRecommendationEngine:
                             required_skills='Teaching', slots=10, campus_id=1)
             db.session.add_all([campus2, campus1])
             db.session.commit()
-            recs = get_recommendations(None, top_n=5, campus_id=1)
-            titles = [r['event'].title for r in recs]
-            assert 'Campus One Event' in titles
-            assert 'Campus Two Event' not in titles
+            assert get_recommendations(None, campus_id=1) == []
+            profile = self._make_user_with_terms('local@test.com', ['Teaching'], [])
+            rows = get_recommendations(profile, [campus1, campus2], campus_id=2)
+            assert [row['event'] for row in rows] == [campus2, campus1]
 
     def test_bootstrap_seeds_skills_and_interests(self, app):
         with app.app_context():
@@ -1741,7 +1731,7 @@ class TestRecommendationEngine:
             recs = get_recommendations(profile, [event], top_n=1)
             assert recs[0]['score'] == pytest.approx(1.0)
 
-    def test_participation_history_weights_category(self, app):
+    def test_history_does_not_inflate_interest_scores(self, app):
         with app.app_context():
             profile = self._make_user_with_terms(
                 'histw@test.com', ['Teaching', 'Communication'], ['Education'])
@@ -1769,9 +1759,9 @@ class TestRecommendationEngine:
             recs = get_recommendations(
                 profile, [ev_health, ev_sport], top_n=5)
             scores = {r['event'].title: r['score'] for r in recs}
-            assert scores['Health Cand'] > scores['Sport Cand']
+            assert scores['Health Cand'] == scores['Sport Cand'] > 0
 
-    def test_reused_similarity_preserves_category_boost_and_new_preferences(self, app):
+    def test_reused_similarity_tracks_new_preferences(self, app):
         with app.app_context():
             profile = self._make_user_with_terms(
                 'reuse-score@test.com', ['Teaching', 'Python'], ['Environment'])
@@ -1787,12 +1777,12 @@ class TestRecommendationEngine:
             db.session.commit()
             base = _cosine_similarity(set(profile.skill_list + profile.interest_list), {'Teaching', 'Environment'})
             first = {row['event'].title: row['score'] for row in get_recommendations(profile, candidates, top_n=3)}
-            assert first == {'Outreach 0': round(base + .15, 4), 'Outreach 1': round(base, 4),
-                             'Outreach 2': round(base + .15, 4)}
+            assert first == {'Outreach 0': round(base, 4), 'Outreach 1': round(base, 4),
+                             'Outreach 2': round(base, 4)}
             profile.user.interests.clear()
             db.session.commit()
             second = {row['event'].title: row['score'] for row in get_recommendations(profile, candidates, top_n=3)}
-            assert second == {'Outreach 0': .65, 'Outreach 1': .5, 'Outreach 2': .65}
+            assert second == {'Outreach 0': .5, 'Outreach 1': .5, 'Outreach 2': .5}
 
     def test_recommendations_deterministic(self, app):
         with app.app_context():
@@ -1946,7 +1936,7 @@ class TestSearchFilterPagination:
         assert names == sorted(names, key=str.casefold)
         assert 'Showing 1–4 of 4 opportunities' in body
         assert body.count('name="campus" value="1" checked') == 1
-        assert 'Campuses: 1 selected' in body
+        assert 'Choose Campuses' in body
 
     def test_excluding_all_campuses_shows_empty_results(self, client):
         body = client.get('/opportunities', query_string={
@@ -2026,7 +2016,7 @@ class TestSearchFilterPagination:
         assert response.status_code == 200
         body = response.get_data(as_text=True)
         assert 'No campuses are available to filter.' in body
-        assert '>Rural Literacy Program</a></h2>' in body
+        assert any(h.text == 'Rural Literacy Program' for h in parse_html(body).all('h2'))
 
     def test_filter_by_campus(self, client, app):
         uid = _create_user(app, email='campusfilt@test.com')
@@ -2085,7 +2075,7 @@ class TestSearchFilterPagination:
         uid = _create_user(app, email='coordstatus@test.com',
                            role='coordinator', campus_id=1)
         _login_as(client, uid)
-        resp = client.get('/coordinator_dash?status=upcoming')
+        resp = client.get('/workspace/activities?state=upcoming')
         assert resp.status_code == 200
         assert 'Upcoming' in resp.data.decode()
 
@@ -2125,8 +2115,9 @@ class TestMissingFeatures:
     def test_admin_can_access_director_analytics(self, client, app):
         uid = _create_user(app, email='adminanalytics@test.com', role='admin')
         _login_as(client, uid)
-        resp = client.get('/analytics')
+        resp = client.get('/analytics', follow_redirects=True)
         assert resp.status_code == 200
+        assert resp.request.path == '/workspace/reports/results'
 
     def test_non_volunteer_cannot_register_for_event(self, client, app):
         uid = _create_user(app, email='coordregister@test.com',
@@ -2150,8 +2141,8 @@ class TestMissingFeatures:
         })
         assert resp.status_code == 302
         with app.app_context():
-            created = Event.query.filter_by(title='Scoped Activity').one()
-            assert created.campus_id == 1
+            assert resp.location == '/workspace/create/1'
+            assert Event.query.filter_by(title='Scoped Activity').first() is None
 
     def test_coordinator_cannot_update_other_campus_attendance(self, client, app):
         coordinator_id = _create_user(
@@ -2179,7 +2170,10 @@ class TestMissingFeatures:
         volunteer_id = _create_user(
             app, email='certvol@test.com', role='volunteer', campus_id=1)
         with app.app_context():
-            db.session.get(Event, 1).date = datetime.now() - timedelta(days=1)
+            from app.services.activity_workflow import local_now
+            event = db.session.get(Event, 1)
+            event.end_date = local_now()
+            event.date = event.end_date - timedelta(hours=2)
             registration = Registration(
                 user_id=volunteer_id, event_id=1, status='confirmed')
             db.session.add(registration)
@@ -2195,7 +2189,7 @@ class TestMissingFeatures:
         assert resp.status_code == 302
         with app.app_context():
             registration = db.session.get(Registration, registration_id)
-            assert registration.status == 'completed'
+            assert registration.status == 'confirmed'
             assert registration.certificate_eligible is True
 
     def test_absence_revokes_certificate_eligibility_without_duplicate(self, client, app):
@@ -2204,7 +2198,10 @@ class TestMissingFeatures:
         volunteer_id = _create_user(
             app, email='certrevokevol@test.com', role='volunteer', campus_id=1)
         with app.app_context():
-            db.session.get(Event, 1).date = datetime.now() - timedelta(days=1)
+            from app.services.activity_workflow import local_now
+            event = db.session.get(Event, 1)
+            event.end_date = local_now()
+            event.date = event.end_date - timedelta(hours=2)
             registration = Registration(
                 user_id=volunteer_id, event_id=1, status='completed')
             db.session.add(registration)
@@ -2218,7 +2215,7 @@ class TestMissingFeatures:
         resp = client.post('/attendance', data={
             'event_id': '1',
             'registration_id': str(registration_id),
-            'status': 'absent',
+            'status': 'absent', 'original_status': 'present',
             'hours_completed': '0',
         })
         assert resp.status_code == 302
@@ -2302,7 +2299,7 @@ class TestAdminUserManagement:
         resp = client.post('/admin/users/create', data={
             'name': 'New User',
             'email': 'new@test.com',
-            'password': 'password123',
+            'password': 'Password123!',
             'role': 'coordinator',
             'campus_id': 1,
         }, follow_redirects=True)
@@ -2330,11 +2327,17 @@ class TestAdminUserManagement:
         _login_as(client, admin_id)
         csv_text = (
             'name,email,password,role,campus_code,id_number,volunteer_type,college_affiliation\n'
-            'CSV Volunteer,csvvolunteer@test.com,password123,volunteer,LINGAYEN,CSV-001,Student,\n')
+            'CSV Volunteer,csvvolunteer@test.com,Password123!,volunteer,LINGAYEN,CSV-001,Student,\n')
         response = client.post('/admin/users/import', data={
             'file': (io.BytesIO(csv_text.encode()), 'users.csv'),
         }, content_type='multipart/form-data', follow_redirects=True)
         assert response.status_code == 200
+        assert b'Password123!' not in response.data
+        with app.app_context():
+            assert User.query.filter_by(email='csvvolunteer@test.com').first() is None
+        with client.session_transaction() as saved:
+            token = saved['user_import_preview']['token']
+        assert client.post('/admin/users/import', data={'action': 'confirm', 'token': token}).status_code == 302
         with app.app_context():
             user = User.query.filter_by(email='csvvolunteer@test.com').first()
             assert user is not None
@@ -2429,7 +2432,7 @@ class TestAdminUserManagement:
             }).status_code == 302
         other_session.set_cookie('remember_token', legacy_cookie)
         resp = client.post(f'/admin/users/{admin_id}/reset-password', data={
-            'new_password': 'newpass123',
+            'new_password': 'Newpass123!',
         }, follow_redirects=True)
         assert resp.status_code == 200
         assert resp.request.path == '/auth/login'
@@ -2450,7 +2453,7 @@ class TestAdminUserManagement:
             user = db.session.get(User, admin_id)
             assert user.auth_version == 2
             assert not user.check_password('oldpass123')
-            assert user.check_password('newpass123')
+            assert user.check_password('Newpass123!')
             entry = AuditLog.query.filter_by(action='user_password_reset', target_id=admin_id).one()
             assert entry.actor_id == admin_id
         with app.app_context():
@@ -2458,7 +2461,7 @@ class TestAdminUserManagement:
                 'identifier': 'reset@test.com', 'password': 'oldpass123'})
             assert b'Invalid email/ID or password.' in rejected.data
             signed_in = client.post('/auth/login', data={
-                'identifier': 'reset@test.com', 'password': 'newpass123'})
+                'identifier': 'reset@test.com', 'password': 'Newpass123!'})
             assert signed_in.headers['Location'] == '/admin_dash'
         with client.session_transaction() as saved_session:
             assert saved_session['auth_version'] == 2
@@ -2479,9 +2482,9 @@ class TestAdminUserManagement:
         assert target_sessions[1].get_cookie('remember_token') is not None
         _login_as(client, admin_id)
         response = client.post(f'/admin/users/{target_id}/reset-password', data={
-            'new_password': 'replacement123'}, follow_redirects=True)
+            'new_password': 'Replacement123!'}, follow_redirects=True)
         assert response.status_code == 200
-        assert response.request.path == '/admin_dash'
+        assert response.request.path == f'/admin/users/{target_id}'
         assert b'Password reset for Reset Target.' in response.data
         with client.session_transaction() as saved_session:
             assert saved_session['_user_id'] == str(admin_id)
@@ -2501,7 +2504,7 @@ class TestAdminUserManagement:
             target = db.session.get(User, target_id)
             assert target.auth_version == 2
             assert not target.check_password('password123')
-            assert target.check_password('replacement123')
+            assert target.check_password('Replacement123!')
             assert db.session.get(User, admin_id).auth_version == 1
             entry = AuditLog.query.filter_by(action='user_password_reset', target_id=target_id).one()
             assert entry.actor_id == admin_id
@@ -2512,8 +2515,8 @@ class TestAdminUserManagement:
         _login_as(client, admin_id)
         app.config['WTF_CSRF_ENABLED'] = rejection == 'csrf'
         response = client.post(f'/admin/users/{admin_id}/reset-password', data={
-            'new_password': 'replacement123' if rejection == 'csrf' else 'short'})
-        assert response.status_code == (400 if rejection == 'csrf' else 302)
+            'new_password': 'Replacement123!' if rejection == 'csrf' else 'short'})
+        assert response.status_code == (400 if rejection == 'csrf' else 200)
         with app.app_context():
             user = db.session.get(User, admin_id)
             assert user.auth_version == 1
@@ -2542,24 +2545,22 @@ class TestReportingSystem:
         def record(sender, template, context, **extra):
             captured.append(context)
         query = [('campus', '1'), ('campus', '2'), ('campus', '1'), ('campus', '4'),
-                 ('campus_mode', mode), ('campus_id', '9'), ('period', 'all')]
+                 ('campus_mode', mode), ('period', 'all')]
         with template_rendered.connected_to(record, app):
-            response = client.get('/analytics', query_string=query)
+            response = client.get('/analytics', query_string=query, follow_redirects=True)
         assert response.status_code == 200
         context = captured[-1]
-        assert context['selected_campuses'] == [1, 2, 4]
-        assert context['live_summary']['event_count'] == expected
-        assert context['live_summary']['total_attended'] == 1
-        assert sum(row['actual_participants'] for row in context['sex_participation']) == 1
-        assert len(context['dashboard_data']['activities']) == expected
-        body = response.get_data(as_text=True)
+        assert len(context['rows']) == expected
+        assert len(context['campus_chart']) == (3 if mode == 'include' else 6)
+        assert sum(row['metrics']['present'] for row in context['rows']) == 1
+        assert all((row['event'].campus_id in {1, 2, 4}) == (mode == 'include') for row in context['rows'])
         csv = client.get('/reports/university.csv', query_string=query).get_data(as_text=True)
         assert ('Youth Coding Mentor' in csv) == (mode == 'include')
         assert ('Unassigned fixture' in csv) == (mode == 'exclude')
         assert ('All campuses except:' if mode == 'exclude' else 'Selected campuses:') in csv
-        dashboard_body = client.get('/director_dash', query_string=query).get_data(as_text=True)
-        labels = re.findall(r'<span>([^<]+)</span>', dashboard_body.split('campus-filter__grid', 1)[1].split('</fieldset>', 1)[0])
-        assert labels == sorted(labels, key=str.lower)
+        picker = parse_html(response.text).one('form', id='comparison-options')
+        labels = [label.text for label in picker.all('label', **{'class': 'comparison-campus-choice'})]
+        assert len(labels) == 9 and labels == sorted(labels, key=str.lower)
         def pdf(rows, summary, meta):
             rows = list(rows)
             assert summary['event_count'] == expected
@@ -2575,16 +2576,16 @@ class TestReportingSystem:
     ])
     def test_director_invalid_campus_selection(self, app, client, query):
         self._director(app, client)
-        page = client.get('/analytics', query_string=query)
+        page = client.get('/analytics', query_string=query, follow_redirects=True)
         assert page.status_code == 400
         body = page.get_data(as_text=True)
-        assert 'role="alert"' in body and 'No activities match the current filters.' in body
+        assert 'Youth Coding Mentor' not in body and 'Community Food Drive' not in body
         for extension in ('csv', 'pdf'):
             assert client.get('/reports/university.' + extension, query_string=query).status_code == 400
 
     def test_director_campus_paging_and_supplementary_forms(self, app, client, monkeypatch):
         self._director(app, client)
-        for index in range(13):
+        for index in range(28):
             self._add_event(app, f'Multi-campus fixture {index}', datetime(2026, 10, 20),
                             campus_id=1 if index % 2 else 2)
         self._add_event(app, 'Multi-campus fixture excluded campus', datetime(2026, 10, 20), campus_id=3)
@@ -2594,50 +2595,23 @@ class TestReportingSystem:
         query = [('campus', '1'), ('campus', '2'), ('campus_mode', 'include'),
                  ('activity_name', 'Multi-campus fixture'), ('category', 'Environment'),
                  ('start_date', '2026-10-01'), ('end_date', '2026-10-31')]
-        body = client.get('/analytics', query_string=query).get_data(as_text=True)
-        document = parse_html(body)
-        links = [link.attrs['href'] for link in document.all('a')]
-        next_page = next(link for link in links if 'page=2' in link)
-        dashboard = parse_html(client.get('/director_dash', query_string=query).get_data(as_text=True))
-        exports = [link.attrs['href'] for link in dashboard.all('a') if '/reports/university.' in link.attrs.get('href', '')]
-        assert {urlsplit(link).path for link in exports} == {'/reports/university.csv', '/reports/university.pdf'}
-        for link in [next_page] + exports:
-            parsed = parse_qs(urlsplit(link).query)
-            assert parsed['campus'] == ['1', '2']
-            assert parsed['campus_mode'] == ['include']
+        query.append(('view', 'activities'))
+        response = client.get('/analytics', query_string=query, follow_redirects=True)
+        page = parse_html(response.text)
+        link = page.one('nav', **{'aria-label': 'Report Pages'}).one('a')
+        views = page.one('nav', **{'aria-label': 'Report Views'}).all('a')
+        exports = page.one('nav', **{'aria-label': 'Report Exports'}).all('a')
+        assert len(exports) == len(views) == 3
+        for anchor in [link, *views, *exports]:
+            parsed = parse_qs(urlsplit(anchor.attrs['href']).query)
+            assert parsed['campus'] == ['1', '2'] and parsed['campus_mode'] == ['include']
             assert parsed['activity_name'] == ['Multi-campus fixture']
-        def titles(page):
-            region = page.one('div', **{'aria-label': 'Live Activity Report Table'})
-            return [row.all('td')[0].text for row in region.one('tbody').all('tr')]
-        first_titles = titles(document)
-        second_titles = titles(parse_html(client.get(next_page).get_data(as_text=True)))
-        expected = [f'Multi-campus fixture {index}' for index in reversed(range(13))]
-        assert len(first_titles) == 10 and len(second_titles) == 3
-        assert first_titles + second_titles == expected
-
-        award = form_with_control(dashboard, 'award_year', tags=('select',))
-        values = form_values(award)
-        assert values == {**{key: [value] for key, value in query if key != 'campus'},
-                          'campus': ['1', '2'], 'award_year': ['2026']}
-        assert 'Historical Activities' not in body
-        award_page = client.get('/analytics', query_string=values)
-        assert award_page.status_code == 200
-        assert titles(parse_html(award_page.get_data(as_text=True))) == first_titles
-
-        def pdf(rows, summary, meta):
-            assert [row['title'] for row in rows] == expected
-            assert summary['event_count'] == 13
-            return b'%PDF-reconciliation'
-        monkeypatch.setattr('app.routes.director.render_pdf', pdf)
-        for link in exports:
-            response = client.get(link)
-            assert response.status_code == 200
-            if urlsplit(link).path.endswith('.pdf'):
-                assert response.data == b'%PDF-reconciliation'
-            else:
-                rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
-                header = next(index for index, row in enumerate(rows) if row and row[0] == 'Activity')
-                assert [row[0] for row in rows[header + 1:] if row and row[0] != 'TOTAL'] == expected
+        second = parse_html(client.get(link.attrs['href']).text)
+        def titles(document):
+            table = document.one('table', **{'class': 'activity-report-table'})
+            return [row.all('td')[0].one('a').text for row in table.one('tbody').all('tr')]
+        assert len(titles(page)) == 25 and len(titles(second)) == 3
+        assert titles(page) + titles(second) == [f'Multi-campus fixture {index}' for index in range(28)]
 
     def test_historical_form_and_exports_keep_their_own_scope(self, app, client, monkeypatch):
         from app.models.event import HistoricalActivity
@@ -2656,36 +2630,35 @@ class TestReportingSystem:
         response = client.get('/analytics', query_string={
             'view': 'historical', 'campus_id': '1', 'start_year': '2022', 'end_year': '2022',
             'activity_type': 'Outreach', 'campus': ['2', '3'], 'campus_mode': 'exclude',
-            'category': 'Health', 'activity_name': 'Unrelated live selection', 'page': '2'})
+            'category': 'Health', 'activity_name': 'Unrelated live selection'}, follow_redirects=True)
         assert response.status_code == 200
-        document = parse_html(response.get_data(as_text=True))
-        expected = {'view': ['historical'], 'campus_id': ['1'], 'start_year': ['2022'],
-                    'end_year': ['2022'], 'activity_type': ['Outreach']}
+        document = parse_html(response.text)
+        expected = {'campus_id': ['1'], 'start_year': ['2022'], 'end_year': ['2022'], 'activity_type': ['Outreach']}
         historical = form_with_control(document, 'start_year')
-        assert form_values(historical) == expected
+        values = form_values(historical)
+        assert {key: value for key, value in values.items() if any(value)} == expected
         assert not historical.all('input', name='campus')
-        assert not document.all('div', **{'aria-label': 'Live Activity Report Table'})
-        submitted = client.get('/analytics', query_string=form_values(historical))
-        assert submitted.status_code == 200 and b'Historical Activities' in submitted.data
-        links = [link.attrs['href'] for link in document.all('a')
-                 if urlsplit(link.attrs.get('href', '')).path in ('/reports/campus.csv', '/reports/campus.pdf')]
-        assert len(links) == 2
-        rendered_tables = []
-        original_table = platypus.Table
-        def table(data, *args, **kwargs):
-            rendered_tables.append(data)
-            return original_table(data, *args, **kwargs)
-        monkeypatch.setattr(platypus, 'Table', table)
-        for link in links:
+        submitted = client.get('/workspace/reports/historical', query_string=values)
+        assert submitted.status_code == 200 and b'Historical Source Records' in submitted.data
+        links = document.one('nav', **{'aria-label': 'Historical Exports'}).all('a')
+        assert len(links) == 3
+        for anchor in links:
+            link = anchor.attrs['href']
             assert parse_qs(urlsplit(link).query) == expected
             exported = client.get(link)
             assert exported.status_code == 200
-            if urlsplit(link).path.endswith('.csv'):
-                rows = list(csv.reader(io.StringIO(exported.get_data(as_text=True))))
-                assert rows[1:] == [['Synthetic QA unit', '2', '16', '0']]
-            else:
+            if urlsplit(link).path.endswith('/pdf'):
                 assert exported.mimetype == 'application/pdf' and exported.data.startswith(b'%PDF-')
-        assert rendered_tables[0][1:] == [['Synthetic QA unit', '2', '16', '0']]
+                continue
+            if urlsplit(link).path.endswith('/csv'):
+                rows = list(csv.reader(io.StringIO(exported.data.decode('utf-8-sig'))))
+            else:
+                from openpyxl import load_workbook
+                book = load_workbook(io.BytesIO(exported.data), read_only=True)
+                rows = list(book['Historical records'].values)
+                book.close()
+            assert [row[0] for row in rows[1:]] == ['Synthetic historical fixture 0', 'Synthetic historical fixture 1']
+            assert sum(int(row[4]) for row in rows[1:]) == 16
 
     @pytest.mark.parametrize('mode', ['include', 'exclude'])
     def test_director_blank_campus_selection_means_all(self, app, client, mode):
@@ -2760,13 +2733,12 @@ class TestReportingSystem:
         query = {'activity_name': '  cLeAnUp  ', 'campus_id': '2', 'period': 'all'}
         path = '/analytics' if role == 'director' else '/coordinator_analytics'
         with template_rendered.connected_to(record, app):
-            response = client.get(path, query_string=query)
+            response = client.get(path, query_string=query, follow_redirects=True)
         assert response.status_code == 200
         context = captured[-1]
-        summary = context['live_summary'] if role == 'director' else context['report_summary']
-        assert summary['event_count'] == (0 if role == 'director' else 1)
-        assert len(context['dashboard_data']['activities']) == summary['event_count']
-        assert sum(context['dashboard_data']['monthly']['primary']) == summary['total_registrations']
+        assert context['total'] == (0 if role == 'director' else 1)
+        assert sum(context['monthly']) == context['conducted']
+        assert all('cleanup' in row['event'].title.lower() for row in context['rows'])
         body = response.get_data(as_text=True)
         assert 'name="activity_name"' in body
         assert 'value="  cLeAnUp  "' in body
@@ -2779,8 +2751,7 @@ class TestReportingSystem:
 
         def fake_pdf(rows, report_summary, meta):
             rows = list(rows)
-            assert report_summary == summary
-            assert len(rows) == summary['event_count']
+            assert len(rows) == report_summary['event_count'] == context['total']
             assert meta['activity_name'] == 'cLeAnUp'
             return b'%PDF-test'
 
@@ -2912,10 +2883,10 @@ class TestReportingSystem:
 
     def test_admin_branding_not_director_console(self, client, app):
         self._admin(app, client)
-        resp = client.get('/analytics')
+        resp = client.get('/analytics', follow_redirects=True)
         body = resp.data.decode()
         assert 'Director Console' not in body
-        assert 'Administration' in body
+        assert 'Director administration' in body and 'href="/admin_dash"' in body
 
     # â”€â”€ Filters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -3075,7 +3046,7 @@ class TestOutsiderVolunteers:
     def test_public_opportunity_card_requires_psu_sign_in(self, client, app):
         eid = self._event_id(app)
         body = client.get('/opportunities').get_data(as_text=True)
-        assert f'href="/opportunities/{eid}"' in body
+        assert f'href="/opportunities/{eid}?return_to=/opportunities"' in body
         assert 'View details' in body
         assert 'Sign in to join' in client.get(f'/opportunities/{eid}').get_data(as_text=True)
         assert 'Register as an external volunteer' not in body
@@ -3083,7 +3054,8 @@ class TestOutsiderVolunteers:
 
     def test_home_join_actions_require_psu_sign_in(self, client, app):
         body = client.get('/').get_data(as_text=True)
-        assert 'Sign in to join' in body
+        assert 'href="/auth/login">Sign In' in body
+        assert 'href="/opportunities"' in body
         assert '/event/' not in body
 
     def test_guest_link_shows_only_signed_registration(self, client, app):
@@ -3112,7 +3084,7 @@ class TestOutsiderVolunteers:
         monkeypatch.setattr(events_routes, 'EXTERNAL_LINK_MAX_AGE', -1)
         response = client.get(f'/external/registrations/{token}')
         assert response.status_code == 404
-        assert 'Registration link unavailable' in response.get_data(as_text=True)
+        assert 'Registration Link Unavailable' in response.get_data(as_text=True)
 
     def test_psu_user_still_uses_normal_flow(self, client, app):
         eid = self._event_id(app)
@@ -3134,15 +3106,13 @@ class TestOutsiderVolunteers:
     def test_coordinator_can_manually_add_outsider(self, client, app):
         self._coordinator(app, client, 1)
         eid = self._event_id(app)  # campus 1
-        resp = client.post(
-            f'/coordinator/events/{eid}/external',
-            data={'id_number': 'EXT-MAN-1', 'name': 'Manual Outsider', 'sex': 'female'})
+        assert client.post(f'/coordinator/events/{eid}/external').status_code == 405
+        resp = client.post(f'/workspace/activities/{eid}/external',
+                           data={'roster': 'Manual Outsider,manual@example.test'})
         assert resp.status_code == 302
         with app.app_context():
-            ep = ExternalParticipant.query.filter_by(
-                id_number='EXT-MAN-1').first()
-            assert ep is not None
-            assert ep.sex == 'female'
+            ep = ExternalParticipant.query.filter_by(email='manual@example.test').one()
+            assert ep.name == 'Manual Outsider' and ep.id_number.startswith('EXT-')
             assert Registration.query.filter_by(
                 external_participant_id=ep.id, event_id=eid).first() is not None
 
@@ -3152,12 +3122,12 @@ class TestOutsiderVolunteers:
         with app.app_context():
             eid = Event.query.filter_by(title='Community Food Drive').first().id
         resp = client.post(
-            f'/coordinator/events/{eid}/external',
-            data={'id_number': 'EXT-X'})
-        assert resp.status_code == 403
+            f'/workspace/activities/{eid}/external',
+            data={'roster': 'Other campus,forbidden@example.test'})
+        assert resp.status_code == 404
         with app.app_context():
             assert ExternalParticipant.query.filter_by(
-                id_number='EXT-X').first() is None
+                email='forbidden@example.test').first() is None
 
     def test_guest_withdrawal_is_direct_and_audited(self, client, app):
         from app.routes.events import _external_token
@@ -3189,7 +3159,10 @@ class TestOutsiderVolunteers:
         self._coordinator(app, client, 1)
         eid = self._event_id(app)
         with app.app_context():
-            db.session.get(Event, eid).date = datetime.now() - timedelta(days=1)
+            from app.services.activity_workflow import local_now
+            event = db.session.get(Event, eid)
+            event.end_date = local_now()
+            event.date = event.end_date - timedelta(hours=1)
             ep = ExternalParticipant(id_number='EXT-ATT')
             db.session.add(ep)
             db.session.commit()
@@ -3198,7 +3171,7 @@ class TestOutsiderVolunteers:
             db.session.add(reg)
             db.session.commit()
             reg_id = reg.id
-        resp = client.post('/attendance', data={
+        resp = client.post(f'/workspace/activities/{eid}/external', data={'action': 'attendance',
             'event_id': str(eid),
             'registration_id': str(reg_id),
             'status': 'present',
@@ -3215,7 +3188,10 @@ class TestOutsiderVolunteers:
         self._coordinator(app, client, 1)
         eid = self._event_id(app)
         with app.app_context():
-            db.session.get(Event, eid).date = datetime.now() - timedelta(days=1)
+            from app.services.activity_workflow import local_now
+            event = db.session.get(Event, eid)
+            event.end_date = local_now()
+            event.date = event.end_date - timedelta(hours=1)
             ep = ExternalParticipant(id_number='EXT-DUP')
             db.session.add(ep)
             db.session.commit()
@@ -3224,12 +3200,12 @@ class TestOutsiderVolunteers:
             db.session.add(reg)
             db.session.commit()
             reg_id = reg.id
-        client.post('/attendance', data={
+        client.post(f'/workspace/activities/{eid}/external', data={'action': 'attendance',
             'event_id': str(eid), 'registration_id': str(reg_id),
             'status': 'present', 'hours_completed': '1'})
-        client.post('/attendance', data={
+        client.post(f'/workspace/activities/{eid}/external', data={'action': 'attendance',
             'event_id': str(eid), 'registration_id': str(reg_id),
-            'status': 'present', 'hours_completed': '2'})
+            'status': 'present', 'original_status': 'present', 'hours_completed': '2'})
         with app.app_context():
             assert Attendance.query.filter_by(registration_id=reg_id).count() == 1
 
@@ -3237,7 +3213,10 @@ class TestOutsiderVolunteers:
         self._coordinator(app, client, 1)
         eid = self._event_id(app)
         with app.app_context():
-            db.session.get(Event, eid).date = datetime.now() - timedelta(days=1)
+            from app.services.activity_workflow import local_now
+            event = db.session.get(Event, eid)
+            event.end_date = local_now()
+            event.date = event.end_date - timedelta(hours=1)
             ep = ExternalParticipant(id_number='EXT-CERT')
             db.session.add(ep)
             db.session.commit()
@@ -3246,12 +3225,12 @@ class TestOutsiderVolunteers:
             db.session.add(reg)
             db.session.commit()
             reg_id = reg.id
-        client.post('/attendance', data={
+        client.post(f'/workspace/activities/{eid}/external', data={'action': 'attendance',
             'event_id': str(eid), 'registration_id': str(reg_id),
             'status': 'present', 'hours_completed': '3'})
         with app.app_context():
             reg = db.session.get(Registration, reg_id)
-            assert reg.status == 'completed'
+            assert reg.status == 'confirmed'
             assert reg.certificate_eligible is True
 
     def test_outsider_appears_in_report(self, client, app):
@@ -3491,7 +3470,7 @@ class TestAnalytics:
         cid = _create_user(app, email='coord_an@t.com', role='coordinator',
                            campus_id=1, name='C')
         _login_as(client, cid)
-        resp = client.get('/coordinator_analytics')
+        resp = client.get('/coordinator_analytics?view=activities&period=all&campus_id=2', follow_redirects=True)
         assert resp.status_code == 200
         body = resp.data.decode()
         assert 'Youth Coding Mentor' in body        # campus 1 event
@@ -3500,35 +3479,41 @@ class TestAnalytics:
     def test_director_accesses_university_analytics(self, app, client):
         did = _create_user(app, email='dir_an@t.com', role='director')
         _login_as(client, did)
-        resp = client.get('/analytics')
+        resp = client.get('/analytics', follow_redirects=True)
         assert resp.status_code == 200
-        assert 'Registrations and Attendance by Campus' in resp.data.decode()
+        assert resp.request.path == '/workspace/reports/results'
+        assert 'Campus Comparison' in resp.data.decode()
 
-    def test_live_activity_report_paginates_at_ten_rows(self, app, client):
+    def test_live_activity_report_paginates_at_twenty_five_rows(self, app, client):
         director_id = _create_user(app, email='page_dir@test.com', role='director')
         with app.app_context():
-            for index in range(2):
+            for index in range(26):
                 db.session.add(Event(title=f'Report Page {index}', description='Pagination test',
                     date=datetime.now() + timedelta(days=70 + index), slots=10, campus_id=1))
             db.session.commit()
         _login_as(client, director_id)
-
-        first_page = client.get('/analytics?period=all&page=1').get_data(as_text=True)
-        second_page = client.get('/analytics?period=all&page=2').get_data(as_text=True)
-        assert 'Page 1' in first_page and 'Page 2' in first_page
-        assert 'Coastal Cleanup Drive' not in first_page
-        assert 'Coastal Cleanup Drive' in second_page
+        titles = []
+        for number, count in [(1, 25), (2, 1)]:
+            response = client.get('/analytics', query_string=dict(period='all', view='activities',
+                activity_name='Report Page', page=number), follow_redirects=True)
+            page = parse_html(response.text)
+            assert f'Page {number} of 2' in page.text
+            rows = page.one('table', **{'class': 'activity-report-table'}).one('tbody').all('tr')
+            assert len(rows) == count
+            titles.extend(row.all('td')[0].one('a').text for row in rows)
+        assert set(titles) == {f'Report Page {index}' for index in range(26)}
 
     @pytest.mark.parametrize('scope', ['include', 'exclude', 'legacy'])
     def test_report_pagination_and_exports_preserve_all_selected_filters(self, app, client, monkeypatch, scope):
         director_id = _create_user(app, email='filtered-pages@test.com', role='director')
         campuses = {'include': (1, 2), 'exclude': (1, 4), 'legacy': (1, 1)}[scope]
+        participant = _create_user(app, email='filtered-participant@test.com', sex='prefer_not_to_say')
         with app.app_context():
-            for index in range(12):
-                db.session.add(Event(
-                    title=f'Filtered Activity {index}', description='Filter persistence',
-                    date=datetime(2026, 10, 20), slots=10, campus_id=campuses[index % 2],
-                    category='Environment'))
+            for index in range(27):
+                event = Event(title=f'Filtered Activity {index}', description='Filter persistence',
+                              date=datetime(2026, 10, 20), slots=10, campus_id=campuses[index % 2],
+                              category='Environment')
+                db.session.add(Registration(event=event, user_id=participant, status='confirmed'))
             for title, campus, date, category in [
                     ('Filtered Activity wrong campus', 3, datetime(2026, 10, 20), 'Environment'),
                     ('Filtered Activity wrong date', 1, datetime(2027, 1, 1), 'Environment'),
@@ -3538,67 +3523,52 @@ class TestAnalytics:
                                      slots=10, campus_id=campus, category=category))
             db.session.commit()
         _login_as(client, director_id)
-        filters = {'start_date': '2026-10-01', 'end_date': '2026-12-31',
-                   'campus_id': '1', 'category': 'Environment',
-                   'sex': 'prefer_not_to_say', 'start_year': '2020',
-                   'end_year': '2025', 'award_year': '2026',
-                   'activity_type': 'Outreach', 'department': 'Engineering',
-                   'activity_name': 'Filtered Activity', 'page': '1', 'view': 'live'}
-        selected = ['2', '3'] if scope == 'exclude' else ['1', '2']
-        if scope != 'legacy':
-            filters.update(campus=selected, campus_mode=scope)
-        body = client.get('/analytics', query_string=filters).get_data(as_text=True)
-        document = parse_html(body)
-        navigation = document.one('nav', **{'aria-label': 'Live Activity Report Pages'})
-        page_link = next(link.attrs['href'] for link in navigation.all('a')
-                         if parse_qs(urlsplit(link.attrs['href']).query).get('page') == ['2'])
-        live_filters = {key: [value] for key, value in filters.items()
-                        if key not in ('start_year', 'end_year', 'activity_type', 'page', 'view', 'campus')}
-        live_filters.update(campus=['1'] if scope == 'legacy' else selected,
-                            campus_mode=['exclude' if scope == 'exclude' else 'include'])
-        assert parse_qs(urlsplit(page_link).query) == {**live_filters, 'view': ['live'], 'page': ['2']}
-        second = client.get(page_link)
-        assert second.status_code == 200
-        second_document = parse_html(second.get_data(as_text=True))
-        for page in (document, second_document):
-            for link in page.one('nav', **{'aria-label': 'Live Activity Report Pages'}).all('a'):
+        filters = dict(start_date='2026-10-01', end_date='2026-12-31', category='Environment',
+                       sex='prefer_not_to_say', activity_name='Filtered Activity', view='activities')
+        if scope == 'legacy':
+            filters['campus_id'] = '1'
+        else:
+            filters.update(campus=['2', '3'] if scope == 'exclude' else ['1', '2'], campus_mode=scope)
+        response = client.get('/analytics', query_string=filters, follow_redirects=True)
+        page = parse_html(response.text)
+        next_link = page.one('nav', **{'aria-label': 'Report Pages'}).one('a')
+        second = parse_html(client.get(next_link.attrs['href']).text)
+        expected = [f'Filtered Activity {index}' for index in range(27)]
+        titles = []
+        for document in (page, second):
+            table = document.one('table', **{'class': 'activity-report-table'})
+            titles.extend(row.all('td')[0].one('a').text for row in table.one('tbody').all('tr'))
+            pagination = document.one('nav', **{'aria-label': 'Report Pages'}).one('a')
+            exports = document.one('nav', **{'aria-label': 'Report Exports'}).all('a')
+            assert len(exports) == 3
+            for link in [pagination, *exports]:
                 query = parse_qs(urlsplit(link.attrs['href']).query)
-                assert query.pop('page') in (['1'], ['2'])
-                assert query == {**live_filters, 'view': ['live']}
-        def titles(page):
-            region = page.one('div', **{'aria-label': 'Live Activity Report Table'})
-            return [row.all('td')[0].text for row in region.one('tbody').all('tr')]
-        expected = [f'Filtered Activity {index}' for index in reversed(range(12))]
-        assert titles(document) == expected[:10]
-        assert titles(second_document) == expected[10:]
-        def pdf(rows, summary, meta):
-            assert [row['title'] for row in rows] == expected
-            assert summary['event_count'] == 12
-            return b'%PDF-filter-scope'
-        monkeypatch.setattr('app.routes.director.render_pdf', pdf)
-        dashboard = parse_html(client.get('/director_dash', query_string=filters).get_data(as_text=True))
-        exports = [link.attrs['href'] for link in dashboard.all('a')
-                   if urlsplit(link.attrs.get('href', '')).path in
-                   ('/reports/university.csv', '/reports/university.pdf')]
-        assert len(exports) == 2
+                for key, value in filters.items():
+                    if key != 'view':
+                        assert query[key] == (value if isinstance(value, list) else [value])
+        assert titles == expected
+        from openpyxl import load_workbook
         for link in exports:
-            assert parse_qs(urlsplit(link).query) == live_filters
-            response = client.get(link)
+            response = client.get(link.attrs['href'])
             assert response.status_code == 200
-            if urlsplit(link).path.endswith('.csv'):
-                rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
-                header = next(index for index, row in enumerate(rows) if row and row[0] == 'Activity')
-                assert [row[0] for row in rows[header + 1:] if row and row[0] != 'TOTAL'] == expected
+            if link.text == 'Export CSV':
+                rows = list(csv.reader(io.StringIO(response.data.decode('utf-8-sig'))))
+                assert [row[0] for row in rows[1:]] == expected
+            elif link.text == 'Export Excel':
+                book = load_workbook(io.BytesIO(response.data), read_only=True)
+                assert [row[0] for row in book['Activities'].values if row[0] in expected] == expected
+                book.close()
             else:
-                assert response.data == b'%PDF-filter-scope'
+                assert response.data.startswith(b'%PDF')
 
     def test_admin_accesses_university_analytics(self, app, client):
         aid = _create_user(app, email='admin_an@t.com', role='admin')
         _login_as(client, aid)
-        resp = client.get('/analytics')
+        resp = client.get('/analytics', follow_redirects=True)
         assert resp.status_code == 200
+        assert resp.request.path == '/workspace/reports/results'
         body = resp.data.decode()
-        assert 'Administration' in body
+        assert 'Activity Accomplishments' in body
         assert 'Director Console' not in body
 
     def test_volunteer_denied_privileged_analytics(self, app, client):
@@ -3618,17 +3588,16 @@ class TestPhaseTwoControls:
     def test_activity_schedule_and_cancellation_deadline(self, client, app):
         coordinator_id = _create_user(
             app, email='phase2coord@test.com', role='coordinator', campus_id=1)
-        _login_as(client, coordinator_id)
-        response = client.post('/create_activity', data={
-            'title': 'Phase 2 Activity',
-            'description': 'Tests the complete event schedule.',
-            'date': '2030-06-10T09:00',
-            'end_date': '2030-06-10T12:00',
-            'cancellation_days': 2,
-            'category': 'General',
-            'slots': 20,
-        })
-
+        from tests.test_proposal_record import seed_draft, link_confirmed_proposal
+        from app.models.event import ActivityCategory
+        db.session.add(ActivityCategory(name='General'))
+        db.session.commit()
+        draft = seed_draft(client, {'coordinator': coordinator_id})
+        draft.payload = dict(draft.payload, title=['Phase 2 Activity'], date=['2030-06-10T09:00'],
+                             end_date=['2030-06-10T12:00'], cancellation_days=['2'])
+        link_confirmed_proposal(draft)
+        response = client.post('/workspace/create/4', data={
+            'proposal_reviewed': 'yes', 'capture_confirmed': list(draft.payload['_capture'])})
         assert response.status_code == 302
         with app.app_context():
             event = Event.query.filter_by(title='Phase 2 Activity').one()
@@ -3667,7 +3636,7 @@ class TestActivityCalendarViews:
         _login_as(client, coordinator_id)
         response = client.get('/coordinator/calendar')
         assert response.status_code == 200
-        assert 'Activity Calendar' in response.get_data(as_text=True)
+        assert 'Campus Calendar' in response.get_data(as_text=True)
 
     def test_director_calendar_requires_director_role(self, app, client):
         volunteer_id = _create_user(app, email='calendar-volunteer@test.com', campus_id=1)
@@ -3679,7 +3648,7 @@ class TestActivityCalendarViews:
         _login_as(client, director_id)
         response = client.get('/director/calendar')
         assert response.status_code == 200
-        assert 'University Activity Calendar' in response.get_data(as_text=True)
+        assert 'University Calendar' in response.get_data(as_text=True)
 
 
 class TestSecurityAuditRegressions:
@@ -3692,7 +3661,7 @@ class TestSecurityAuditRegressions:
         _login_as(client, coordinator_id)
         assert client.get(path).status_code == 403
 
-    @pytest.mark.parametrize('password', ['short', 'replacement123'])
+    @pytest.mark.parametrize('password', ['short', 'Replacement123!'])
     def test_admin_reset_revokes_only_target_recovery_tokens(self, app, client, password):
         admin_id = _create_user(app, email='recovery-admin@test.com', role='admin')
         target_id = _create_user(app, email='recovery-target@test.com')
@@ -3706,7 +3675,7 @@ class TestSecurityAuditRegressions:
             db.session.commit()
         _login_as(client, admin_id)
         assert client.post(f'/admin/users/{target_id}/reset-password', data={
-            'new_password': password}).status_code == 302
+            'new_password': password}).status_code == (200 if password == 'short' else 302)
         with app.app_context():
             accepted = password != 'short'
             tokens = PasswordResetToken.query.filter_by(user_id=target_id).all()

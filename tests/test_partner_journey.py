@@ -41,7 +41,7 @@ def test_agency_list_search_counts_context_and_separate_forms(client, actors, re
     assert b'name="contact_name"' not in response.data and b'Add Agency' in response.data
     assert b'Other campus' not in response.data and b'Back to Activity Draft' in response.data
     assert b'Back to Activity Draft' not in client.get('/workspace/partners').data
-    record=client.get(f'/workspace/partners/{aid}?return_to='+quote('/workspace/partners?q=%25_&page=2',safe=''))
+    record=client.get(f'/workspace/partners/{aid}?activity_context=create&return_to='+quote('/workspace/partners?q=%25_&page=2',safe=''))
     assert b'Edit Agency Details' in record.data and b'name="document"' not in record.data
     assert b'/workspace/partners?q=%25_&amp;page=2' in record.data
     assert b'MOA-BOUNDARY' in record.data
@@ -121,7 +121,8 @@ def test_legacy_draft_resume_upload_and_cleanup(client,app,actors,records):
     sign_in(client,actors);aid=records[0];key=f'form:/workspace/partners/{aid}?q=old'
     client.put('/workspace/drafts/'+quote(key,safe=''),json={'reference':['LEGACY-MOA'],'valid_from':['2027-01-01'],'valid_until':['2027-12-31']})
     assert client.post('/workspace/draft-uploads/'+quote(key,safe=''),data={'field':'document','upload':(docx(),'retained.docx')}).status_code==200
-    listing=client.get('/workspace/drafts');assert b'/agreements/new?resume=' in listing.data
+    listing=client.get('/api/v1/drafts').json['drafts']
+    assert any(d['key']==key and '/agreements/new?resume=' in d['resume_url'] for d in listing)
     form=client.get(f'/workspace/partners/{aid}/agreements/new?resume='+quote(key,safe=''))
     assert key.encode() in form.data
     response=client.post(f'/workspace/partners/{aid}',data={'_draft_key':key,'reference':'LEGACY-MOA','valid_from':'2027-01-01','valid_until':'2027-12-31'})
@@ -146,8 +147,9 @@ def test_agency_and_agreement_pagination(client,actors,records):
         db.session.add(PartnerAgency(name=f'Agency {n:02}',contact_name='Contact',campus_id=1))
         db.session.add(PartnerAgreement(agency_id=aid,reference=f'MOA-{n:02}',valid_from=date(2026,1,1),valid_until=date(2030,1,1),document={'name':'file.pdf','path':'missing.pdf'}))
     db.session.commit()
-    assert b'Page 2 of 2' in client.get('/workspace/partners?page=2').data
-    assert b'Page 2 of 2' in client.get(f'/workspace/partners/{aid}?page=2').data
+    page = client.get('/api/v1/workspaces/staff/partners?page=2').json
+    assert page['page'] == page['pages'] == 2 and len(page['agencies']) == 2
+    assert b'Page 2 of 2' in client.get(f'/workspace/partners/{aid}?page=2&activity_context=create').data
 
 
 def test_current_status_is_separate_from_activity_applicability(client,actors,records):
@@ -175,7 +177,8 @@ def test_legacy_agency_draft_resume_stays_private(client,actors):
     sign_in(client,actors)
     key='form:/workspace/partners?q=Authored'
     client.put('/workspace/drafts/'+quote(key,safe=''),json={'name':['Authored saved agency'],'contact_name':['Saved contact']})
-    assert b'/workspace/partners/new?resume=' in client.get('/workspace/drafts').data
+    listing=client.get('/api/v1/drafts').json['drafts']
+    assert any(d['key']==key and '/workspace/partners/new?resume=' in d['resume_url'] for d in listing)
     assert client.get('/workspace/partners/new?resume='+quote(key,safe='')).status_code==200
     sign_in(client,actors,'other')
     assert client.get('/workspace/partners/new?resume='+quote(key,safe='')).status_code==404

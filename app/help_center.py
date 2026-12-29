@@ -293,7 +293,8 @@ def help_context(slug=None):
         'coordinator': ('Activity Management','Reports and Annual Plans','Account Help','Getting Started','Troubleshooting'),
         'director': ('Reports and Annual Plans','Management','Account Help','Getting Started','Troubleshooting'),
     }
-    groups = {group:groups[group] for group in priorities[role()] if group in groups}
+    order = dict.fromkeys((*priorities[role()], *groups))
+    groups = {group: groups[group] for group in order if group in groups}
     dashboard_url = url_for('events.volunteer_dash' if role() == 'volunteer' else 'workspace.overview',tour=1) if role() in SIGNED else None
     quick = {'public':('signup','signin','forgot'),'volunteer':('activities','registrations','profile'),
              'coordinator':('create','staff-activities','partners'),'director':('reports','accounts','imports')}[role()]

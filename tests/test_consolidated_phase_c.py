@@ -59,7 +59,7 @@ def test_public_form_has_states_and_fixed_context(app):
     body = client.get(f"/public/proposals/{app.extra['token']}").get_data(as_text=True)
     assert 'data-submit-state' in body and 'aria-live="polite"' in body
     assert 'autocomplete="email"' in body and 'spellcheck="false"' in body
-    assert 'Campus and planning year come from your submission link' in body
+    assert 'Campus:' in body and 'Planning year: 2026' in body
     assert '<input name="campus"' not in body and '<input name="year"' not in body
 
 
@@ -106,7 +106,14 @@ def test_workspace_tabs_preserve_filters(app, path, token):
     body = client.get(token).get_data(as_text=True)
     assert body.count('aria-current="page"') >= 1
     assert 'year=2026' in body
-    assert 'data-workspace-state' in body
+    from tests.html_helpers import parse_html
+    root_id = {'/workspaces/annual': 'proposals-root', '/workspaces/activities': 'activities-root',
+               '/workspaces/reports': 'analytics-root'}[path]
+    attrs = parse_html(body).one('div', id=root_id).attrs
+    assert attrs.get('data-year', attrs.get('data-default-year')) == '2026'
+    assert attrs['data-role'] == 'coordinator'
+    if path == '/workspaces/annual':
+        assert attrs['data-initial-tab'] == 'submissions'
     assert not re.search(r'<dialog(?!\s+class="session-idle")', body)
 
 

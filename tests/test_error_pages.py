@@ -72,8 +72,8 @@ def test_custom_html_status_recovery_and_no_details(error_app, code, heading):
     body = response.get_data(as_text=True)
     assert response.status_code == code and heading in body
     assert body.count('<h1>') == 1
-    assert 'PSU Volunteer Hub' in body and 'Return home' in body
-    assert ('>Sign in<' in body) == (code != 500)
+    assert 'PSU Volunteer Hub' in body and 'Return Home' in body
+    assert ('>Sign In<' in body) == (code != 500)
     assert 'PRIVATE' not in body and 'traceback' not in body
     assert response.headers['Cache-Control'] == 'no-store'
     assert 'role-sidebar' not in body and 'session-idle.js' not in body

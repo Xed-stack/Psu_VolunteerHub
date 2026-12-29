@@ -98,7 +98,9 @@ def test_multiple_campuses_and_multi_year_bins(client,app,actors):
 
 def test_pending_evidence_never_becomes_a_rate_and_reminders_deduplicate(client,app,actors):
     sign_in(client,actors,'director')
-    event=Event.query.first();event.date=local_now()-timedelta(days=1);event.end_date=local_now()-timedelta(hours=1)
+    app.config['FINDING_REVIEWS_ENABLED'] = False
+    event=Event.query.first();event.date=local_now()-timedelta(days=2);event.end_date=local_now()-timedelta(days=1)
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = local_now().isoformat() + '+08:00'
     event.target_participants=20
     db.session.add(Registration(event_id=event.id,user_id=actors['volunteer'],status='confirmed'));db.session.commit()
     _,data=screen(client,app,f'/workspace/reports/results?period=all&event_id={event.id}')
@@ -185,6 +187,8 @@ def test_prepublication_cover_restores_and_removed_options_are_ignored(client,ap
     client.post('/workspace/create/3',data={'nda_required':'on','nda_text':'Keep private records confidential.'})
     response=client.get('/workspace/create/2')
     assert b'cover.png' in response.data and b'Keep private records confidential.' not in response.data
+    from tests.test_proposal_record import link_confirmed_proposal
+    link_confirmed_proposal(draft)
     assert client.post('/workspace/create/4').status_code == 302
     published=Event.query.filter_by(title=details['title']).one()
     assert not published.nda_required and published.nda_version is None and published.cover_image_path

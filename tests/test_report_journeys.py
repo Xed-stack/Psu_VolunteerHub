@@ -36,7 +36,7 @@ def test_views_preserve_scope_and_export_dataset(client,app,actors):
     assert parse_qs(urlsplit(redirect.location).query)['view']==['participation']
 
 
-def test_combined_report_forces_event_and_keeps_scoped_roster(client,app,actors):
+def test_combined_report_forces_event_and_keeps_scoped_roster(client,app,actors, server_activity_pages):
     sign_in(client,actors)
     event=Event.query.first();event.date=local_now()-timedelta(days=2);event.end_date=event.date+timedelta(hours=1)
     reg=Registration(event_id=event.id,user_id=actors['volunteer'],status='confirmed');db.session.add(reg);db.session.flush();db.session.add(Attendance(event_id=event.id,registration_id=reg.id,status='present'));db.session.commit()
@@ -114,8 +114,11 @@ def test_indicator_return_context_evidence_and_sample(client,app,actors):
     detail=f'/annual-goals/targets/{item.id}?'+urlencode({'return_to':origin})
     response=client.get(detail);assert 'href="'+origin+'"' in unescape(response.text)
     evidence=f'/annual-goals/targets/{item.id}/evidence?'+urlencode({'return_to':detail})
+    from app.models.annual_plan import AnnualResult
+    before = AnnualResult.query.count()
     response=client.post(evidence,data=dict(actual_value='4',source_document='Approved source',coverage_start=f'{local_now().year}-01-01',coverage_end=local_now().date().isoformat(),coverage_note='Approved year-to-date snapshot.',approved='1'))
-    assert response.status_code==302 and response.location==detail
-    sample=client.get('/annual-goals?sample=1')
-    assert b'Sample Data' in sample.data and b'/annual-goals/targets/' not in sample.data
+    assert response.status_code == 409
+    assert AnnualResult.query.count() == before
+    sample=client.get('/annual-goals?sample=1', follow_redirects=True)
+    assert b'Sample' in sample.data and b'/annual-goals/targets/' not in sample.data
     assert b'Actual Participation by Recorded Sex' not in client.get('/annual-goals').data

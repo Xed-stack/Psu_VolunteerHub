@@ -453,7 +453,7 @@ def _endorsed_measure(reports_rows, report_field, activity_field):
 
 def _bundle(filters, campus_id=None, live=None, endorsed=None):
     if live is None:
-        live = live_metrics(filters, campus_id)
+        live = live_metrics(filters, campus_id, include_views=False)
     if endorsed is None:
         endorsed = endorsed_metrics(filters, campus_id)
     return live, endorsed
@@ -576,7 +576,7 @@ def needs_attention_metrics(filters, campus_id=None, live=None, endorsed=None):
             campus_id=event.campus_id,
             category=event.category,
             title=event.title,
-            reference=hub_tracking.reference_for_activity(event.id),
+            reference=row['reference'],
             reasons=row['reasons'],
             url=url_for('workspace.activity', event_id=event.id)))
 

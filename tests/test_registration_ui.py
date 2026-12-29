@@ -1,6 +1,5 @@
 """Registration decisions and cancellation use disposable SQLite data."""
 from datetime import datetime, timedelta
-from html import unescape
 import re
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -9,7 +8,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from tests.test_app import app, client, _create_user, _login_as
-from tests.html_helpers import review_version
+from tests.html_helpers import parse_html, review_version
 from app.models import db
 from app.models.event import Event, Registration, Attendance, CancellationRequest
 from app.models.audit import AuditLog
@@ -108,45 +107,43 @@ def test_existing_request_is_retained_and_cannot_be_repeated(client, record, dec
     assert AuditLog.query.filter_by(action='volunteer_withdrawn').count() == 1
 
 
-@pytest.mark.xfail(reason='Retired request form: withdraw.html has no reason/details inputs to validate.', strict=True)
-def test_validation_retains_values_and_conditional_details(client, record):
+def test_withdrawal_requires_current_confirmation_without_legacy_fields(client, record):
     endpoint = f'/registrations/{record.id}/cancel'
-    response = client.post(endpoint, data={'reason': 'bogus', 'details': '<long> retained'})
-    body = response.get_data(as_text=True)
-    assert response.status_code == 400 and 'reason-error' in body
-    assert '&lt;long&gt; retained' in body and 'aria-invalid="true"' in body
-    response = client.post(endpoint, data={'reason': 'Other', 'details': '  '})
-    body = response.get_data(as_text=True)
-    assert response.status_code == 400 and 'details-error' in body
-    assert re.search(r'value="Other" required checked', body)
-    # Without scripts, changing to a non-Other reason must not trap the user.
-    assert 'required' not in re.search(r'<textarea[^>]+>', body)[0]
-    assert CancellationRequest.query.count() == 0
-    assert client.post(endpoint, data={'reason': 'Academic Conflict'}).status_code == 302
-    assert CancellationRequest.query.one().details is None
-
-
-@pytest.mark.xfail(reason='Retired request-review audit/notification flow; direct withdrawal has no coordinator notification.', strict=True)
-def test_context_prg_duplicate_audit_and_notification_once(app, client, record):
-    coordinator = _create_user(app, email='coord-ui@example.test', role='coordinator', campus_id=1)
-    _create_user(app, email='other-coord-ui@example.test', role='coordinator', campus_id=2)
-    query = 'status=confirmed&campus=1&category=Education&start_date=2026-01-01&end_date=2031-01-01&show=10&calendar_year=2030&calendar_month=2&next=//bad.example&return_to=https://bad.example'
-    endpoint = f'/registrations/{record.id}/cancel?{query}'
-    body = client.get(endpoint).get_data(as_text=True)
-    back = unescape(re.search(r'href="([^"]+)"[^>]*>Back to My registrations', body)[1])
-    args = parse_qs(urlsplit(back).query)
-    assert urlsplit(back).fragment == f'registration-{record.id}'
-    assert 'next' not in args and 'return_to' not in args and args['show'] == ['10']
-    response = client.post(endpoint, data={'reason': 'Other', 'details': 'Synthetic test request'})
-    assert response.location == back
+    page = parse_html(client.get(endpoint).text)
+    form = next(f for f in page.all('form') if f.all('input', name='review_version'))
+    assert not form.all('input', name='reason') and not form.all('textarea', name='details')
+    assert 'Yes, cancel my registration' in form.text
+    assert client.post(endpoint, data={'reason': 'Other', 'details': 'Legacy form'}).status_code == 409
+    version = form.one('input', name='review_version').attrs['value']
+    record.event.date += timedelta(days=1)
+    db.session.commit()
+    assert client.post(endpoint, data={'review_version': version}).status_code == 409
     assert record.status == 'confirmed'
-    for _ in range(2):
-        client.get(response.location)
-        client.post(endpoint, data={'reason': 'Other', 'details': 'Do not replace'})
-    assert CancellationRequest.query.count() == 1
-    assert AuditLog.query.filter_by(action='cancellation_requested').count() == 1
-    notes = Notification.query.filter_by(notification_type='cancellation_requested').all()
-    assert len(notes) == 1 and notes[0].user_id == coordinator
+    assert CancellationRequest.query.count() == AuditLog.query.count() == 0
+
+
+def test_withdrawal_preserves_return_path_and_audits_once(app, client, record):
+    _create_user(app, email='coord-ui@example.test', role='coordinator', campus_id=1)
+    _create_user(app, email='other-coord-ui@example.test', role='coordinator', campus_id=2)
+    endpoint = f'/registrations/{record.id}/cancel'
+    unsafe = client.get(endpoint, query_string={'return_to': 'https://bad.example', 'next': '//bad.example'})
+    assert all('bad.example' not in a.attrs.get('href', '') for a in parse_html(unsafe.text).all('a'))
+    origin = '/workspace/registrations?status=confirmed&category=Education'
+    args = {'return_to': origin}
+    page = parse_html(client.get(endpoint, query_string=args).text)
+    keep = next(a for a in page.all('a') if a.text == 'Keep my registration')
+    assert keep.attrs['href'] == origin
+    fields = {'review_version': review_version(client, endpoint)}
+    response = client.post(endpoint, query_string=args, data=fields)
+    assert response.status_code == 302
+    destination = urlsplit(response.location)
+    assert destination.path == f'/workspace/registrations/{record.id}'
+    assert parse_qs(destination.query) == {'return_to': [origin]}
+    assert client.post(endpoint, data=fields).status_code == 409
+    assert db.session.get(Registration, record.id).status == 'cancelled'
+    assert CancellationRequest.query.count() == 0
+    assert AuditLog.query.filter_by(action='volunteer_withdrawn').count() == 1
+    assert Notification.query.filter_by(notification_type='cancellation_requested').count() == 0
 
 
 def test_stale_deadline_and_expired_session_do_not_create_request(client, record):
@@ -212,21 +209,21 @@ def test_empty_and_linked_registration_records(app, client, record):
     assert 'No Registrations Yet' in client.get('/workspace/registrations').get_data(as_text=True)
 
 
-@pytest.mark.xfail(reason='Retired CancellationRequest insert path: direct withdrawal cannot raise that unique conflict.', strict=True)
-def test_unique_conflict_returns_existing_request_without_duplicate_notifications(client, record, monkeypatch):
-    # Model the losing request observing a committed winner after rollback.
-    original_flush = db.session.flush
-    original_rollback = db.session.rollback
-    def conflict(*args, **kwargs):
-        raise IntegrityError('insert cancellation', {}, Exception('duplicate registration'))
-    def rollback_with_winner():
-        original_rollback()
-        monkeypatch.setattr(db.session, 'flush', original_flush)
-        db.session.add(CancellationRequest(registration_id=record.id, reason='Other', details='Winner'))
-        db.session.commit()
-    monkeypatch.setattr(db.session, 'flush', conflict)
-    monkeypatch.setattr(db.session, 'rollback', rollback_with_winner)
-    response = client.post(f'/registrations/{record.id}/cancel', data={'reason': 'Academic Conflict'})
+def test_failed_withdrawal_rolls_back_status_and_audit_then_allows_retry(client, record, monkeypatch):
+    endpoint = f'/registrations/{record.id}/cancel'
+    fields = {'review_version': review_version(client, endpoint)}
+
+    def conflict():
+        db.session.flush()
+        raise IntegrityError('withdrawal', {}, Exception('commit failed'))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db.session, 'commit', conflict)
+        response = client.post(endpoint, data=fields)
     assert response.status_code == 302
-    assert CancellationRequest.query.one().details == 'Winner'
-    assert Notification.query.count() == 0 and AuditLog.query.count() == 0
+    assert db.session.get(Registration, record.id).status == 'confirmed'
+    assert CancellationRequest.query.count() == 0
+    assert Notification.query.count() == AuditLog.query.count() == 0
+    assert client.post(endpoint, data=fields).status_code == 302
+    assert db.session.get(Registration, record.id).status == 'cancelled'
+    assert AuditLog.query.filter_by(action='volunteer_withdrawn').count() == 1

@@ -25,7 +25,7 @@ def test_safe_literal_highlighting_and_query_state(app):
             assert back_url('workspace.activities') == '/workspace/activities'
 
 
-def test_literal_search_order_scope_and_back_context(client, actors):
+def test_literal_search_order_scope_and_back_context(server_activity_pages, client, actors):
     sign_in(client, actors)
     rows = Event.query.order_by(Event.id).limit(3).all()
     for index, row in enumerate(rows):
@@ -97,7 +97,7 @@ def test_guidance_preferences_and_error_pages(client, actors):
         sign_in(client, actors, role)
         response = client.get(path)
         assert b'data-tour-first-use="true"' in response.data
-        assert b'Show Dashboard Guide' in response.data
+        assert b'first-use-tour.js' in response.data
         assert client.post('/guide/dismiss',headers={'Accept':'application/json'}).status_code == 200
         saved = db.session.get(User,actors[role]).first_use_guide_dismissed_at
         assert saved is not None

@@ -7,7 +7,7 @@ from app.models import db
 from app.models.workspace import PartnerAgency,PartnerAgreement,ActivityProposal
 from app.services.proposal_record import normalize_record,record_from_form
 from tests.test_workspace_overhaul import app,client,actors,sign_in,docx
-from tests.test_proposal_record import seed_draft
+from tests.test_proposal_record import seed_draft, seed_linked_draft
 from tests.test_partner_journey import records
 from tests.test_ui_reimagining import screen
 from tests.html_helpers import parse_html
@@ -36,7 +36,7 @@ def test_invalid_partner_lists_are_refused(value):
 
 def test_multiple_partners_survive_native_save_and_publication(client,actors,agencies):
     primary,a,b,_=agencies
-    draft=seed_draft(client,actors,{'partnership_status':'new','agency_id':primary})
+    draft=seed_linked_draft(client,actors,{'partnership_status':'new','agency_id':primary})
     data=MultiDict([('pr.partnership_status','new'),('pr.agency_id',primary),('pr.present.additional_agency_ids','1'),
                     ('pr.additional_agency_ids',a),('pr.additional_agency_ids',b),('slots','20'),('save_draft','yes')])
     assert client.post('/workspace/create/3',data=data).status_code==302
@@ -93,8 +93,8 @@ def test_reference_card_counts_and_queue_links(client,app,actors,enabled):
     assert 'review-card-warning' in response.text
     assert ('Active reviews requiring your action.' if enabled else 'Generated findings in the selected scope.') in section.text
     if summary['total']:
-        links=[a for a in section.all('a') if 'review_group=' in a.attrs.get('href','')]
-        assert len(links)==4
+        links=[a for a in section.one('ul', **{'class':'review-card-groups'}).all('a') if 'review_group=' in a.attrs.get('href','')]
+        assert len(links) == len(summary['groups'])
         assert all('review_group=' in link.attrs['href'] for link in links)
     if not enabled:assert context['review_summary'] is None and 'Completed reviews' not in section.text
 

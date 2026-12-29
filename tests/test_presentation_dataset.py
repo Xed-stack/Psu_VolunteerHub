@@ -35,6 +35,7 @@ def app(monkeypatch):
     monkeypatch.setattr('app.reports.local_now', lambda: NOW)
     monkeypatch.setattr('app.services.aop_goals.local_now', lambda: NOW)
     instance = create_app('testing')
+    instance.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = NOW.isoformat() + '+08:00'
     with instance.app_context():
         db.session.remove()
         with db.engine.connect() as connection:

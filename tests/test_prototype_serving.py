@@ -8,7 +8,7 @@ def test_prototype_and_session_are_same_origin():
 
     page = client.get('/prototype/')
     assert page.status_code == 200
-    assert b'assets/api.js' in page.data
+    assert b'assets/app.js' in page.data
     assert b'<div id="app"' in page.data
 
     session = client.get('/prototype/session')
@@ -41,6 +41,11 @@ def test_legacy_page_routes_redirect_to_compact_prototype():
 def test_prototype_assets_are_served():
     app = create_app('testing')
     client = app.test_client()
-    for path in ('/prototype/assets/app.js', '/prototype/assets/api.js',
-                 '/prototype/assets/app.css', '/prototype/assets/views/home.js'):
-        assert client.get(path).status_code == 200
+    from tests.html_helpers import parse_html
+    page = parse_html(client.get('/prototype/').text)
+    paths = [tag.attrs['src'] for tag in page.all('script') if 'src' in tag.attrs]
+    paths.extend(tag.attrs['href'] for tag in page.all('link', rel='stylesheet'))
+    assert {'assets/app.js', 'assets/app.css', 'assets/views/home.js'} <= {path.split('?')[0] for path in paths}
+    for path in paths:
+        assert path.startswith('assets/')
+        assert client.get('/prototype/' + path).status_code == 200

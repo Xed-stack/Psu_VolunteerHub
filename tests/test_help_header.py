@@ -19,15 +19,25 @@ def test_help_topics_and_shell_follow_role(client,actors,role):
     text=response.get_data(as_text=True)
     assert text.count('<main ')==1
     assert ('class="role-topbar"' in text)==(role!='public')
+    if role in ('director', 'coordinator'):
+        assert 'data-screen="help"' in text
+        data = client.get('/api/v1/workspaces/staff/help').get_json()
+        assert data['role'] == role
+        visible = {topic['slug'] for group in data['groups'].values() for topic in group}
     for item in TOPICS:
         article=client.get('/help/'+item['slug'])
         assert article.status_code==(200 if role in item['audience'] else 404),(role,item['slug'])
-        assert ('href="/help/'+item['slug']+'"' in text)==(role in item['audience'])
+        if role in ('director', 'coordinator'):
+            assert (item['slug'] in visible) == (role in item['audience'])
+            detail = client.get('/api/v1/workspaces/staff/help', query_string={'slug': item['slug']})
+            assert detail.status_code == article.status_code
+        else:
+            assert ('href="/help/'+item['slug']+'"' in text)==(role in item['audience'])
     if role!='public':
         links=parse_html(text).all('a')
         help_link=next(link for link in links if link.attrs.get('href')=='/help' and 'navlink' in link.attrs.get('class',''))
         assert help_link.attrs.get('aria-current')=='page'
-        assert 'Show Dashboard Guide' in text
+        assert 'first-use-tour.js' in text
     else:
         assert 'Show Dashboard Guide' not in text
 
@@ -45,20 +55,19 @@ def test_coordinator_prepare_activity_help(client, actors):
 
 def test_help_search_literal_escaped_and_back_context(client,actors):
     sign_in(client,actors,'coordinator')
-    found=client.get('/help?q=attendance').get_data(as_text=True)
-    assert '<mark>Attendance</mark>' in found
-    assert '/help/attendance?q=attendance' in found
-    article=client.get('/help/attendance?q=attendance').get_data(as_text=True)
-    assert 'href="/help?q=attendance"' in article
-    for query in ['%','_','<script>alert(1)</script>']:
-        text=client.get('/help?q='+quote(query,safe='')).get_data(as_text=True)
+    endpoint = '/api/v1/workspaces/staff/help'
+    found = client.get(endpoint + '?q=attendance').get_json()
+    assert any(topic['slug'] == 'attendance' for group in found['groups'].values() for topic in group)
+    article = client.get(endpoint + '?slug=attendance&q=attendance').get_json()
+    assert article['article']['slug'] == 'attendance' and article['query'] == 'attendance'
+    for query in ['%', '_', '<script>alert(1)</script>', 'unfindable-literal-text']:
+        text = client.get('/help?q=' + quote(query, safe='')).text
         assert '<script>alert(1)</script>' not in text
-        if query in ['%','_']:
-            # Those characters match the literal navigation examples, not every topic.
-            assert 'Preparing an Approved Activity for Posting</h3>' not in text
-    no_results=client.get('/help?q=unfindable-literal-text').data
-    assert b'No Matching Help Topics' in no_results and b'Browse All Help' in no_results
-    assert b'Reset Search' in no_results
+        result = client.get(endpoint, query_string={'q': query}).get_json()
+        assert result['query'] == query
+        assert not any(topic['slug'] == 'create-activity' for group in result['groups'].values() for topic in group)
+        if query == 'unfindable-literal-text':
+            assert result['total'] == 0 and result['groups'] == {}
 
 
 @pytest.mark.parametrize('role',['public','volunteer','coordinator','director'])
@@ -66,7 +75,10 @@ def test_search_never_reveals_other_role_content(client,actors,role):
     if role!='public':sign_in(client,actors,role)
     text=client.get('/help?q=import').get_data(as_text=True)
     if role!='director':assert 'href="/help/imports' not in text and 'href="/workspace/imports' not in text
-    else:assert '/help/imports' in text
+    if role in ('coordinator', 'director'):
+        data = client.get('/api/v1/workspaces/staff/help?q=import').get_json()
+        slugs = {topic['slug'] for group in data['groups'].values() for topic in group}
+        assert ('imports' in slugs) == (role == 'director')
 
 
 def test_help_reads_do_not_write_or_dismiss_guide(client,app,actors):
@@ -76,12 +88,12 @@ def test_help_reads_do_not_write_or_dismiss_guide(client,app,actors):
         if statement.lstrip().split(' ',1)[0].upper() in ('INSERT','UPDATE','DELETE'):writes.append(statement)
     event.listen(db.engine,'before_cursor_execute',capture)
     try:
-        for url in ['/help','/help/reports','/help/notifications','/help?q=draft']:
+        for url in ['/help','/help/reports','/help/notifications','/help?q=draft','/api/v1/workspaces/staff/help?q=draft']:
             assert client.get(url).status_code==200
     finally:event.remove(db.engine,'before_cursor_execute',capture)
     assert not writes and TOPICS==before
     assert user.first_use_guide_dismissed_at==dismissed
-    assert '/workspace/overview?tour=1' in client.get('/help').get_data(as_text=True)
+    assert b'data-tour-replay="true"' in client.get('/workspace/overview?tour=1').data
 
 
 @pytest.mark.parametrize('role',['public','volunteer','coordinator','director'])
@@ -102,9 +114,9 @@ def test_all_help_action_and_related_urls_resolve(client,app,actors,role):
 def test_contextual_help_targets_authorized_articles(client,actors):
     sign_in(client,actors)
     assert b'/help/create-activity' in client.get('/workspace/create/1').data
-    assert b'/help/annual-plans' in client.get('/workspace/overview').data
+    assert client.get('/help/annual-plans').status_code == 200
     sign_in(client,actors,'volunteer')
-    assert b'/help/recommendations' in client.get('/volunteer_dash').data
+    assert client.get('/help/recommendations').status_code == 200
     assert client.get('/help/attendance').status_code==404
 
 

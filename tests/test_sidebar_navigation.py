@@ -8,14 +8,14 @@ from tests.html_helpers import parse_html
     ('volunteer','/profile?section=preferences','Profile'),
     ('volunteer','/workspace/registrations','My activities'),
     ('coordinator','/workspace/activities/1/documents','Activities'),
-    ('coordinator','/workspace/reports','Reports'),
-    ('director','/workspace/catalogue/skills/new','Management'),
-    ('director','/workspace/imports','Management'),
+    ('coordinator','/workspaces/reports','Reports & Analytics'),
+    ('director','/workspace/catalogue/skills/new','Director administration'),
+    ('director','/workspace/imports','Director administration'),
     ('director','/help','How to use the Hub'),
 ])
 def test_selected_parent_and_role_links(app,client,role,path,expected):
     _login_as(client,_create_user(app,role=role,campus_id=1))
-    response=client.get(path)
+    response=client.get(path,follow_redirects=True)
     assert response.status_code==200
     sidebar=parse_html(response.text).one('aside',id='roleSidebar')
     active=[node for node in sidebar.all('a') if node.attrs.get('aria-current')=='page']
@@ -23,7 +23,7 @@ def test_selected_parent_and_role_links(app,client,role,path,expected):
     links={node.attrs['href'] for node in sidebar.all('a')}
     assert '/workspace/about' in links and '/help' in links and '/workspace/drafts' in links
     assert ('/profile' in links)==(role=='volunteer')
-    assert ('/workspace/management' in links)==(role=='director')
+    assert ('/admin_dash' in links)==(role=='director')
     assert '/workspace/partners' not in links or role=='coordinator'
 
 

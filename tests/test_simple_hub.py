@@ -441,13 +441,16 @@ def test_revision_uses_full_philippine_day_and_requires_replacement(app, monkeyp
     assert client.post(status + '/revise', data={'proposal': pdf()}).status_code == 410
 
 
-def test_return_and_revision_keep_history(app):
-    call_id, _ = make_call(app)
+def test_return_and_revision_keep_history(app, monkeypatch):
+    now = datetime(2026, 12, 10, 12)
+    monkeypatch.setattr('app.routes.simple_hub.local_now', lambda: now)
+    monkeypatch.setattr('app.services.activity_workflow.local_now', lambda: now)
+    call_id, _ = make_call(app, deadline=now + timedelta(days=2))
     proposal_id = make_proposal(app, call_id)
     client = login(app.test_client(), app, 'coordinator_a')
     result = client.post(f'/hub/proposals/{proposal_id}/return', data={
         'note': 'Fix the budget page', 'needs_new_pdf': 'yes',
-        'return_deadline': (date.today() + timedelta(days=3)).isoformat()})
+        'return_deadline': (now.date() + timedelta(days=3)).isoformat()})
     assert result.status_code == 302
     original = db.session.get(DepartmentProposal, proposal_id)
     assert original.status == 'returned'

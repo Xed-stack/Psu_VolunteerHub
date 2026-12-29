@@ -14,6 +14,7 @@ from tests.html_helpers import parse_html
 
 
 @pytest.mark.parametrize('coordinator,campus',[('coordinator',1),('other',2)])
+@pytest.mark.usefixtures('server_activity_pages')
 def test_coordinator_publish_director_discovers_and_downloads_proposal(app,client,actors,coordinator,campus):
     sign_in(client,actors,coordinator)
     db.session.add(FormDraft(user_id=actors[coordinator],campus_id=campus,key='activity:new',payload={}));db.session.commit()
@@ -33,6 +34,9 @@ def test_coordinator_publish_director_discovers_and_downloads_proposal(app,clien
         date=start.isoformat(timespec='minutes'),end_date=(start+timedelta(hours=2)).isoformat(timespec='minutes'),slots='20',cancellation_days='2')
     assert client.post('/workspace/create/2',data=details).status_code==302
     assert client.post('/workspace/create/3',data={'participant_type':'Students'}).status_code==302
+    from tests.test_proposal_record import link_confirmed_proposal
+    db.session.refresh(draft)
+    link_confirmed_proposal(draft)
     assert client.post('/workspace/create/4').status_code==302
     activity=Event.query.filter_by(title=title).one()
     assert activity.campus_id==campus and activity.lifecycle_status=='approved'
@@ -51,6 +55,7 @@ def test_coordinator_publish_director_discovers_and_downloads_proposal(app,clien
     assert client.get(f'/workspace/reports/activities/{activity.id}').status_code==200
 
 
+@pytest.mark.usefixtures('server_activity_pages')
 def test_director_lists_supporting_files_without_querying_private_history(app,client,actors,monkeypatch):
     sign_in(client,actors,'director')
     for i in range(27):db.session.add(Milestone(event_id=1,filename=f'Evidence {i}.pdf',upload_path='milestones/test.pdf'))
@@ -88,6 +93,7 @@ def test_director_forged_writes_remain_denied(client,actors,path):
     assert Milestone.query.count()==0 and EventAnnouncement.query.count()==0
 
 
+@pytest.mark.usefixtures('server_activity_pages')
 def test_missing_unavailable_files_and_coordinator_scope(app,client,actors):
     sign_in(client,actors,'director')
     assert 'No approved proposal file is attached' in client.get('/workspace/activities/1/documents').text

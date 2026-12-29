@@ -37,9 +37,12 @@ def _home_context(year, campus_id, quarter=0):
     from app.services import hub_analytics, hub_reports, hub_tracking
 
     filters = hub_analytics.parse_filters({'year': str(year), 'quarter': str(quarter)})
-    comparison = hub_analytics.comparison_metrics(filters, campus_id)
-    needs = hub_analytics.needs_attention_metrics(filters, campus_id)
-    queues = hub_tracking.feed(current_user, limit=6)
+    live = hub_analytics.live_metrics(filters, campus_id, include_views=False)
+    endorsed = hub_analytics.endorsed_metrics(filters, campus_id)
+    comparison = hub_analytics.comparison_metrics(filters, campus_id, live, endorsed)
+    needs = hub_analytics.needs_attention_metrics(filters, campus_id, live, endorsed)
+    feed = hub_tracking.feed(current_user, limit=50)
+    queues = feed[:6]
 
     proposals = DepartmentProposal.query.join(ProposalCall).filter(
         hub_tracking.call_cycle() == year).all()
@@ -50,7 +53,7 @@ def _home_context(year, campus_id, quarter=0):
     commitments = {row['campus']: row['note'] for row in comparison['commitments']}
     reporting = {row['campus']: row['value'] for row in needs['reporting_completeness']}
     pending = {}
-    for item in hub_tracking.feed(current_user, limit=50):
+    for item in feed:
         name = item['state']['campus']
         if name and name != 'University' and name not in pending:
             pending[name] = item['state']['next_action']

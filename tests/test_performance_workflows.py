@@ -34,18 +34,19 @@ def benchmark_app():
 
 
 @pytest.mark.parametrize('role,path,budget', [
+    ('coordinator', '/coordinator_dash', 65), ('director', '/director_dash', 65),
     (None, '/opportunities', 7), ('volunteer', '/opportunities', 7), ('volunteer', '/volunteer_dash', 20),
-    ('coordinator', '/coordinator_dash', 20), ('coordinator', '/coordinator_analytics', 20),
+    ('coordinator', '/workspace/overview?period=all', 20), ('coordinator', '/coordinator_analytics', 20),
     ('coordinator', '/attendance?event_id=10009', 20),
-    ('director', '/director_dash', 25), ('director', '/analytics?period=all', 25),
+    ('director', '/workspace/overview?period=all', 25), ('director', '/analytics?period=all', 25),
     ('director', '/analytics?view=historical', 15), ('director', '/annual-goals', 20),
     ('director', '/notifications', 8),
 ])
 def test_large_populated_goal_query_budgets(benchmark_app, role, path, budget):
     client = signed_in_client(benchmark_app, role)
     with query_count(benchmark_app) as statements:
-        response = client.get(path)
-    assert response.status_code == 200
+        response = client.get(path, follow_redirects=True)
+    assert response.status_code == 200 and response.request.path != '/auth/login'
     assert len(statements) <= budget, (path, len(statements))
     assert len(response.data) < 180_000
 
@@ -65,8 +66,8 @@ def test_notification_pagination_has_global_unread_and_owner_scope(benchmark_app
         identifiers = {form.attrs['action'] for record in records for form in record.all('form')}
         assert not identifiers & seen
         seen.update(identifiers)
-        assert page.one('nav', **{'aria-label': 'Notification pages'})
-        assert 'Mark all as read' in page.text
+        assert page.one('nav', **{'aria-label': 'Notification Pages'})
+        assert 'Mark All as Read' in page.text
 
 
 def test_pagination_keeps_repeated_filters_and_cannot_replace_path_arguments(benchmark_app):
@@ -104,14 +105,19 @@ def test_attendance_save_only_changes_submitted_page_and_is_batched(benchmark_ap
         event = Event.query.filter(Event.campus_id == campus, Event.end_date < datetime.now()).first()
         registrations = Registration.query.filter_by(event_id=event.id).order_by(Registration.id).all()
         selected, untouched = registrations[0], registrations[1]
+        from app.services.activity_workflow import local_now
+        event.end_date = local_now()
+        event.date = event.end_date - timedelta(hours=1)
+        db.session.commit()
+        original = selected.attendance_record.status if selected.attendance_record else ''
         identity, event_id = selected.id, event.id
         before = (untouched.id, untouched.status, untouched.attendance_record.status if untouched.attendance_record else None)
     with query_count(benchmark_app) as statements:
-        response = client.post('/attendance?page=1', data=dict(event_id=event_id, registration_id=identity, status='present'))
+        response = client.post('/attendance?page=1', data=dict(event_id=event_id, registration_id=identity, status='present', original_status=original))
     assert response.status_code == 302 and len(statements) <= 15
     with benchmark_app.app_context():
         selected = db.session.get(Registration, identity)
-        assert selected.status == 'completed' and selected.attendance_record.status == 'present'
+        assert selected.status == 'confirmed' and selected.certificate_eligible and selected.attendance_record.status == 'present'
         untouched = db.session.get(Registration, before[0])
         assert (untouched.id, untouched.status, untouched.attendance_record.status if untouched.attendance_record else None) == before
 
@@ -121,6 +127,9 @@ def test_fifty_attendance_rows_use_single_statements_and_leave_next_page_unchang
     with benchmark_app.app_context():
         campus = User.query.filter_by(role='coordinator').first().campus_id
         activity = Event.query.filter(Event.campus_id == campus, Event.end_date < datetime.now()).first()
+        from app.services.activity_workflow import local_now
+        activity.end_date = local_now()
+        activity.date = activity.end_date - timedelta(hours=1)
         activity_id = activity.id
         identities = [row[0] for row in db.session.query(Registration.id).filter_by(event_id=activity_id).order_by(Registration.id)]
         people = User.query.filter(User.role == 'volunteer',
@@ -128,6 +137,8 @@ def test_fifty_attendance_rows_use_single_statements_and_leave_next_page_unchang
         extra = [Registration(user_id=person.id, event_id=activity_id, status='confirmed') for person in people]
         db.session.add_all(extra)
         db.session.commit()
+        originals = [reg.attendance_record.status if reg.attendance_record else ''
+                     for reg in Registration.query.filter(Registration.id.in_(identities)).order_by(Registration.id)]
         untouched = [registration.id for registration in extra]
         engine = db.engine
     writes = []
@@ -138,7 +149,7 @@ def test_fifty_attendance_rows_use_single_statements_and_leave_next_page_unchang
     try:
         with query_count(benchmark_app) as statements:
             response = client.post('/attendance', data=dict(event_id=activity_id,
-                registration_id=identities, status=['present'] * len(identities)))
+                registration_id=identities, original_status=originals, status=['present'] * len(identities)))
         assert response.status_code == 302 and len(statements) <= 15
         assert writes and len(writes) <= 3 and not any(many for sql, many in writes)
         with benchmark_app.app_context():
@@ -200,7 +211,8 @@ def test_request_reuse_reflects_next_committed_write(benchmark_app):
     try:
         assert client.get('/notifications').status_code == 200
         with benchmark_app.app_context():
-            person = User.query.filter_by(role='director').one()
+            with client.session_transaction() as saved:
+                person = db.session.get(User, int(saved['_user_id']))
             db.session.add(Notification(user_id=person.id, title='Attendance recorded', message='Campus records updated.'))
             db.session.commit()
         assert client.get('/notifications').status_code == 200

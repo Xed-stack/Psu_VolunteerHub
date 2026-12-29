@@ -72,7 +72,7 @@ def test_agency_must_belong_to_the_activity_campus(client, app, actors):
     assert ExternalGroup.query.count() == before
 
 
-def test_reports_show_agency_for_external_participants(client, app, actors):
+def test_reports_show_agency_for_external_participants(client, app, actors, server_activity_pages):
     event = _future(client, actors)
     agency = _agency()
     client.post('/workspace/activities/1/external/new', data={

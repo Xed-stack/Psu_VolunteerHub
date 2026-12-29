@@ -36,8 +36,7 @@ def attendance_reminders(campus_id, now):
 
 def overview(campus_id, year, quarter):
     now = local_now()
-    ready = hub_reports.eligible_activities(campus_id, year, quarter or None, now=now)
-    incomplete = hub_reports.incomplete_activities(campus_id, year, quarter or None, now=now)
+    ready, incomplete = hub_reports.activity_readiness(campus_id, year, quarter or None, now)
     reports = hub_reports.current_reports(HubReport.query.filter_by(
         campus_id=campus_id).order_by(HubReport.created_at.desc(), HubReport.id.desc()).all())
     selected_reports = [r for r in reports if r.year == year and
@@ -97,8 +96,8 @@ def overview(campus_id, year, quarter):
         event = row['event']
         if event.id in pending_ids:
             continue
-        attendance_missing = bool(hub_reports.attendance_gaps(event.id, now))
-        queue.append(dict(reference=hub_tracking.reference_for_activity(event.id),
+        attendance_missing = row['attendance_missing']
+        queue.append(dict(reference=row['reference'],
             created_at=event.end_date,
             title=event.title, task='Review locked attendance gap' if attendance_missing else 'Complete activity evidence',
             status='Ended incomplete', label='View attendance gap' if attendance_missing else 'Complete evidence',

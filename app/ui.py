@@ -289,7 +289,7 @@ def presentation_context():
                 display = 'Withdrawn' if value == 'cancelled' else value.title()
             if key in ('campus', 'campus_id'):
                 from app.campuses import official_campus
-                campus = official_campus(int(value)) if value.isdigit() else None
+                campus = official_campus(int(value)) if len(value) <= 10 and value.isdecimal() else None
                 display = campus.name if campus else 'Unavailable Campus'
                 if key == 'campus' and request.args.get('campus_mode') == 'exclude':
                     display = 'Except ' + display

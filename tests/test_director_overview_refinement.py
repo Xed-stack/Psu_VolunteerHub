@@ -80,6 +80,7 @@ def test_finding_groups_link_to_matching_scoped_queue(client,app,actors):
 
 def test_queue_filters_before_pagination_and_does_not_change_facts(client,app,actors):
     now=local_now()
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = now.isoformat() + '+08:00'
     for i in range(28):
         event=Event(title=f'Queue fixture {i}',description='Synthetic fixture',date=now-timedelta(days=2),
             end_date=now-timedelta(days=1),campus_id=1,lifecycle_status='approved')
@@ -103,11 +104,11 @@ def test_queue_filters_before_pagination_and_does_not_change_facts(client,app,ac
 def test_known_empty_finding_type_and_unset_annual_state(client,actors):
     sign_in(client,actors,'director')
     response=client.get('/workspace/follow-up?period=all&finding_type=record_attendance&activity_name=NoMatch')
-    assert response.status_code==200 and 'No follow-up findings' in response.text
+    assert response.status_code==200 and 'No findings match this scope.' in response.text
     page=parse_html(client.get('/workspace/overview?year=1900').text)
     third=page.all('article',**{'class':'director-achievement-metric'})[2]
     assert third.all('strong')[0].text=='0'
-    assert 'AOP Target Not Set' in page.text
+    assert 'No Published Target' in page.text
     assert 'Active Reviews' not in page.text and 'Reviewed and Closed' not in page.text
 
 

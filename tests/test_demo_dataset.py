@@ -122,7 +122,8 @@ def test_replacement_counts_links_preservation_repeat_and_rollback(app, monkeypa
                     session['_fresh'] = True
                     session['auth_version'] = version
                 for path in paths:
-                    response = client.get(path)
+                    response = client.get(path, follow_redirects=True)
+                    assert response.request.path != '/auth/login'
                     assert response.status_code == 200, (path, response.status_code)
     with app.app_context():
         ids_before = {e.id for e in Event.query.all()}

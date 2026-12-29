@@ -150,9 +150,9 @@ def test_quarterly_draft_can_include_only_ready_campus_activities(app):
         original_id = report.activity_ids[0]
         report.exclusions = [{'activity_id': original_id, 'reason': 'Outside the reported scope'}]
         ready = make_event(app, title='Later completed activity')
-        ActivityEvidenceDecision.query.filter_by(activity_id=ready.id,
-            kind='terminal_report').one().document = {
-                'name': 'latest-terminal.pdf', 'path': 'latest.pdf', 'version': 2}
+        terminal = ActivityEvidenceDecision.query.filter_by(
+            activity_id=ready.id, kind='terminal_report').one()
+        terminal.document = dict(terminal.document, name='latest-terminal.pdf', version=2)
         other = make_event(app, campus_id=app.extra['campus_b'])
         incomplete = make_event(app, title='Evidence pending', evidence=False)
         db.session.commit()
@@ -177,6 +177,33 @@ def test_quarterly_draft_can_include_only_ready_campus_activities(app):
         assert client.post(url, data={'activity_id': [ready.id]}).status_code == 409
         client = login(app.test_client(), app, 'coordinator_b')
         assert client.post(url, data={'activity_id': [ready.id]}).status_code == 403
+
+
+@pytest.mark.parametrize('activation', [None, '2026-11-12T00:00:00+08:00'])
+def test_home_readiness_matches_report_checks(app, activation):
+    app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = activation
+    now = datetime(2026, 11, 14)
+    campus = app.extra['campus_a']
+    complete = make_event(app)
+    unmarked = make_event(app, attendance=False)
+    missing = make_event(app, evidence=False)
+    unverified = make_event(app)
+    decision = ActivityEvidenceDecision.query.filter_by(activity_id=unverified.id).one()
+    decision.document = dict(decision.document, verified_at=None)
+    make_event(app, campus_id=app.extra['campus_b'])
+    db.session.commit()
+
+    ready, incomplete = reports.activity_readiness(campus, 2026, 4, now)
+    assert ready == reports.eligible_activities(campus, 2026, 4, now)
+    assert ready == ([complete] if activation else [complete, unmarked])
+    assert [row['event'] for row in incomplete] == (
+        [unmarked, missing, unverified] if activation else [missing, unverified])
+    for row in incomplete:
+        event_id = row['event'].id
+        attendance = reports.attendance_gaps(event_id, now)
+        assert row['attendance_missing'] == bool(attendance)
+        assert row['reasons'] == attendance + reports.evidence_gaps(event_id)
+        assert row['reference'] == tracking.reference_for_activity(event_id)
 
 
 def make_event(app, title='Activity', campus_id=None, attendance=True, evidence=True):
@@ -291,7 +318,10 @@ def test_public_catalogued_unit_stays_unverified(app):
         assert ImplementingUnit.query.count() == 1
 
 
-def test_public_revision_closed_and_receipt_states(app):
+def test_public_revision_closed_and_receipt_states(app, monkeypatch):
+    now = datetime(2026, 12, 10, 12)
+    monkeypatch.setattr('app.routes.simple_hub.local_now', lambda: now)
+    monkeypatch.setattr('app.services.activity_workflow.local_now', lambda: now)
     with app.app_context():
         call = make_call(app)
         client = anon(app, '10.1.1.4')

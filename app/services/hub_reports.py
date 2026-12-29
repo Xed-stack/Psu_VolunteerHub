@@ -1,7 +1,7 @@
 """Evidence requirements, quarterly drafts, frozen exports and OVPREI records."""
 import io
 import csv
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
 from flask_login import current_user
@@ -165,11 +165,15 @@ def evidence_count(event_id):
 
 def attendance_gaps(event_id, now=None):
     """List unresolved attendance after applying the midnight default."""
-    rows = (db.session.query(Registration.id).join(Event, Event.id == Registration.event_id)
-            .outerjoin(Attendance, Attendance.registration_id == Registration.id)
-            .filter(Registration.event_id == event_id, Registration.status != 'cancelled',
-                    Attendance.id.is_(None), ~default_condition(now)))
+    rows = _unmarked(now).filter(Registration.event_id == event_id)
     return [f'Attendance not recorded for registration {row.id}' for row in rows]
+
+
+def _unmarked(now):
+    return (db.session.query(Registration.event_id, Registration.id).join(Event, Event.id == Registration.event_id)
+            .outerjoin(Attendance, Attendance.registration_id == Registration.id)
+            .filter(Registration.status != 'cancelled',
+                    Attendance.id.is_(None), ~default_condition(now)))
 
 
 def correction_gaps(decisions, *, verifying_terminal=False):
@@ -200,7 +204,7 @@ def report_corrections(report):
     return gaps
 
 
-def _required_file_gap(decision, verifying_batch):
+def _required_file_gap(decision, verifying_batch, uploads=None):
     from app.services.hub_documents import private_file
 
     doc = decision.document or {}
@@ -210,7 +214,8 @@ def _required_file_gap(decision, verifying_batch):
     if doc.get('correction_requested_at'):
         return None  # Already listed by correction_gaps.
     if doc.get('milestone_id'):
-        upload = db.session.get(Milestone, doc['milestone_id'])
+        upload = (db.session.get(Milestone, doc['milestone_id']) if uploads is None
+                  else uploads.get(doc['milestone_id']))
         if (not upload or upload.event_id != decision.activity_id or upload.category != kind
                 or not private_file(upload.upload_path, 'milestones')):
             return f'{kind}: the uploaded file is unavailable'
@@ -226,6 +231,11 @@ def evidence_gaps(event_id, *, corrections_only=False, verifying_terminal=False)
     """List missing evidence. Coordinator decisions take priority over legacy uploads."""
     decisions = ActivityEvidenceDecision.query.filter_by(activity_id=event_id).filter(
         ActivityEvidenceDecision.kind.in_(FORM_KINDS)).all()
+    return _decision_gaps(event_id, decisions, corrections_only, verifying_terminal)
+
+
+def _decision_gaps(event_id, decisions, corrections_only=False, verifying_terminal=False,
+                   supporting_events=None, uploads=None):
     terminal = next((row for row in decisions if row.kind == 'terminal_report'), None)
     gaps = correction_gaps(decisions, verifying_terminal=verifying_terminal)
     if corrections_only:
@@ -236,9 +246,11 @@ def evidence_gaps(event_id, *, corrections_only=False, verifying_terminal=False)
         gaps.append('Terminal report not applicable needs a reason')
     required = [row for row in decisions if row.status == 'required']
     if required:
-        gaps.extend(gap for row in required if (gap := _required_file_gap(row, verifying_terminal)))
-    elif not evidence_count(event_id):
-        gaps.append('No supporting evidence file recorded')
+        gaps.extend(gap for row in required if (gap := _required_file_gap(row, verifying_terminal, uploads)))
+    else:
+        supported = evidence_count(event_id) if supporting_events is None else event_id in supporting_events
+        if not supported:
+            gaps.append('No supporting evidence file recorded')
     return gaps
 
 
@@ -329,7 +341,11 @@ def endorsement_issue(report, now=None, *, lock=False):
 
 
 def incomplete_activities(campus_id, year, quarter, now=None):
-    """Ended published activities with separate attendance and evidence reasons."""
+    return activity_readiness(campus_id, year, quarter, now)[1]
+
+
+def activity_readiness(campus_id, year, quarter, now=None):
+    """Classify one set of ended activities using the same checks as individual reports."""
     now = now or local_now()
     start, end = _window(year, quarter)
     query = Event.query.filter(Event.lifecycle_status == 'approved',
@@ -337,13 +353,36 @@ def incomplete_activities(campus_id, year, quarter, now=None):
                                Event.date >= start, Event.date < end)
     if campus_id is not None:
         query = query.filter(Event.campus_id == campus_id)
-    result = []
-    for event in query.order_by(Event.date, Event.id).all():
-        reasons = attendance_gaps(event.id, now) + evidence_gaps(event.id)
+    events = query.order_by(Event.date, Event.id).all()
+    if not events:
+        return [], []
+    ids = query.with_entities(Event.id)
+    missing = defaultdict(list)
+    rows = _unmarked(now).filter(Registration.event_id.in_(ids)).order_by(Registration.id)
+    for event_id, registration_id in rows:
+        missing[event_id].append(f'Attendance not recorded for registration {registration_id}')
+    decisions = defaultdict(list)
+    for decision in ActivityEvidenceDecision.query.filter(
+            ActivityEvidenceDecision.activity_id.in_(ids), ActivityEvidenceDecision.kind.in_(FORM_KINDS)):
+        decisions[decision.activity_id].append(decision)
+    uploads = {row.id: row for row in db.session.query(
+        Milestone.id, Milestone.event_id, Milestone.category, Milestone.upload_path
+    ).filter(Milestone.event_id.in_(ids))}
+    supporting = {row.event_id for row in uploads.values() if row.category != 'impact_analysis'}
+    references = dict(db.session.query(HubActivityLink.event_id, HubActivityLink.reference)
+                      .filter(HubActivityLink.event_id.in_(ids)).all())
+    ready, incomplete = [], []
+    for event in events:
+        reasons = missing[event.id] + _decision_gaps(
+            event.id, decisions[event.id], supporting_events=supporting, uploads=uploads)
         if reasons:
-            result.append(dict(event=event, reasons=reasons,
-                               campus_id=event.campus_id))
-    return result
+            incomplete.append(dict(
+                event=event, reasons=reasons, attendance_missing=bool(missing[event.id]),
+                reference=references.get(event.id, f'Legacy activity {event.id}'),
+                campus_id=event.campus_id))
+        else:
+            ready.append(event)
+    return ready, incomplete
 
 
 def _code_parts(entry):

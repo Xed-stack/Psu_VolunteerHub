@@ -24,6 +24,7 @@ def stage(client,key,name='evidence.pdf',content=PDF):
     return client.post('/workspace/draft-uploads/'+quote(key,safe=''),data={'field':'file','upload':(io.BytesIO(content),name)})
 
 
+@pytest.mark.usefixtures('server_activity_pages')
 def test_directory_views_order_pagination_metadata_and_empty(app,client,actors):
     sign_in(client,actors)
     for i in range(27):
@@ -54,8 +55,13 @@ def test_directory_views_order_pagination_metadata_and_empty(app,client,actors):
 @pytest.mark.parametrize('path',[DOC,UPLOAD,COMPOSE])
 def test_form_role_and_campus_scope(client,actors,role,path):
     sign_in(client,actors,role)
-    expected=200 if role=='director' and path==DOC else 404 if role=='other' else 403
-    assert client.get(path).status_code==expected
+    if role == 'director' and path == DOC:
+        response = client.get(path, follow_redirects=True)
+        assert response.status_code == 200
+        assert response.request.path == '/workspaces/activities'
+        assert response.request.args['record'] == '1' and response.request.args['detail'] == 'documents'
+        return
+    assert client.get(path).status_code == (404 if role == 'other' else 403)
     if path!=DOC:assert client.post(path).status_code==(404 if role=='other' else 403)
 
 
@@ -158,6 +164,7 @@ def test_validation_retains_values_drafts_and_no_publication(client,actors):
 
 
 @pytest.mark.parametrize('first',['upload','announcement'])
+@pytest.mark.usefixtures('server_activity_pages')
 def test_legacy_combined_draft_consumes_only_submitted_half(app,client,actors,first):
     sign_in(client,actors)
     key='form:'+DOC+'?draft_form=2'

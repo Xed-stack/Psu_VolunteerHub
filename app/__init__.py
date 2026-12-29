@@ -454,6 +454,8 @@ def create_app(config_name=None):
         from app.help_center import help_context
         if current_user.is_authenticated and current_user.role in ('coordinator', 'director', 'admin'):
             from app.ui import staff_vite_entry
+            if slug:
+                help_context(slug)
             return render_template('workspaces/react_staff.html', staff_screen='help',
                 staff_title='How to use the Hub', staff_api_url=url_for('api_v1_staff.help_workspace'),
                 staff_slug=slug or '', vite_entry=staff_vite_entry('ui/staff/main.tsx'))

@@ -97,7 +97,9 @@ def test_top_filter_submission_clears_comparison(client,actors,deliveries,campus
     values['campus_id']=[campus]
     response=client.get('/workspace/reports/results',query_string=[(k,v) for k,vs in values.items() for v in vs])
     assert response.status_code==200
-    assert 'data-chart-series=\'[]\'' in response.text
+    comparison = parse_html(response.text).one('form', id='comparison-options')
+    assert not any('checked' in field.attrs for field in comparison.all('input', name='campus'))
+    assert not response.request.args.getlist('campus')
 
 
 def test_comparison_submission_replaces_top_campus_and_starts_closed(client,actors,deliveries):

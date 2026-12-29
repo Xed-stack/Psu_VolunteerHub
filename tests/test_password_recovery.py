@@ -56,9 +56,9 @@ def test_temporary_password_requires_new_password_then_becomes_unusable(app, cli
         assert temporary not in str(dict(saved))
     assert '/auth/login' in request(app, client, 'get', '/dashboard').location
     response = request(app, client, 'get', '/auth/reset-password')
-    assert b'New password' in response.data
+    assert b'New Password' in response.data
     assert response.headers['Cache-Control'] == 'no-store'
-    for password, confirmation in [('short', 'short'), ('newpassword123', 'different'),
+    for password, confirmation in [('short', 'short'), ('Newpassword123!', 'different'),
                                     (temporary, temporary)]:
         response = request(app, client, 'post', '/auth/reset-password', data={
             'password': password, 'password_confirmation': confirmation})
@@ -66,11 +66,11 @@ def test_temporary_password_requires_new_password_then_becomes_unusable(app, cli
         with app.app_context():
             assert db.session.get(User, user_id).check_password('password123')
     response = request(app, client, 'post', '/auth/reset-password', data={
-        'password': 'newpassword123', 'password_confirmation': 'newpassword123'})
+        'password': 'Newpassword123!', 'password_confirmation': 'Newpassword123!'})
     assert response.location == '/auth/login'
     with app.app_context():
         user = db.session.get(User, user_id)
-        assert user.check_password('newpassword123')
+        assert user.check_password('Newpassword123!')
         assert not user.check_password('password123')
         assert user.auth_version == 2
         assert PasswordResetToken.query.one().used_at is not None
@@ -78,7 +78,7 @@ def test_temporary_password_requires_new_password_then_becomes_unusable(app, cli
     assert request(app, client, 'post', '/auth/login', data={
         'identifier': 'recovery@example.test', 'password': temporary}).status_code == 200
     assert request(app, client, 'post', '/auth/login', data={
-        'identifier': 'recovery@example.test', 'password': 'newpassword123'}).status_code == 302
+        'identifier': 'recovery@example.test', 'password': 'Newpassword123!'}).status_code == 302
 
 
 @pytest.mark.parametrize('state', ['expired', 'used', 'inactive', 'wrong-account'])
@@ -128,7 +128,7 @@ def test_expiry_is_rechecked_after_temporary_sign_in(app, client, recovery):
         PasswordResetToken.query.one().expires_at = datetime.utcnow() - timedelta(seconds=1)
         db.session.commit()
     assert request(app, client, 'post', '/auth/reset-password', data={
-        'password': 'newpassword123', 'password_confirmation': 'newpassword123'}).location == '/auth/forgot-password'
+        'password': 'Newpassword123!', 'password_confirmation': 'Newpassword123!'}).location == '/auth/forgot-password'
 
 
 def test_delivery_failure_preserves_password_and_committed_replacement(app, client, recovery, monkeypatch):
@@ -183,7 +183,7 @@ def test_recovery_forms_require_csrf(app, client, recovery):
     app.config['WTF_CSRF_ENABLED'] = True
     assert request(app, client, 'post', '/auth/forgot-password', data={'email': 'recovery@example.test'}).status_code == 400
     assert request(app, client, 'post', '/auth/reset-password', data={
-        'password': 'newpassword123', 'password_confirmation': 'newpassword123'}).status_code == 400
+        'password': 'Newpassword123!', 'password_confirmation': 'Newpassword123!'}).status_code == 400
 
 
 @pytest.mark.parametrize('status', [201, 401])

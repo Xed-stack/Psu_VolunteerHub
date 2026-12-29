@@ -79,10 +79,13 @@ def test_midnight_defaults_and_report_eligibility(hub, monkeypatch):
         before = midnight - timedelta(seconds=1)
         period = (event.campus_id, event.date.year, None)
         report = SimpleNamespace(items=[SimpleNamespace(activity_id=event.id)], exclusions=[],
-                                 year=event.date.year, scope='annual', campus_id=event.campus_id)
+                                 year=event.date.year, scope='quarterly', quarter=hub_reports.quarter_for(event.date),
+                                 campus_id=event.campus_id)
         assert hub_reports.endorsement_issue(report, midnight)
         db.session.add(ActivityEvidenceDecision(activity_id=event.id, kind='terminal_report',
-                                                status='required', document={'name': 'terminal.pdf'}))
+                                                status='not_applicable', reason='No terminal report required'))
+        from app.models.event import Milestone
+        db.session.add(Milestone(event_id=event.id, filename='evidence.pdf', upload_path='evidence.pdf'))
         db.session.commit()
         client = login(hub.test_client(), hub, 'coordinator_l')
         path = (f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}'

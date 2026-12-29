@@ -12,7 +12,7 @@ from app.services.attendance_state import state, activation_time, roster_filter
 from app.services.activity_fields import partner_count
 from tests.test_app import app, client
 from tests.test_workspace_overhaul import actors, sign_in
-from tests.test_proposal_record import seed_draft, complete_record
+from tests.test_proposal_record import seed_draft, complete_record, seed_linked_draft
 from tests.test_activity_forms import details, choices
 
 
@@ -55,7 +55,7 @@ def test_partner_estimate_publishes_and_preserves_other_audience_data(client,act
     agency=PartnerAgency(name='Primary Agency',contact_name='Primary Contact',campus_id=1)
     db.session.add(agency);db.session.commit()
     record.update(partnership_status='new',agency_id=str(agency.id),psu_roles='Teach',partner_roles='Host',partnership_duration='One day')
-    draft=seed_draft(client,actors,record)
+    draft=seed_linked_draft(client,actors,record)
     draft.payload=dict(draft.payload,target_participants=['100'],expected_partner_participants=['25']);db.session.commit()
     response=client.post('/workspace/create/4',data={'proposal_reviewed':'yes','capture_confirmed':list(draft.payload['_capture'])})
     assert response.status_code==302,response.text

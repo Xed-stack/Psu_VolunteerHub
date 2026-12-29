@@ -132,7 +132,7 @@ def test_screen_totals_precede_pagination_and_match_exports(client,app,actors,ev
     assert '30.0%' not in text and '83.3%' in text
 
 
-def test_combined_activity_scope_and_overview_commitments(client,app,actors,evidence):
+def test_combined_activity_scope_and_overview_commitments(client,app,actors,evidence, server_activity_pages):
     sign_in(client,actors,'director')
     response,data=screen(client,app,'/workspace/overview?period=all')
     from tests.html_helpers import parse_html

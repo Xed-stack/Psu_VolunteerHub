@@ -268,6 +268,7 @@ def _campus_calendar(campus_id, year=None, month=None, dashboard=False, day=None
 @login_required
 @role_required('coordinator')
 def coordinator_dash():
+    _coordinator_campus_id()
     from app.ui import vite_entry
     if not request.args and vite_entry('ui/overview/main.tsx'):
         return redirect(url_for('workspaces.home'))
@@ -985,6 +986,7 @@ def _date_range_label(start_date, end_date):
 @login_required
 @role_required('coordinator')
 def analytics():
+    _coordinator_campus_id()
     from app.services.workspace_reports import legacy_report_url
     return redirect(legacy_report_url())
 

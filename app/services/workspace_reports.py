@@ -108,7 +108,8 @@ def legacy_report_url(dashboard=False):
     view = values.pop('view', [''])[0]
     historical = view == 'historical'
     if historical:
-        return url_for('workspace.historical', **values)
+        keys = ('campus_id', 'year', 'start_year', 'end_year', 'activity_type', 'q', 'page')
+        return url_for('workspace.historical', **{key: values[key] for key in keys if key in values})
     if view in ('summary', 'activities', 'participation'):
         values['view'] = [view]
     if 'department' in values and 'affiliation' not in values:

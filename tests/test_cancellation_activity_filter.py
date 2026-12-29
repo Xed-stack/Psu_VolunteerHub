@@ -1,9 +1,6 @@
-from urllib.parse import parse_qs, urlsplit
-
 from app.models import db
 from app.models.event import Event, Registration, ExternalParticipant, CancellationRequest
 from tests.test_app import app, client, _create_user, _login_as
-from tests.html_helpers import parse_html
 
 
 def test_cancellation_activity_filter_preserves_scope_and_review(app, client):
@@ -28,28 +25,15 @@ def test_cancellation_activity_filter_preserves_scope_and_review(app, client):
             if index == 0:
                 request_id = cancellation.id
         db.session.commit()
-    path = f'/coordinator/cancellation-requests?event_id={selected}'
-    response = client.get(path)
-    assert response.status_code == 200
-    page = parse_html(response.get_data(as_text=True))
-    assert len(page.all('article')) == 25
-    assert '26 requests' in page.text
-    assert str(outside) not in [option.attrs.get('value') for option in
-                               page.one('select', name='event_id').all('option')]
-    next_link = page.one('nav', **{'aria-label': 'Cancellation request pages'}).one('a', rel='next')
-    assert parse_qs(urlsplit(next_link.attrs['href']).query)['event_id'] == [str(selected)]
-    for link in page.one('nav', **{'aria-label': 'Request status'}).all('a'):
-        assert parse_qs(urlsplit(link.attrs['href']).query)['event_id'] == [str(selected)]
-    page_two = parse_html(client.get(path + '&page=2').get_data(as_text=True))
-    assert len(page_two.all('article')) == 1
-    assert 'Cancel Person 26' not in page_two.text
-    assert client.get(f'/coordinator/cancellation-requests?event_id={outside}').status_code == 403
-    assert client.get('/coordinator/cancellation-requests?event_id=invalid').status_code == 403
-    body = client.get(f'/coordinator/cancellation-requests?event_id={empty}').get_data(as_text=True)
-    assert 'No pending cancellation requests for this activity' in body
-    response = client.post(path, data={'request_id': request_id, 'decision': 'approved'})
-    assert response.status_code == 302
-    assert parse_qs(urlsplit(response.location).query)['event_id'] == [str(selected)]
-    page = parse_html(client.get(path + '&status=approved').get_data(as_text=True))
-    assert len(page.all('article')) == 1
-    assert 'Cancel Person 0' in page.text
+    path = '/coordinator/cancellation-requests'
+    for value in (selected, other, outside, empty, 'invalid'):
+        response = client.get(path, query_string={'event_id': value}, follow_redirects=True)
+        assert response.status_code == 200 and response.request.path == '/workspace/activities'
+        assert 'Cancel Person' not in response.text
+    with app.app_context():
+        before = [(row.id, row.status) for row in CancellationRequest.query.order_by(CancellationRequest.id)]
+    response = client.post(path, query_string={'event_id': selected},
+                           data={'request_id': request_id, 'decision': 'approved'})
+    assert response.status_code == 302 and response.location == '/workspace/activities'
+    with app.app_context():
+        assert [(row.id, row.status) for row in CancellationRequest.query.order_by(CancellationRequest.id)] == before

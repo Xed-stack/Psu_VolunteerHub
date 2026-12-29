@@ -117,7 +117,7 @@ def test_password_keeps_current_session_and_revokes_others(app, client, member):
         assert saved['auth_version'] == 2
         assert OLD not in str(dict(saved)) and NEW not in str(dict(saved))
     assert client.get('/profile').status_code == 200
-    assert other.get('/profile').location.endswith('/auth/login')
+    assert other.get('/profile').location == '/auth/login?next=/profile'
 
 
 @pytest.mark.parametrize('current,new,confirmation', [

@@ -80,7 +80,13 @@ def test_grouped_preview_keeps_full_queue_individual_actions(client,app,actors):
     assert len([group for group in data['finding_groups'] if group['code']=='no_targets']) == 1
     assert b'Notify Coordinator' not in response.data
     queue=client.get('/workspace/follow-up')
-    assert queue.status_code == 200 and b'Notify Coordinator' in queue.data
+    assert queue.status_code == 200
+    links = [a.attrs['href'] for a in parse_html(queue.text).all('a', **{'class': 'na-action'})
+             if a.text == 'View AOP Goals']
+    campuses = {parse_qs(urlsplit(link).query)['campus'][0] for link in links}
+    assert len(campuses) == len(links) > 1
+    assert all(urlsplit(link).path == '/annual-goals' for link in links)
+    assert client.get(links[0]).status_code == 200
 
 
 def test_campus_commitments_open_annual_details(client,app,actors):

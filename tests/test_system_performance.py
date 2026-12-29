@@ -79,7 +79,7 @@ def query_count(instance):
 @pytest.mark.parametrize('role,path,budget', [
     (None, '/', 6), (None, '/opportunities', 7),
     ('volunteer', '/volunteer_dash', 40), ('volunteer', '/profile', 40),
-    ('coordinator', '/coordinator_dash', 35), ('coordinator', '/coordinator_analytics', 30),
+    ('coordinator', '/coordinator_dash?period=all', 35), ('coordinator', '/coordinator_analytics', 30),
     ('director', f'/analytics?period=all&award_year={REPORT_YEAR}', 50),
     ('director', f'/director_dash?period=all&award_year={REPORT_YEAR}', 50),
     ('admin', '/admin_dash', 15), ('admin', '/admin_dash?tab=audit', 15),
@@ -87,8 +87,8 @@ def query_count(instance):
 def test_large_dataset_page_query_budgets(system_app, role, path, budget):
     client = signed_in_client(system_app, role)
     with query_count(system_app) as statements:
-        response = client.get(path)
-    assert response.status_code == 200
+        response = client.get(path, follow_redirects=True)
+    assert response.status_code == 200 and response.request.path != '/auth/login'
     assert len(statements) <= budget, (path, len(statements))
     if role == 'admin':
         assert len(response.data) < 100_000
@@ -135,12 +135,13 @@ def test_uploaded_files_still_use_no_store(system_app, tmp_path, monkeypatch):
     assert response.cache_control.no_store
 
 
-@pytest.mark.parametrize('tab,section_id,label', [
-    ('users', 'user-management', 'User pages'),
-    ('deactivated', 'deactivated-users', 'Deactivated user pages'),
-    ('audit', 'activity-log', 'Activity log pages'),
-])
-def test_admin_pages_keep_filters_and_reach_all_rows(system_app, tab, section_id, label):
+@pytest.fixture
+def server_admin_pages(monkeypatch):
+    monkeypatch.setattr('app.ui.staff_vite_entry', lambda source: None)
+
+
+@pytest.mark.parametrize('tab', ['users', 'deactivated', 'audit'])
+def test_admin_pages_keep_filters_and_reach_all_rows(system_app, tab, server_admin_pages):
     client = signed_in_client(system_app, 'admin')
     url = f'/admin_dash?tab={tab}&campus_id=1'
     seen = []
@@ -148,11 +149,11 @@ def test_admin_pages_keep_filters_and_reach_all_rows(system_app, tab, section_id
         response = client.get(url)
         assert response.status_code == 200
         page = parse_html(response.get_data(as_text=True))
-        section = page.one('section', id=section_id)
+        section = page.one('section', id='user-management')
         rows = section.one('tbody').all('tr')
         assert 1 <= len(rows) <= 25
         seen.extend(row.text for row in rows)
-        navigation = section.one('nav', **{'aria-label': label})
+        navigation = section.one('nav', **{'aria-label': 'Account Pagination'})
         assert navigation.one('span', **{'aria-current': 'page'})
         for link in navigation.all('a'):
             query = parse_qs(urlsplit(link.attrs['href']).query)
@@ -169,14 +170,29 @@ def test_admin_pages_keep_filters_and_reach_all_rows(system_app, tab, section_id
     assert client.get(f'/admin_dash?tab={tab}&page=-1').status_code == 200
 
 
-def test_empty_admin_page_and_role_boundary(system_app):
+def test_empty_admin_page_and_role_boundary(system_app, server_admin_pages):
     client = signed_in_client(system_app, 'admin')
     assert client.get('/admin_dash?campus_id=999999').status_code == 400
     response = client.get('/admin_dash?search=no-matching-account-qa')
     assert response.status_code == 200
-    assert b'No users found.' in response.data
-    assert b'aria-label="User pages"' not in response.data
+    assert b'No Matching accounts' in response.data
+    assert b'aria-label="Account Pagination"' not in response.data
     assert signed_in_client(system_app, 'volunteer').get('/admin_dash').status_code == 403
+
+
+def test_administration_data_requires_staff_access(system_app):
+    for role in ('volunteer', 'coordinator'):
+        assert signed_in_client(system_app, role).get('/api/v1/admin').status_code == 403
+    for role in ('director', 'admin'):
+        response = signed_in_client(system_app, role).get('/api/v1/admin')
+        assert response.status_code == 200 and response.cache_control.no_store
+        data = response.get_json()
+        assert data['role'] == role and data['is_admin'] == (role == 'admin')
+        assert data['audit'] and data['users'] and data['deactivated']
+        assert all(row['status'] == 'Active' for row in data['users'])
+        assert all(row['status'] == 'Deactivated' for row in data['deactivated'])
+        assert not {row['id'] for row in data['users']}.intersection(
+            row['id'] for row in data['deactivated'])
 
 
 def test_award_counts_keep_year_role_campus_and_completion_rules(app):
@@ -194,7 +210,7 @@ def test_award_counts_keep_year_role_campus_and_completion_rules(app):
         (2019, 1, [(0, 'completed')]), (2021, 1, [(0, 'completed')]),
     ]:
         activity = Event(title='Award count check', description='Known counts',
-                         date=datetime(year, 6, 1), campus_id=campus)
+                         date=datetime(year, 6, 1), end_date=datetime(year, 6, 1, 12), campus_id=campus)
         db.session.add(activity)
         db.session.flush()
         for index, status in cases:
@@ -209,7 +225,7 @@ def test_award_counts_keep_year_role_campus_and_completion_rules(app):
     awards = AnalyticsAggregator.award_leaderboards(2020)
     assert awards['volunteers'] == [
         dict(name='Alpha', campus='Lingayen', attendance=2, completed=2, rank=1),
-        dict(name='Beta', campus='Urdaneta', attendance=2, completed=1, rank=2),
+        dict(name='Beta', campus='Urdaneta', attendance=2, completed=2, rank=1),
         dict(name='Gamma', campus='Unassigned', attendance=1, completed=1, rank=3),
     ]
     assert awards['campuses'] == [

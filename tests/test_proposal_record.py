@@ -75,9 +75,13 @@ def seed_draft(client,actors,record=None):
     return draft
 
 
-def seed_linked_draft(client, actors):
-    draft = seed_draft(client, actors)
-    call = ProposalCall(reference='CALL-POST', campus_id=draft.campus_id, year=local_now().year,
+def seed_linked_draft(client, actors, record=None):
+    return link_confirmed_proposal(seed_draft(client, actors, record))
+
+
+def link_confirmed_proposal(draft):
+    year = int(draft.payload['date'][0][:4])
+    call = ProposalCall(reference='CALL-POST', campus_id=draft.campus_id, year=year,
                         public_token='posting-test')
     db.session.add(call)
     db.session.flush()

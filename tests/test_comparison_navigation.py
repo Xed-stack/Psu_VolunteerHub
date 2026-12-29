@@ -8,20 +8,26 @@ from tests.html_helpers import parse_html, form_values, form_with_control
 from tests.test_verified_sex_reports import evidence
 
 
-def test_dashboard_compare_link_resets_only_campus_scope(client,actors):
+def test_dashboard_report_link_resets_page_and_preserves_scope(client,actors):
     sign_in(client,actors,'director')
     origin='/workspace/overview?year=2025&period=quarterly&segment=2&campus_id=1&campus=1&campus=2&campus_mode=exclude&sex=female&category=Environment&page=3'
     page=parse_html(client.get(origin).text)
     section=next(s for s in page.all('section') if s.attrs.get('data-tour-id')=='campus-comparison')
-    assert section.one('h2').text=='Campus Accomplishments'
-    link=next(a for a in section.all('a') if a.text=='Compare Campuses')
-    destination=urlsplit(link.attrs['href']);args=parse_qs(destination.query)
-    assert destination.path=='/workspace/reports/results' and destination.fragment=='campus-comparison'
-    assert not {'campus','campus_id','campus_mode','page'} & args.keys()
-    assert args['view']==['summary'] and args['return_to']==[origin]
-    assert args['year']==['2025'] and args['segment']==['2'] and args['period']==['quarterly']
-    assert args['sex']==['female'] and args['category']==['Environment']
-    assert client.get(link.attrs['href']).status_code==200
+    assert section.one('h2').text == 'Campus Annual Commitments and Accomplishments'
+    assert 'No campuses in this selection' in section.text
+    for anchor in page.all('a'):
+        url = urlsplit(anchor.attrs.get('href', ''))
+        if url.path == '/workspace/reports/results':
+            assert parse_qs(url.query).get('page', ['1']) == ['1']
+    link = next(a for a in page.all('a') if a.text == 'Advanced Filters in Reports')
+    destination = urlsplit(link.attrs['href'])
+    args = parse_qs(destination.query)
+    assert 'page' not in args
+    assert destination.path == '/workspace/reports/results'
+    assert args['year'] == ['2025'] and args['segment'] == ['2'] and args['period'] == ['quarterly']
+    assert args['sex'] == ['female'] and args['category'] == ['Environment']
+    assert args['campus'] == ['1','2'] and args['campus_mode'] == ['exclude']
+    assert client.get(link.attrs['href']).status_code == 200
 
 
 @pytest.mark.parametrize('view',['summary','activities','participation'])

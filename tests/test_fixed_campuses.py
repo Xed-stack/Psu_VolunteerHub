@@ -61,7 +61,7 @@ def test_custom_campus_blocks_seed_without_deleting_records(app):
 def test_invalid_campus_choice_rejected(client, app, url):
     uid = _create_user(app, role='admin')
     _login_as(client, uid)
-    assert client.get(url).status_code == 400
+    assert client.get(url, follow_redirects=True).status_code == 400
 
 
 def test_campus_creation_disabled_and_cards_removed(client, app):

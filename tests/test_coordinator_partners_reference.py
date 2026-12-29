@@ -1,10 +1,9 @@
 """Coordinator Partner Agencies reference layout and MOA-derived states."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 from app.models import db
 from app.models.workspace import PartnerAgency, PartnerAgreement
-from app.services.activity_workflow import local_now
 from tests.test_app import app, client
 from tests.test_workspace_overhaul import actors, sign_in, docx
 from tests.test_partner_journey import records
@@ -20,8 +19,11 @@ def _agreement(agency_id, reference, start, end):
     return agreement
 
 
-def test_partners_reference_layout_and_moa_statuses(app, client, actors, records):
-    today = local_now().date()
+def test_partners_reference_layout_and_moa_statuses(app, client, actors, records, monkeypatch):
+    now = datetime(2026, 12, 20)
+    monkeypatch.setattr('app.routes.workspace.local_now', lambda: now)
+    monkeypatch.setattr('app.routes.api_v1_staff.local_now', lambda: now)
+    today = now.date()
     active = PartnerAgency(name='Active Partner Agency', contact_name='Active Contact',
                            campus_id=1, email='active@example.org', phone='0917')
     none = PartnerAgency(name='Unassigned Partner Agency', contact_name='Unassigned Contact',
@@ -32,7 +34,13 @@ def test_partners_reference_layout_and_moa_statuses(app, client, actors, records
     db.session.commit()
     sign_in(client, actors)
 
-    body = client.get('/workspace/partners').get_data(as_text=True)
+    api = '/api/v1/workspaces/staff/partners'
+    data = client.get(api + '?moa_status=active').get_json()
+    assert data['summary'] == {'total': 3, 'active': 1, 'pending': 2}
+    assert [row['id'] for row in data['agencies']] == [active.id]
+    assert data['agencies'][0]['active_reference'] == 'MOA-CURRENT'
+    assert client.get(api, query_string={'record': records[1]}).status_code == 404
+    body = client.get('/workspace/partners?activity_context=create').get_data(as_text=True)
     assert 'partners-reference' in body and 'Quick Summary:' in body
     assert 'All MOA Statuses' in body and 'Apply Filters' in body
     assert 'Campus directory' in body and 'Agency Name (A–Z)' in body
@@ -41,13 +49,13 @@ def test_partners_reference_layout_and_moa_statuses(app, client, actors, records
     assert 'Total Agencies' in body and 'Pending / Unassigned' in body
     assert 'Other campus' not in body
 
-    only_active = client.get('/workspace/partners?moa_status=active').get_data(as_text=True)
+    only_active = client.get('/workspace/partners?activity_context=create&moa_status=active').get_data(as_text=True)
     assert 'Active Partner Agency' in only_active and 'Unassigned Partner Agency' not in only_active
-    only_none = client.get('/workspace/partners?moa_status=none').get_data(as_text=True)
+    only_none = client.get('/workspace/partners?activity_context=create&moa_status=none').get_data(as_text=True)
     assert 'Unassigned Partner Agency' in only_none and 'Active Partner Agency' not in only_none
-    assert client.get('/workspace/partners?moa_status=invalid').status_code == 400
+    assert client.get('/workspace/partners?activity_context=create&moa_status=invalid').status_code == 400
 
-    by_email = client.get('/workspace/partners?q=active%40example.org').get_data(as_text=True)
+    by_email = client.get('/workspace/partners?activity_context=create&q=active%40example.org').get_data(as_text=True)
     assert 'Active Partner Agency' in by_email
     context = client.get('/workspace/partners?activity_context=create').get_data(as_text=True)
     assert 'Back to Activity Draft' in context and 'name="activity_context" value="create"' in context
@@ -75,11 +83,12 @@ def test_agreement_form_reference_layout(client, actors, records):
     assert 'value="Authored reference"' in body and 'value="2027-12-31"' in body
 
 
-def test_partner_detail_reference_layout(client, actors, records):
+def test_partner_detail_reference_layout(client, actors, records, monkeypatch):
+    monkeypatch.setattr('app.routes.workspace.local_now', lambda: datetime(2026, 12, 20))
     agency_id = records[0]
     sign_in(client, actors)
     destination = quote('/workspace/partners?q=%25_&page=2', safe='')
-    response = client.get(f'/workspace/partners/{agency_id}?return_to={destination}')
+    response = client.get(f'/workspace/partners/{agency_id}?activity_context=create&return_to={destination}')
     body = response.get_data(as_text=True)
     assert response.status_code == 200
     assert 'agency-reference' in body and 'agency-reference__hero' in body

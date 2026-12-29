@@ -92,9 +92,10 @@ def test_coordinator_participation_and_director_empty_states(app,client):
     assert participation(date.today().year,1)['total'] >= 0
     uid=_create_user(app,email='campus-ranking-empty@test.com',role='director',campus_id=1)
     _login_as(client,uid)
-    assert 'No AOP Goals' in client.get('/annual-goals').get_data(as_text=True)
+    assert b'data-screen="aop"' in client.get('/annual-goals').data
+    assert client.get('/api/v1/workspaces/staff/aop').json['rows'] == []
     preview=client.get('/annual-goals?sample=1',follow_redirects=True)
-    assert preview.status_code == 200 and b'Sample Data' in preview.data
+    assert preview.status_code == 200 and b'Sample' in preview.data
 
 
 def test_director_can_notify_active_campus_coordinator(app, client):

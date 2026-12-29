@@ -165,15 +165,20 @@ def test_attention_merges_reasons_without_repeating_activity(app, decisions):
 def test_drilldowns_exports_and_html_agree(app, client, decisions, role, path, export, monkeypatch):
     uid = _create_user(app, email=f'{role}-decisions@test.com', role=role, campus_id=1)
     _login_as(client, uid)
+    with app.app_context():
+        app.config['ATTENDANCE_DEFAULTS_EFFECTIVE_FROM'] = datetime.now().isoformat() + '+08:00'
+        for event in Event.query.filter(Event.id.in_(decisions.values())):
+            event.end_date = event.date + timedelta(hours=1)
+        db.session.commit()
     query = '?start_date=&end_date=&attention=low_attendance&campus=1&campus_mode=include'
     contexts = []
     def capture(sender, template, context, **extra):
         contexts.append(context)
     with template_rendered.connected_to(capture, app):
-        response = client.get(path + query)
+        response = client.get(path + query + '&period=all&view=activities', follow_redirects=True)
     assert response.status_code == 200
-    assert contexts[-1]['performance']['activities'] == 1
-    assert contexts[-1]['performance']['rate'] == 25.0
+    assert contexts[-1]['total'] == 1
+    assert contexts[-1]['rows'][0]['metrics']['rate'] == 25.0
     csv = client.get(export + query).get_data(as_text=True)
     assert 'Recorded low attendance' in csv
     assert 'Other campus outcome' not in csv
@@ -186,9 +191,8 @@ def test_drilldowns_exports_and_html_agree(app, client, decisions, role, path, e
     monkeypatch.setattr(f'app.routes.{role}.render_pdf', pdf)
     assert client.get(export.replace('.csv', '.pdf') + query).data == b'%PDF-decision-evidence'
     body = response.get_data(as_text=True)
-    if role == 'director':
-        body = client.get('/director_dash' + query).get_data(as_text=True)
-    export_links = re.findall(r'href="([^"]+\.csv[^\"]*)"', body)
+    assert 'Recorded low attendance' in body
+    export_links = re.findall(r'href="([^"]+/export/csv[^"]*)"', body)
     assert export_links and 'attention=low_attendance' in unescape(export_links[0])
 
 
@@ -200,26 +204,8 @@ def test_landing_pages_explain_scope_and_next_action(app, client, decisions, rol
         db.session.commit()
     uid = _create_user(app, email=f'{role}-overview@test.com', role=role, campus_id=1)
     _login_as(client, uid)
-    response = client.get(path)
-    assert response.status_code == 200
-    body = response.get_data(as_text=True)
-    assert 'Performance Period' in body
-    assert 'Performance Overview' in body
-    if role == 'coordinator':
-        assert 'Attendance work across all dates' in body
-        assert 'Missing attendance' in body
-        assert 'awaiting completion confirmation' in body
-        assert body.index('Needs Attention') < body.index('Performance Overview')
-    else:
-        assert 'Needs Attention' not in body
-        assert 'Campus Activity Coverage' in body
-    event_ids = re.findall(r'data-attention-event="(\d+)"', body)
-    assert len(event_ids) == len(set(event_ids))
-    assert 'How these numbers are counted' not in body
-    if role == 'coordinator':
-        assert re.search(r'<section[^>]+id="activity-workspace"', body)
-        assert not re.search(r'<details[^>]+id="activity-workspace"', body)
-        filtered = client.get(path + '?workspace=1&status=all').get_data(as_text=True)
-        assert re.search(r'<section[^>]+id="activity-workspace"', filtered)
-    if role == 'coordinator':
-        assert '1 Request Awaits' in body and 'Review Requests' in body
+    response = client.get(path + '?period=all', follow_redirects=True)
+    assert response.status_code == 200 and response.request.path == '/workspace/overview'
+    assert 'Period' in response.text and 'Apply' in response.text
+    assert 'Tasks and reviews' in response.text and 'Advanced Filters in Reports' in response.text
+    assert ('Your Campus Schedule' in response.text) == (role == 'coordinator')
