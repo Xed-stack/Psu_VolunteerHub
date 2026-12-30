@@ -4,13 +4,34 @@
 
 ### Resume here
 
-Railway deployed the Analytics navigation fix **`d3bfaa79`** on 31 December 2026 (PHT).
+Railway verification passed for **`9a278dea`** on 31 December 2026 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at the fix commit before this documentation update.
+verified at `9a278dea` before this documentation update.
 Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
 user's request.
+
+### Railway verification (`9a278dea`)
+
+Railway reported `SUCCESS` for deployment `31040c4b-24fd-42ad-8d30-77b432d4480d`.
+The running container confirmed the same deployment ID. Only `HANDOFF.md`
+changed since the Analytics fix in `d3bfaa79`.
+
+- Both the custom and Railway domains returned HTTP 200 for the homepage
+  and sign-in page. Anonymous Q4 2026 Analytics requests redirected to
+  sign-in. All five Reports and Analytics JS/CSS files on each domain
+  matched the locally tested build byte for byte.
+- Read-only checks inside the deployed app passed for one Director and one
+  Coordinator across Home, task follow-up, Reports, proposals, activities,
+  calendar, all four Analytics views, Forms and both workspace APIs for
+  Reports and Analytics.
+- The Director opened Consolidation for Q4 2026 and returned to Reports.
+  The Coordinator had no Consolidation link and received HTTP 403 on direct
+  access. A separate Director reached the Terms gate. No terms were accepted.
+
+These checks used in-process sessions. Live browser login and write workflows
+were untested. The temporary Railway SSH key was revoked and its local pair deleted.
 
 ### Analytics navigation (`d3bfaa79`)
 
