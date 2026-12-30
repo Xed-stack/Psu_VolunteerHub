@@ -46,6 +46,37 @@ def build_pdf(document, story):
     document.build(story, onFirstPage=footer, onLaterPages=footer)
 
 
+def _format_chart(chart):
+    from openpyxl.chart import LineChart
+    from openpyxl.chart.shapes import GraphicalProperties
+    from openpyxl.drawing.line import LineProperties
+
+    horizontal = getattr(chart, 'type', None) == 'bar'
+    chart.x_axis.axPos, chart.y_axis.axPos = ('l', 'b') if horizontal else ('b', 'l')
+    for axis in (chart.x_axis, chart.y_axis):
+        axis.delete = False
+        axis.tickLblPos = 'nextTo'
+    if chart.title:
+        chart.title.overlay = False
+    if chart.y_axis.majorGridlines:
+        chart.y_axis.majorGridlines.spPr = GraphicalProperties(
+            ln=LineProperties(solidFill='D3DFEB'))
+    chart.varyColors = False
+    if len(chart.series) == 1:
+        chart.legend = None
+    elif chart.legend:
+        chart.legend.position = 'b'
+        chart.legend.overlay = False
+    if isinstance(chart, LineChart):
+        chart.smooth = False
+        chart.y_axis.scaling.min = 0
+    for series, color in zip(chart.series, (BLUE, 'F6BF22')):
+        if isinstance(chart, LineChart):
+            series.smooth = False
+        series.graphicalProperties.solidFill = color
+        series.graphicalProperties.line.solidFill = color
+
+
 def format_workbook(book, title, *, sections=None):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -59,6 +90,8 @@ def format_workbook(book, title, *, sections=None):
     alignments = {side: Alignment(horizontal=side, vertical='top', wrap_text=True)
                   for side in ('left', 'right')}
     for sheet in book:
+        for chart in sheet._charts:
+            _format_chart(chart)
         columns = sheet.max_column
         header_rows = (sections or {}).get(sheet.title, {1})
         table = sheet.title not in ('Summary', 'Scope')

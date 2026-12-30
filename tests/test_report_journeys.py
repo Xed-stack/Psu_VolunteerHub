@@ -50,6 +50,10 @@ def test_combined_report_forces_event_and_keeps_scoped_roster(client,app,actors,
     export=client.get('/workspace/reports/export/xlsx',query_string=[(key,value) for key,values in data['export_query'].items() for value in values])
     book=load_workbook(io.BytesIO(export.data))
     assert book['Named attendance'].max_row==2 and book['Activities'].max_row==2
+    trend = book['Delivery trend']._charts[0]
+    assert trend.title.overlay is False and trend.legend is None
+    assert trend.x_axis.axPos == 'b' and trend.x_axis.delete is False
+    assert trend.y_axis.scaling.min == 0 and trend.series[0].smooth is False
     assert client.get(f'/workspace/reports/activities/{event.id}?period=all&sex=female').status_code==404
     sign_in(client,actors,'other');assert client.get(f'/workspace/reports/activities/{event.id}').status_code==404
     sign_in(client,actors,'volunteer');assert client.get(f'/workspace/reports/activities/{event.id}').status_code==403
@@ -104,6 +108,9 @@ def test_annual_rollup_export_and_exact_links(client,app,actors):
     assert sum(row[1] for row in list(book['Campus obligations'].values)[1:])==1
     assert sum(row[2] for row in list(book['Campus obligations'].values)[1:])==2
     assert len(book['Comparison 1']._charts)==1
+    comparison = book['Comparison 1']._charts[0]
+    assert comparison.legend.position == 'b' and comparison.legend.overlay is False
+    assert comparison.x_axis.axPos == 'l' and comparison.y_axis.axPos == 'b'
     assert b'Campus,Obligations achieved' in client.get(f'/workspace/reports/export/csv?report=aop&year={year}').data
 
 

@@ -9,7 +9,7 @@ from app.services.activity_workflow import local_now
 def test_readiness_requires_publication_end_time_and_all_gaps(app):
     event = make_event(app)
     client = login(app.test_client(), app, 'coordinator_a')
-    url = f'/api/v1/workspaces/activities?year=2026&record={event.id}&detail=results'
+    url = f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}&detail=results'
     selected = client.get(url).json['selected']
     ready = selected['readiness']
     assert ready['ready'] and ready['section'] == 'results'
@@ -25,9 +25,10 @@ def test_readiness_requires_publication_end_time_and_all_gaps(app):
     assert not client.get(url).json['selected']['readiness']['ready']
     assert client.get(url).json['selected']['workflow']['report_preparation_url'] is None
     event.date = local_now() + timedelta(days=2)
-    event.end_date = local_now() + timedelta(days=3)
+    event.end_date = event.date + timedelta(days=1)
     event.lifecycle_status = 'draft'
     db.session.commit()
+    url = f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}&detail=results'
     response = client.get(url)
     assert not response.json['selected']['readiness']['ready']
     assert response.json['selected']['readiness']['action'] == 'Review & publish'
@@ -105,9 +106,12 @@ def test_edit_snapshot_keeps_real_values_and_existing_permission_rules(app):
     assert edit['readonly_reason']
     assert edit['registrations'] == Registration.query.filter_by(event_id=event.id).count()
     assert client.post(edit['action'], data={}, headers={'Accept': 'application/json'}).status_code == 409
-    event.date = local_now() + timedelta(days=2)
+    next_year = max(local_now().year, event.date.year) + 1
+    event.date = event.date.replace(year=next_year, month=1, day=2)
     event.end_date = event.date + timedelta(hours=2)
     db.session.commit()
+    assert client.get(url).status_code == 404
+    url = f'/api/v1/workspaces/activities?year={event.date.year}&record={event.id}&detail=summary'
     assert client.get(url).json['selected']['workflow']['edit']['readonly_reason'] is None
     event.lifecycle_status = 'cancelled'
     db.session.commit()
