@@ -10,6 +10,7 @@ import { ActionForm } from '../shared/ActionForm';
 import { PdfPreview } from '../shared/PdfPreview';
 import { ApprovalEvidenceForm, GroupedApprovalEvidenceForm, sharedApprovalDetails, type ApprovalEvidenceItem } from './ApprovalEvidenceForm';
 import './proposals.css';
+import { DirectorApproval } from './DirectorApproval';
 
 function reviewLabel(status?: string | null) {
   if (status === 'Confirmed') return 'Approved by Director';
@@ -98,7 +99,7 @@ export type ProposalWorkspace = {
     items?: Array<ApprovalEvidenceItem & { reference: string; title: string; department: string;
       status: string; covered_revision: number | null; evidence_url: string | null;
       evidence?: { name: string; file_url: string; download_url: string } | null;
-      unit_verified?: boolean; document?: { view_url: string; download_url: string } | null;
+      unit_verified?: boolean; document?: { name?: string; view_url: string; download_url: string } | null;
       activity_url?: string | null; activity_label?: string | null; prepare_activity?: string | null } & ActivityActions>;
     readiness?: { can_endorse: boolean; checks: Array<{ key: string; label: string; ok: boolean }> };
     history?: ProposalAction[]; revised_id?: number | null; previous_id?: number | null;
@@ -245,6 +246,7 @@ function OverviewApp() {
   function tabUrl(tab: ProposalWorkspace['tab']) {
     const next = new URL(window.location.href);
     next.searchParams.set('tab', tab);
+    next.searchParams.delete('proposal');
     next.searchParams.delete('record');
     return next.toString();
   }
@@ -1287,6 +1289,8 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
     next.hash = 'director-masterlist-detail';
     return next.toString();
   };
+  if (selected) return <DirectorApproval key={selected.id} record={selected} csrf={csrf} year={data.year}
+    back={tabUrl('masterlist').split('#')[0]} next={nextReview && openUrl(nextReview.url)} director={data.role === 'director'} />;
   return <div className="proposals-call-board pc-board director-masterlists">
     <header className="pc-head">
       <div><h1>Campus masterlists</h1><p className="pc-lede">{pending.length
@@ -1310,44 +1314,19 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
       <div className="pc-card-head"><div><h2 id="director-masterlists-title">Submitted masterlists for {data.year}</h2></div></div>
       <div className="pc-table-wrap" role="region" tabIndex={0} aria-labelledby="director-masterlists-title">
         <table><thead><tr><th scope="col">Masterlist</th><th scope="col">Campus</th><th scope="col">State</th><th scope="col">Verified units</th><th scope="col">Endorsed by</th><th scope="col">Next action</th></tr></thead>
-          <tbody>{ordered.length ? ordered.map(row => <tr key={row.id} className={selected?.id === row.id ? 'is-selected' : ''}>
+          <tbody>{ordered.length ? ordered.map(row => <tr key={row.id}>
             <th scope="row"><a href={openUrl(row.url)}>{row.reference} v{row.version}</a></th>
             <td>{row.campus}</td>
             <td><span className={`pc-badge pc-badge--${row.status === 'Confirmed' ? 'success' : 'info'}`}>{reviewLabel(row.status)}</span></td>
             <td>{row.unit_coverage || 'Not recorded'}</td>
             <td>{row.endorsed_by || 'Not recorded'}{row.endorsed_on && <div>{formatDate(row.endorsed_on)}</div>}</td>
-            <td><a className="pc-button pc-button--secondary" href={openUrl(row.url)} aria-current={selected?.id === row.id ? 'true' : undefined}
+            <td><a className="pc-button pc-button--secondary" href={openUrl(row.url)}
               aria-label={`${row.status === 'Confirmed' ? 'View approval' : 'Review masterlist'} for ${row.campus}, ${row.reference} v${row.version}`}>
               {row.status === 'Confirmed' ? 'View approval' : 'Review masterlist'}</a></td>
           </tr>) : <tr><td colSpan={6}>No endorsed masterlists in this annual cycle.</td></tr>}</tbody>
         </table>
       </div>
     </section>
-    {selected && <section id="director-masterlist-detail" className="dm-detail" aria-label="Selected masterlist">
-      <div className="dm-record-head"><div>
-        <p className="pc-mono">{selected.reference} · v{selected.version} <span className={`pc-badge pc-badge--${approved ? 'success' : 'info'}`}>{reviewLabel(selected.status)}</span></p>
-        <h2>{selected.campus} campus masterlist</h2>
-        <p>{data.year} annual cycle · Endorsed by {selected.endorsed_by || 'Not recorded'}{selected.endorsed_on ? ` on ${formatDate(selected.endorsed_on)}` : ''}</p>
-        {approved && <>
-          <p>Approved{selected.confirmed_by && ` by ${selected.confirmed_by}`}{selected.confirmed_on && ` on ${formatDate(selected.confirmed_on)}`}{selected.confirmation_reference && ` · Reference ${selected.confirmation_reference}`}</p>
-          <p>The campus Coordinator can now prepare activities from these proposals.</p>
-        </>}
-      </div><div className="pc-actions">
-        {nextReview && <a className="pc-button" href={openUrl(nextReview.url)}>
-          Review next masterlist · {nextReview.campus || nextReview.reference}
-        </a>}
-        {approved && data.role === 'director' && <a className="pc-button pc-button--secondary"
-          href={`/workspace/follow-up?review_tab=reviewed&period=all&year=${data.year}`}>View completed reviews</a>}
-        <a className="pc-button pc-button--secondary" href={tabUrl('masterlist')}>Back to masterlists</a>
-      </div></div>
-      {!approved && <ol className="dm-progress" aria-label="Masterlist stages">
-        <li>Draft prepared</li><li>Submitted to Director</li>
-        <li aria-current={!selected.masterlist_actions?.confirm ? 'step' : undefined}>Proof of approval <small>{selected.coverage?.covered ?? 0} / {selected.coverage?.total ?? 0} covered</small></li>
-        <li aria-current={selected.masterlist_actions?.confirm ? 'step' : undefined}>Director approval</li>
-        <li>Activity preparation by Coordinator</li>
-      </ol>}
-      <MasterlistDetails key={selected.id} selected={selected} csrf={csrf} />
-    </section>}
   </div>;
 }
 

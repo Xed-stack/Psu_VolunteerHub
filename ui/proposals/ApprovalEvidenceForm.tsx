@@ -41,12 +41,15 @@ type DocumentOptions = {
   suggestions: ReturnType<typeof sharedApprovalDetails>;
 };
 
-function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = false }: DocumentOptions & {
+export function ApprovalFields({ errors, item, documents, suggestions, preview, inlineUpload = false }: DocumentOptions & {
   item?: ApprovalEvidenceItem;
   inlineUpload?: boolean;
+  errors?: Record<string, string>;
 }) {
   const pending = useRef<AbortController | null>(null);
   const filled = useRef<Partial<Details>>({});
+  const upload = useRef<HTMLInputElement>(null);
+  const [hasFile, setHasFile] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [uploadNew, setUploadNew] = useState(inlineUpload);
   const [shared, setShared] = useState(Boolean(item?.batch_document_id));
@@ -103,6 +106,7 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
     if (!form) return;
     clearUntouchedSuggestions(form);
     const file = input.files?.[0];
+    setHasFile(Boolean(file));
     if (file && window.matchMedia('(min-width: 1024px)').matches) {
       const review = form.querySelector('.dm-evidence-actions') ? form : input.closest('.dm-approval-fields');
       review?.scrollIntoView({ block: 'center' });
@@ -130,6 +134,9 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
     }
   }
 
+  function message(name: string) {
+    return errors?.[name] && <span className="dm-required" role="alert">{errors[name]}</span>;
+  }
   return <div className="dm-approval-fields"
     onInput={event => {
       const input = event.target;
@@ -138,21 +145,29 @@ function ApprovalFields({ item, documents, suggestions, preview, inlineUpload = 
       if (inlineUpload && input.name === 'approval_identifier') setApprovalId(input.value);
     }}>
     {uploadNew && <label>Shared approval PDF<input name="shared_document" type="file" accept=".pdf"
-      onChange={event => void readPdf(event.currentTarget)} required /></label>}
+      onChange={event => void readPdf(event.currentTarget)} required />{message('shared_document')}</label>}
     {item && <label><span>Approval document {needsFile && <span className="dm-required" aria-hidden="true">*</span>}</span>
-      <input name="supporting_document" type="file" accept=".pdf,.docx" required={needsFile}
+      <input ref={upload} name="supporting_document" type="file" accept=".pdf,.docx" required={needsFile}
         onInvalid={({ currentTarget }) => currentTarget.setCustomValidity(documents?.length
           ? 'Upload an approval document or choose a shared document.'
           : 'Upload an approval document before saving.')}
-        onChange={({ currentTarget }) => { currentTarget.setCustomValidity(''); void readPdf(currentTarget); }} /></label>}
-    {(uploadNew || item) && <p className="pc-field-hint">A PDF up to 10 MB can fill in approval details. Check the suggested values before saving.</p>}
-    <label>Approved by<input name="approving_authority" required maxLength={120} defaultValue={item?.approval_authority || ''} /></label>
-    <label>Approval reference number<input name="approval_identifier" required maxLength={120} defaultValue={item?.approval_identifier || ''} /></label>
-    <label>Date of approval<input name="decision_date" type="date" required defaultValue={item?.decision_date || ''} /></label>
-    {item && <label>Proposal version<input name="covered_revision" type="number" required value={item.version} readOnly /></label>}
-    {!!documents?.length && <label>Shared document<select name="batch_document_id" defaultValue={item?.batch_document_id ?? ''}
+        onChange={({ currentTarget }) => { currentTarget.setCustomValidity(''); void readPdf(currentTarget); }} />{message('supporting_document')}</label>}
+    {item && hasFile && errors && <div className="line">
+      <button type="button" onClick={() => upload.current?.click()}>Replace</button>
+      <button type="button" onClick={() => {
+        if (!upload.current) return;
+        upload.current.value = '';
+        void readPdf(upload.current);
+      }}>Remove</button>
+    </div>}
+    {(uploadNew || item) && <p className="pc-field-hint">A PDF up to 10&nbsp;MB can fill in approval details. Check the suggested values before saving.</p>}
+    <label>Approved by<input name="approving_authority" required maxLength={120} defaultValue={item?.approval_authority || ''} />{message('approving_authority')}</label>
+    <label>Approval reference number<input name="approval_identifier" spellCheck={false} required maxLength={120} defaultValue={item?.approval_identifier || ''} />{message('approval_identifier')}</label>
+    <label>Date of approval<input name="decision_date" type="date" required defaultValue={item?.decision_date || ''} />{message('decision_date')}</label>
+    {item && <label>Proposal revision<input name="covered_revision" type="number" required value={item.version} readOnly /></label>}
+    {(!!documents?.length || (errors && item)) && <label>Shared approval document<select disabled={!documents?.length} name="batch_document_id" defaultValue={item?.batch_document_id ?? ''}
       onChange={event => selectDocument(event.currentTarget)}>
-      <option value="">{inlineUpload ? 'Upload a new PDF' : 'No shared document'}</option>{documents.map(doc => <option key={doc.id} value={doc.id}>{doc.reference}</option>)}
+      <option value="">{inlineUpload ? 'Upload a new PDF' : 'No shared document'}</option>{documents?.map(doc => <option key={doc.id} value={doc.id}>{doc.reference}</option>)}
     </select></label>}
     <p className="pc-field-hint dm-shared-feedback" role="status">{feedback}</p>
     {uploadNew && <>

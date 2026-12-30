@@ -1,0 +1,141 @@
+.ml-review {
+  --edge: #cfdaea;
+  --blue: #00458f;
+  display: grid;
+  gap: 16px;
+  color: #061e40;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 80px;
+}
+.ml-review * { box-sizing: border-box; min-width: 0 }
+.ml-review :is(h1,h2,h3,p) { margin: 0; color: inherit; line-height: 1.45; letter-spacing: normal }
+.ml-review h1 { font-size: 19px }
+.ml-review h2 { font-size: 16px }
+.ml-review h3 { font-size: 14px }
+.ml-review p, .ml-review code, .ml-review .totals, .ml-review nav { font-size: 13px; color: #344f73 }
+.ml-review p, .ml-review section h2 { margin-top: 5px }
+.ml-review code { background: transparent; padding: 0; color: #003c80 }
+.ml-review a { color: var(--blue); margin-right: 6px }
+.ml-review .panel, .ml-review dialog {
+  padding: 20px;
+  background: white;
+  color: inherit;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+}
+.ml-review :is(.line,.spread) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.ml-review .spread { justify-content: space-between }
+.ml-review .summary { display: grid; grid-template-columns: 1.3fr 1fr }
+.ml-review .decision { text-align: right }
+.ml-review .decision .line, .ml-review dialog .divider { justify-content: flex-end }
+.ml-review .divider { margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--edge) }
+.ml-review .totals { margin-left: auto }
+.ml-review progress { flex: 1; min-width: 100px; max-width: 320px; height: 7px; accent-color: var(--blue) }
+
+.ml-review .ready { color: #076240 }
+.ml-review .warn { color: #973705 }
+.ml-review .pill { font-size: 12px; font-weight: 600; color: #853407; background: #fff1c6; padding: 2px 9px; border-radius: 20px }
+.ml-review .good { background: #dcfce8; color: #075838 }
+.ml-review .split { display: grid; grid-template-columns: minmax(0, 38fr) minmax(0,62fr); gap: 16px; align-items: start }
+.ml-review :is(.notice,.file,.list-head) { border: 1px solid var(--edge); border-radius: 7px; background: #f7f9fc; padding: 13px 15px; font-size: 13px }
+.ml-review .notice, .ml-review .dm-shared-feedback:not(:empty) { padding: 12px 15px; background: #eef6ff; border: 1px solid #abcdf6; border-radius: 7px }
+.ml-review .bad { background: #ffeded; color: #991717; border-color: #f09595 }
+.ml-review .file + .file { margin-top: 8px }
+.ml-review aside.panel { padding: 0; overflow: hidden; position: static; width: auto; height: auto }
+.ml-review .list-head { display: grid; gap: 10px; border: none; border-radius: 0 }
+.ml-review .list-head h2 { font-size: 14px }
+.ml-review :is(button,.control) {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 34px; padding: 6px 13px; border-radius: 7px; color: #042957;
+  border: 1px solid var(--edge); background: white; font: inherit; font-size: 13px;
+  font-weight: 600; cursor: pointer; text-decoration: none; white-space: normal;
+}
+.ml-review :is(button,.control):hover:not(:disabled) { border-color: var(--blue); background: #edf5ff }
+.ml-review button:is(.primary,[aria-pressed=true]) { background: var(--blue); border-color: var(--blue); color: white }
+.ml-review button.primary:hover:not(:disabled) { background: #00366e }
+.ml-review button.danger { color: #c11919; border-color: #e94545 }
+.ml-review button.reject, .ml-review button.reject:hover:not(:disabled) { background: #bf1818; color: white }
+.ml-review button:disabled { opacity: .52; cursor: not-allowed }
+.ml-review button[aria-pressed] { min-height: 26px; padding: 3px 9px; font-size: 12px }
+.ml-review .entry { display: flex; align-items: start; gap: 8px; padding: 12px; border-top: 1px solid var(--edge); border-left: 3px solid transparent }
+.ml-review .entry.active { background: #eff6ff; border-left-color: var(--blue) }
+.ml-review .entry button { display: grid; gap: 3px; text-align: left; justify-content: stretch; flex: 1; background: transparent; border: none; padding: 0; font-weight: 400 }
+.ml-review fieldset { display: grid; gap: 13px; border: none; padding: 0; margin: 15px 0 0 }
+.ml-review label:not(.line) { display: grid; align-content: start; gap: 5px; color: #102849; font-size: 13px; font-weight: 500 }
+.ml-review .dm-approval-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px }
+.ml-review .dm-approval-fields :is(p,label:has(input[type=file]),label:has(select),label:has([name=document_reference])) { grid-column: 1/-1 }
+.ml-review .dm-approval-fields p { margin: 0 }
+.ml-review p:empty, .ml-review .mobile { display: none }
+.ml-review :is(input:not([type=checkbox]),select,textarea) { width: 100%; border: 1px solid var(--edge); background: white; border-radius: 7px; font: inherit; font-size: 14px; min-height: 36px; padding: 7px 10px; color: inherit }
+.ml-review input[readonly] { background: #f7f9fc }
+.ml-review input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--blue); margin: 2px; cursor: pointer }
+.ml-review input::file-selector-button { border: 0; background: #edf5ff; color: #003c80; padding: 5px 10px; cursor: pointer; border-radius: 5px }
+.ml-review :is(input,textarea):user-invalid { border-color: #ce2020; background: #fff6f6 }
+.ml-review :focus-visible { outline: 3px solid #1262bc; outline-offset: 2px }
+.ml-review summary { font-weight: 600; cursor: pointer }
+.ml-review dialog { width: min(520px,94vw); max-height: 90vh; overscroll-behavior: contain; margin: auto }
+.ml-review dialog::backdrop { background: rgb(0 12 31 / 45%) }
+.ml-review dialog fieldset { margin: 0 }
+@media (max-width: 1040px) {
+  .ml-review .summary { grid-template-columns: 1fr }
+  .ml-review .decision { text-align: left }
+  .ml-review .decision .line { justify-content: start }
+}
+@media (max-width: 800px) {
+  .ml-review .split, .ml-review .dm-approval-fields { grid-template-columns: 1fr }
+  .ml-review nav span, .ml-review:not(.show-list) aside.panel, .ml-review.show-list section.panel { display: none }
+  .ml-review .mobile { display: inline-flex }
+  .ml-review .panel { padding: 14px }
+  .ml-review .decision .line, .ml-review .submit { display: grid; grid-template-columns: 1fr }
+  .ml-review :is(.decision,.submit) .primary { grid-row: 1 }
+  .ml-review :is(button,button[aria-pressed],.control,input:not([type=checkbox]),select,summary,label.line) { min-height: 44px }
+  .ml-review input[type=checkbox] { width: 22px; height: 22px; margin: 11px }
+  .ml-review :is(input:not([type=checkbox]),select,textarea) { font-size: 16px }
+  .ml-review .totals { margin-left: 0 }
+}
+
+body:has(.ml-review) .breadcrumbs { display: none }
+@media (min-width: 801px) {
+  body:has(.ml-review) .role-topbar { background: white; border-bottom: 1px solid #cfdaea }
+  body:has(.ml-review) .role-topbar__title :is(strong,span) { color: #061e40 }
+}
+.ml-review progress { appearance: none; border: none; height: 7px; border-radius: 5px; overflow: hidden; background: #e1e8f2 }
+.ml-review progress::-webkit-progress-bar { background: #e1e8f2 }
+.ml-review progress::-webkit-progress-value { background: var(--fill,#00458f); border-radius: 5px }
+.ml-review progress::-moz-progress-bar { background: var(--fill,#00458f) }
+.ml-review progress.complete { --fill: #118040 }
+.ml-review .divider { font-variant-numeric: tabular-nums }
+.ml-review :is(h1,h2) { text-wrap: balance }
+.ml-review :is(button,a,input,textarea,select,summary) { touch-action: manipulation; scroll-margin-block: 85px }
+.ml-review .entry button:hover:not(:disabled) { background: #e6f1ff }
+.ml-review button[aria-pressed=true]:hover { color: white; background: #00366e }
+.ml-review details.panel { padding: 12px 16px; background: #f8fafc }
+.ml-review .submit { margin-top: 2px }
+.ml-review .dm-approval-fields + .divider { margin: 0; padding-top: 10px }
+@media (max-width: 800px) {
+  .ml-review .summary { display: contents }
+  .ml-review header.panel { display: flex; flex-direction: column; gap: 10px }
+  .ml-review .decision { order: 2 }
+  .ml-review .decision p { text-align: left }
+  .ml-review header .divider { padding: 0; border: none; margin: 0; font-size: 12px }
+  .ml-review header :is(.totals,.divider b), .ml-review section > p:nth-of-type(2) { display: none }
+  .ml-review .line { gap: 5px }
+  .ml-review .entry .pick { display: block; width: 44px; min-height: 44px }
+}
+.ml-review .dm-approval-fields > .line { grid-column: 1/-1; justify-content: flex-end }
+.ml-review .events { background: white; margin-top: 12px; font-size: 13px }
+.ml-review .events > div { display: grid; grid-template-columns: 1fr 1fr 1.4fr 1.1fr 1.2fr; gap: 10px; border-top: 1px solid var(--edge); padding: 10px }
+.ml-review .events > div:first-child { background: #eff5fc }
+@media (max-width: 800px) {
+  .ml-review .events > div { grid-template-columns: 1fr 1fr }
+  .ml-review .events > div:first-child { display: none }
+  .ml-review .events > div span:last-child { grid-column: 1/-1 }
+}
+@media (min-width: 1041px) and (max-width: 1220px) {
+  .ml-review .summary { grid-template-columns: 1.2fr 1fr }
+  .ml-review .summary button { font-size: 12px; padding-inline: 8px }
+  .ml-review header .divider { font-size: 12px }
+  .ml-review .totals { font-size: 11px }
+}

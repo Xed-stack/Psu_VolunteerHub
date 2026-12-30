@@ -500,6 +500,7 @@ def workspace_proposals():
                 if proposal and proposal.document and proposal.version == item.proposal_version:
                     proposal_token = docs.make_token('proposal', proposal)
                     proposal_document = dict(
+                        name=proposal.document.get('name'),
                         view_url=docs.viewer_url(proposal_token, back),
                         download_url=url_for('hub.document_download', token=proposal_token))
                 proposal_items.append(dict(proposal_id=item.proposal_id,
@@ -522,6 +523,10 @@ def workspace_proposals():
             previous = db.session.get(ProposalMasterlist, masterlist.replaces_id) if masterlist.replaces_id else None
             revised = ProposalMasterlist.query.filter_by(replaces_id=masterlist.id).order_by(ProposalMasterlist.version.desc()).first()
             history = tracking.timeline(masterlist.reference) if current_user.role == 'coordinator' else []
+            if current_user.role == 'director':
+                history = WorkflowAction.query.filter_by(reference=masterlist.reference,
+                    version=masterlist.version).filter(WorkflowAction.stage.in_(
+                        ('endorsed', 'confirmed', 'returned'))).order_by(WorkflowAction.id.desc()).all()
             blocked = []
             if current_user.role == 'coordinator':
                 for proposal in DepartmentProposal.query.filter_by(call_id=masterlist.call_id, campus_id=campus_id):

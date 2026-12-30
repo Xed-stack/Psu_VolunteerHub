@@ -1047,6 +1047,7 @@ def masterlist_endorse(masterlist_id):
 @hub_bp.route('/masterlists/<int:masterlist_id>/return', methods=['POST'])
 @login_required
 @role_required('director')
+@_review_feedback
 def masterlist_return(masterlist_id):
     tracking.reserve_sqlite_writer()
     masterlist = _owned(ProposalMasterlist, masterlist_id)
@@ -1067,6 +1068,8 @@ def masterlist_return(masterlist_id):
                                                 revised.id, masterlist.campus_id),
                                'workflow', commit=False)
     db.session.commit()
+    if _review_wants_json():
+        return jsonify(saved=True)
     flash('Masterlist returned with a correction note. A new draft revision is ready.', 'success')
     return redirect(url_for('workspaces.annual', tab='masterlist', year=tracking.cycle_for(masterlist.call),
                             view='react'))
@@ -1088,6 +1091,7 @@ def masterlist_revise(masterlist_id):
 @hub_bp.route('/masterlists/<int:masterlist_id>/approval-document', methods=['POST'])
 @login_required
 @role_required('director')
+@_review_feedback
 def approval_document(masterlist_id):
     masterlist = _owned(ProposalMasterlist, masterlist_id)
     if masterlist.status != 'endorsed':
@@ -1104,6 +1108,8 @@ def approval_document(masterlist_id):
     tracking.record_action(masterlist.reference, masterlist.version, 'endorsed',
                            'Saved shared approval document', reason=reference, actor_id=current_user.id)
     db.session.commit()
+    if _review_wants_json():
+        return jsonify(saved=True)
     flash('Shared approval document saved. Select it for every proposal it covers.', 'success')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
@@ -1111,6 +1117,7 @@ def approval_document(masterlist_id):
 @hub_bp.route('/masterlists/<int:masterlist_id>/approval', methods=['POST'])
 @login_required
 @role_required('director')
+@_review_feedback
 def approval_record(masterlist_id):
     masterlist = _lock_endorsed_masterlist(masterlist_id)
     proposal_id = request.form.get('proposal_id', type=int)
@@ -1157,12 +1164,17 @@ def approval_record(masterlist_id):
         tracking.record_action(proposal.reference, proposal.version, 'endorsed',
                                'Recorded institutional approval evidence',
                                reason=identifier, actor_id=current_user.id)
+        tracking.record_action(masterlist.reference, masterlist.version, 'endorsed',
+                               'Recorded approval proof', actor_id=current_user.id,
+                               reason=f'{proposal.reference} v{proposal.version} · {identifier}')
         _finish_approval_evidence(masterlist, identifier)
     except Exception:
         db.session.rollback()
         if document:
             _remove_unsaved_approval(docs.private_file(document['path']))
         raise
+    if _review_wants_json():
+        return jsonify(saved=True)
     _approval_notice('Approval saved.', category='approval')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
@@ -1292,11 +1304,16 @@ def approval_group(masterlist_id):
                 covered_revision=chosen[proposal.id], batch_document_id=batch.id, recorded_by_id=current_user.id))
             tracking.record_action(proposal.reference, proposal.version, 'endorsed',
                 'Recorded institutional approval evidence', reason=identifier, actor_id=current_user.id)
+        tracking.record_action(masterlist.reference, masterlist.version, 'endorsed',
+                               'Recorded approval proof', actor_id=current_user.id,
+                               reason=f'{identifier} · ' + ', '.join(f'{row.reference} v{row.version}' for row in proposals))
         _finish_approval_evidence(masterlist, identifier)
     except Exception:
         db.session.rollback()
         _remove_unsaved_approval(uploaded_path)
         raise
+    if _review_wants_json():
+        return jsonify(saved=True)
     _approval_notice(f'Shared evidence saved for {len(proposals)} revisions.')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
@@ -1314,6 +1331,8 @@ def confirm_approval(masterlist_id):
     reference = request.form.get('confirmation_reference', '').strip()
     _confirm_masterlist(masterlist, reference)
     db.session.commit()
+    if _review_wants_json():
+        return jsonify(saved=True)
     flash('Institutional approval confirmed. The campus Coordinator was notified.', 'success')
     return redirect(url_for('hub.masterlist_detail', masterlist_id=masterlist.id))
 
