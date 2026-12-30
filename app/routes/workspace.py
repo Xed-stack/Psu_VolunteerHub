@@ -1454,7 +1454,13 @@ def export(format):
         abort(400, description='Sample data cannot be exported as an official report.')
     if request.args.get('report') == 'aop':
         return export_aop(data, format)
+    from app.services.report_layout import build_pdf, format_workbook, report_table
     from app.reports import csv_safe
+    campus_chart = list(data['campus_chart'])
+    unassigned = sum(1 for row in data['rows'] if row['conducted'] and row['event'].campus_id is None)
+    if unassigned:
+        campus_chart.append(dict(name='Unassigned', count=unassigned))
+    generated = data['now'].strftime('%Y-%m-%d %H:%M PHT')
     headers = ['Activity', 'Campus', 'Conducting department', 'Start (Philippine time)', 'Status', 'Conducted', 'Recorded attendees']
     values = [[r['event'].title, r['event'].campus.name if r['event'].campus else 'Unassigned',
                r['event'].conducting_department or 'Not recorded', str(r['event'].date), r['event'].lifecycle_status,
@@ -1472,9 +1478,15 @@ def export(format):
     headers += sex_headers
     for row, report_row in zip(values, data['rows']):
         row.extend(sum(report_row['sex_counts'][key].values()) for key in SEX_LABELS)
-    headers += ['Target assessment scope','Whole-activity recorded present']
-    for row,report_row in zip(values,data['rows']):
-        row.extend(['Whole Activity',report_row['participation']['whole_present']])
+    headers += ['Target assessment scope', 'Whole-activity recorded present',
+                'End (Philippine time)', 'Location', 'Category', 'SDGs', 'Reporting period', 'Filters']
+    details = []
+    for row, report_row in zip(values, data['rows']):
+        event = report_row['event']
+        sdgs = ', '.join(str(goal.number) for goal in event.sdgs)
+        details.append([event.title, event.end_date, event.location, event.category, sdgs])
+        row.extend(['Whole Activity', report_row['participation']['whole_present'],
+                    *details[-1][1:], data['period_label'], data['scope_label']])
     from app.services.attendance_state import label as attendance_label,state as attendance_state
     roster_headers = ['Volunteer', 'Participant type', 'Registration', 'Attendance','Attendance Basis']
     roster = []
@@ -1504,24 +1516,20 @@ def export(format):
         sheet = book.active
         sheet.title = 'Activities'
         sheet.append(headers)
-        for row in values:
-            sheet.append([csv_safe(v) for v in row])
-        for column in sheet.columns:
-            sheet.column_dimensions[column[0].column_letter].width = 26
+        for row, item in zip(values, data['rows']):
+            sheet.append([*row[:3], item['event'].date, *row[4:]])
         sheet.freeze_panes = 'A2'
         if roster:
             roster_sheet = book.create_sheet('Named attendance')
             roster_sheet.append(roster_headers)
             for row in roster:
-                roster_sheet.append([csv_safe(v) for v in row])
+                roster_sheet.append(row)
             roster_sheet.freeze_panes = 'A2'
-            for column in roster_sheet.columns:
-                roster_sheet.column_dimensions[column[0].column_letter].width = 28
         chart_sheet = book.create_sheet('Campus accomplishments')
         chart_sheet.append(['Campus', 'Conducted activities'])
-        for row in data['campus_chart']:
+        for row in campus_chart:
             chart_sheet.append([row['name'], row['count']])
-        if data['campus_chart']:
+        if campus_chart:
             chart = BarChart()
             chart.type = 'bar'
             chart.title = 'Conducted activities · ' + data['period_label']
@@ -1536,19 +1544,17 @@ def export(format):
             line=LineChart(); line.title='Activity delivery over time'
             line.add_data(Reference(trend,min_col=2,min_row=1,max_row=trend.max_row),titles_from_data=True)
             line.set_categories(Reference(trend,min_col=1,min_row=2,max_row=trend.max_row)); trend.add_chart(line,'D2')
-        scope_sheet=book.create_sheet('Scope'); scope_sheet.append([data['period_label']]); scope_sheet.append([csv_safe(data['scope_label'])]); scope_sheet.append(['Ended-activity rates include unrecorded registrations as non-attendees. Numeric target outcomes use whole-activity recorded presence.'])
+        scope_sheet=book.create_sheet('Scope'); scope_sheet.append([data['period_label']]); scope_sheet.append([data['scope_label']]); scope_sheet.append(['Ended-activity rates include unrecorded registrations as non-attendees. Numeric target outcomes use whole-activity recorded presence.'])
         sex_sheet = book.create_sheet('Verified Attendance by Sex')
         sex_sheet.append(['Recorded Sex', 'PSU', 'External', 'Total', 'Share (%)'])
         for group in data['sex_breakdown']['groups']:
             sex_sheet.append([group['label'], group['psu'], group['external'], group['total'], group['share']])
         sex_sheet.append(['Total', sum(g['psu'] for g in data['sex_breakdown']['groups']),
                           sum(g['external'] for g in data['sex_breakdown']['groups']), data['sex_breakdown']['total']])
-        sex_sheet.append([data['period_label']]); sex_sheet.append([csv_safe(data['scope_label'])])
+        sex_sheet.append([data['period_label']]); sex_sheet.append([data['scope_label']])
         sex_sheet.append(['Recorded presence at approved, conducted activities; confirmed/completed registrations only.'])
         sex_sheet.append(['Repeat attendance counts per activity. Missing sex is Not Recorded. Shares include missing sex and may round.'])
         sex_sheet.freeze_panes = 'B2'
-        for column in sex_sheet.columns:
-            sex_sheet.column_dimensions[column[0].column_letter].width = 24 if column[0].column > 1 else 38
         sex_chart = BarChart(); sex_chart.type = 'bar'; sex_chart.title = 'Sex-Disaggregated Verified Attendance'
         sex_chart.add_data(Reference(sex_sheet,min_col=4,min_row=1,max_row=5),titles_from_data=True)
         sex_chart.set_categories(Reference(sex_sheet,min_col=1,min_row=2,max_row=5))
@@ -1556,37 +1562,59 @@ def export(format):
         sex_chart.series[0].graphicalProperties.solidFill = '00408B'
         sex_chart.legend = None
         sex_sheet.add_chart(sex_chart, 'G2')
+        scope_sheet.append(['Generated', generated])
+        scope_sheet.append(['Matching activities', len(values)])
+        scope_sheet.append(['Conducted activities', data['conducted']])
+        scope_sheet.append(['Verified attendance', data['sex_breakdown']['total']])
+        scope_sheet.append(['Repeat participation is counted once per attended activity.'])
+        format_workbook(book, 'Activity accomplishments - ' + data['period_label'])
         book.save(output)
     else:
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, KeepTogether
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, KeepTogether
         from reportlab.lib.styles import getSampleStyleSheet
         from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.lib import colors
         from xml.sax.saxutils import escape
         from matplotlib.figure import Figure
         styles = getSampleStyleSheet()
         content = [Paragraph('PSU Volunteer Hub · Activity accomplishments', styles['Title']),
                    Paragraph(escape(data['period_label']), styles['Normal']),Paragraph(escape(data['scope_label']),styles['Normal']), Spacer(1, 12)]
+        content.append(Paragraph(f"Generated {generated} · Matching activities: {len(values)} · Conducted activities: "
+                                 f"{data['conducted']} · "
+                                 f"Verified attendance: {data['sex_breakdown']['total']}", styles['Normal']))
         fig = Figure(figsize=(9, 3), layout='constrained')
         ax = fig.subplots()
-        ax.barh([r['name'] for r in data['campus_chart']], [r['count'] for r in data['campus_chart']], color='#00408b')
+        bars = ax.barh([r['name'] for r in campus_chart], [r['count'] for r in campus_chart], color='#00408b')
+        ax.bar_label(bars, padding=3)
+        ax.set_xlim(0, max(1, max((r['count'] for r in campus_chart), default=0)) * 1.2)
+        ax.invert_yaxis()
+        from matplotlib.ticker import MaxNLocator
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         ax.set_xlabel('Conducted activities')
         image = io.BytesIO()
         fig.savefig(image, format='png', dpi=120)
         image.seek(0)
         content.append(Image(image, width=600, height=200))
-        table = Table([[Paragraph(escape(str(v)), styles['Normal']) for v in row] for row in [[*headers[:7]], *[row[:7] for row in values]]], repeatRows=1, colWidths=[150, 70, 100, 100, 65, 55, 80])
-        table.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e8eff8')), ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('BOTTOMPADDING', (0, 0), (-1, -1), 8)]))
-        content.append(table)
+        content.append(report_table([headers[:7], *[row[:7] for row in values]],
+                                    [207, 85, 123, 99, 74, 80, 92]))
+        if details:
+            content.append(Paragraph('Schedule and activity details', styles['Heading2']))
+            content.append(report_table([['Activity', 'End (Philippine time)', 'Location', 'Category',
+                                          'SDG numbers'], *details], [210, 110, 200, 125, 115]))
         content.extend([Spacer(1,16),Paragraph('Registrations, attendance, and numeric targets',styles['Heading2']),
             Paragraph('Ended-activity rates include unrecorded registrations as non-attendees. Numeric target outcomes use whole-activity recorded presence, independently of participant filters. Original attendance evidence is preserved.',styles['Normal'])])
-        supplemental=Table([[Paragraph(escape(str(v)),styles['Normal']) for v in row] for row in
-            [['Activity',*supplemental_headers],*[[r['event'].title,*extra] for r,extra in zip(data['rows'],supplemental_values)]]],
-            repeatRows=1,colWidths=[120,50,45,45,55,60,65,65,65,85,85])
-        supplemental.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('BOTTOMPADDING',(0,0),(-1,-1),8)]))
-        content.append(supplemental)
+        content.append(report_table([['Activity', *supplemental_headers[:6], supplemental_headers[8],
+                                      supplemental_headers[9]],
+                                     *[[row[0], *extra[:6], *extra[8:]] for row, extra in zip(values, supplemental_values)]],
+                                    [190, 87, 61, 62, 68, 76, 69, 72, 75]))
+        content.append(Paragraph('Whole-activity targets', styles['Heading2']))
+        content.append(report_table([['Activity', 'Whole-activity recorded present', *supplemental_headers[6:8]],
+                                     *[[r['event'].title, r['participation']['whole_present'], *extra[6:8]]
+                                       for r, extra in zip(data['rows'], supplemental_values)]],
+                                    [315, 150, 120, 175]))
         trend_fig=Figure(figsize=(9,2.6),layout='constrained'); trend_ax=trend_fig.subplots()
         trend_ax.plot(data['month_labels'],data['monthly'],color='#00408b',marker='o'); trend_ax.set_ylabel('Conducted activities')
+        trend_ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        trend_ax.set_ylim(bottom=0)
         trend_ax.tick_params(axis='x',rotation=45,labelsize=7)
         trend_image=io.BytesIO(); trend_fig.savefig(trend_image,format='png',dpi=110); trend_image.seek(0)
         content.extend([Spacer(1,12),Paragraph('Delivery trend',styles['Heading2']),Image(trend_image,width=650,height=188)])
@@ -1596,44 +1624,46 @@ def export(format):
         sex_fig = Figure(figsize=(9, 3), layout='constrained'); sex_ax = sex_fig.subplots()
         bars = sex_ax.barh([g['label'] for g in groups], [g['total'] for g in groups], color='#00408b')
         sex_ax.invert_yaxis(); sex_ax.set_xlabel('Verified Attendance')
-        from matplotlib.ticker import MaxNLocator
         sex_ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         sex_ax.bar_label(bars, padding=4); sex_ax.set_xlim(0, max(1, max(g['total'] for g in groups)) * 1.2)
         sex_image=io.BytesIO(); sex_fig.savefig(sex_image,format='png',dpi=120); sex_image.seek(0)
         sex_content.append(Image(sex_image,width=600,height=200))
-        sex_table = Table([['Recorded Sex','PSU','External','Total','Share'],
+        sex_table = report_table([['Recorded Sex','PSU','External','Total','Share'],
             *[[g['label'],g['psu'],g['external'],g['total'],str(g['share'])+'%' if g['share'] is not None else 'Unavailable'] for g in groups],
             ['Total',sum(g['psu'] for g in groups),sum(g['external'] for g in groups),data['sex_breakdown']['total'],'']],
-            colWidths=[220,90,90,90,100],repeatRows=1)
-        sex_table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e8eff8')),
-            ('VALIGN',(0,0),(-1,-1),'TOP'),('BOTTOMPADDING',(0,0),(-1,-1),8)]))
+            [220,90,90,90,100])
         sex_content.append(sex_table)
         content.append(KeepTogether(sex_content))
         if data['event_id'] and data['rows']:
             event = data['rows'][0]['event']
             content.extend([Spacer(1, 14), Paragraph('Activity details', styles['Heading2']),
-                Paragraph(escape(event.description), styles['Normal']),
-                Paragraph('Location: ' + escape(event.location or 'Not recorded'), styles['Normal']),
-                Paragraph('End: ' + escape(str(event.end_date or 'Not recorded')), styles['Normal'])])
+                Paragraph(escape(event.description or 'Not recorded'), styles['Normal'])])
         if roster:
             content.extend([Spacer(1, 14), Paragraph('Named attendance', styles['Heading2'])])
-            roster_table = Table([[Paragraph(escape(str(v)), styles['Normal']) for v in row]
-                for row in [roster_headers, *roster]], repeatRows=1, colWidths=[200, 100, 100, 200, 100])
-            roster_table.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),
-                ('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e8eff8')),('BOTTOMPADDING',(0,0),(-1,-1),8)]))
+            roster_table = report_table([roster_headers, *roster], [210, 115, 115, 175, 145])
             content.append(roster_table)
-        SimpleDocTemplate(output, pagesize=landscape(A4), leftMargin=30, rightMargin=30).build(content)
+        build_pdf(SimpleDocTemplate(output, pagesize=landscape(A4), topMargin=32, bottomMargin=45,
+                                    leftMargin=30, rightMargin=30), content)
     output.seek(0)
-    return send_file(output, as_attachment=True, download_name=f'psu-report-{data["year"]}.{format}',
+    suffix = f"-activity-{data['event_id']}" if data['event_id'] else ''
+    return send_file(output, as_attachment=True, download_name=f'psu-report-{data["year"]}{suffix}.{format}',
         mimetype={'csv': 'text/csv', 'pdf': 'application/pdf', 'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}[format])
 
 
 def export_aop(data, format):
+    from app.services.report_layout import build_pdf, format_workbook, report_table
     from app.reports import csv_safe
     goals = [row for row in data['goals']['rows'] if 'AOP' in row['plan_types']]
-    headers = ['Indicator', 'Unit', 'Target', 'Completed Activities', 'Status', 'Responsible Office', 'Start Date', 'End Date']
+    scope_label = 'University targets and campus obligations'
+    if data['campus_id']:
+        scope_label = next((campus.name for campus in data['campuses'] if campus.id == data['campus_id']),
+                           'Unavailable campus')
+    headers = ['Indicator', 'Unit', 'Target', 'Verified actual', 'Status', 'Responsible Office',
+               'Start Date', 'End Date', 'Reporting year', 'Scope', 'Indicator code', 'Source', 'Coverage']
     rows = [[row['name'], row['unit'], float(row['target']),
-             float(row['actual']) if row['verified'] else None, row['status'], row['responsible_office'], str(row.get('start_date', '')), str(row.get('end_date', ''))] for row in goals]
+             float(row['actual']) if row['verified'] else None, row['status'], row['responsible_office'], str(row.get('start_date') or ''), str(row.get('end_date') or ''),
+             data['year'], scope_label, row.get('code'), row.get('source_document'), row.get('coverage_note')]
+            for row in goals]
     campus_headers = ['Campus', 'Obligations achieved', 'Total obligations', 'AOP achieved / total', 'Pending evidence']
     campus_values = [[campus['campus'], campus['met'], campus['total'],
                       f"{campus['plans']['AOP']['met']} / {campus['plans']['AOP']['total']}",
@@ -1662,29 +1692,34 @@ def export_aop(data, format):
         sheet.title = 'Annual Operational Plan'
         sheet.append(headers)
         for row in rows:
-            sheet.append([csv_safe(value) for value in row])
+            sheet.append(row)
         sheet.freeze_panes = 'A2'
         if campus_values:
             campus_sheet = book.create_sheet('Campus obligations')
             campus_sheet.append(campus_headers)
             for values in campus_values:
-                campus_sheet.append([csv_safe(value) for value in values])
-        for column in sheet.columns:
-            sheet.column_dimensions[column[0].column_letter].width = 30
+                campus_sheet.append(values)
         for index, (unit, group) in enumerate(groups.items()):
             chart_sheet = book.create_sheet(f'Comparison {index + 1}')
             chart_sheet.append(['Indicator', 'Target', 'Verified actual'])
             for row in group:
-                chart_sheet.append([csv_safe(row['name']), float(row['target']), float(row['actual'])])
+                chart_sheet.append([row['name'], float(row['target']), float(row['actual'])])
             chart = BarChart()
             chart.type = 'bar'
             chart.title = unit
             chart.add_data(Reference(chart_sheet, min_col=2, max_col=3, min_row=1, max_row=chart_sheet.max_row), titles_from_data=True)
             chart.set_categories(Reference(chart_sheet, min_col=1, min_row=2, max_row=chart_sheet.max_row))
             chart_sheet.add_chart(chart, 'E2')
+        scope = book.create_sheet('Scope')
+        scope.append([f"Annual Operational Plan - {data['year']}"])
+        scope.append([scope_label])
+        scope.append(['Blank actuals indicate pending evidence. Each indicator uses its stated unit.'])
+        scope.append(['Approved indicators', len(goals)])
+        scope.append(['With verified evidence', sum(bool(row['verified']) for row in goals)])
+        format_workbook(book, f"Annual Operational Plan - {data['year']}")
         book.save(output)
     else:
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Image
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image
         from reportlab.lib.styles import getSampleStyleSheet
         from reportlab.lib.pagesizes import A4, landscape
         from matplotlib.figure import Figure
@@ -1692,13 +1727,19 @@ def export_aop(data, format):
         styles = getSampleStyleSheet()
         content = [Paragraph(f'PSU · Annual Operational Plan · {data["year"]}', styles['Title']),
             Paragraph('Annual approved targets and verified evidence. Pending evidence remains unknown.', styles['Normal']), Spacer(1, 14)]
-        table = Table([[Paragraph(escape(str(value if value is not None else 'Evidence pending')), styles['Normal'])
-                       for value in row] for row in [headers, *rows]], repeatRows=1, colWidths=[170, 55, 50, 70, 95, 85, 70, 70])
-        content.append(table)
+        content.append(Paragraph(escape(scope_label), styles['Normal']))
+        content.append(report_table([headers[:8], *[[value if value is not None or index != 3 else 'Evidence pending'
+                                                for index, value in enumerate(row[:8])] for row in rows]],
+                                    [198, 70, 65, 73, 90, 108, 78, 78]))
+        if any(any(row[10:]) for row in rows):
+            content.append(Paragraph('Indicator evidence', styles['Heading2']))
+            content.append(report_table([['Indicator', *headers[10:]], *[[row[0], *row[10:]] for row in rows]],
+                                        [225, 110, 205, 220]))
+        if not rows:
+            content.append(Paragraph('No approved indicators match this scope.', styles['Normal']))
         if campus_values:
             content.extend([Spacer(1,14),Paragraph('Campus obligations, separate from university targets',styles['Heading2']),
-                Table([[Paragraph(escape(str(value)),styles['Normal']) for value in values]
-                       for values in [campus_headers,*campus_values]],repeatRows=1,colWidths=[210,100,100,110,100])])
+                report_table([campus_headers, *campus_values], [220, 135, 125, 140, 140])])
         for unit, group in groups.items():
             # Split long comparisons so labels remain legible on paper.
             for offset in range(0, len(group), 6):
@@ -1715,7 +1756,8 @@ def export_aop(data, format):
                 fig.savefig(image, format='png', dpi=120)
                 image.seek(0)
                 content.extend([Spacer(1, 14), Image(image, width=650, height=250)])
-        SimpleDocTemplate(output, pagesize=landscape(A4), leftMargin=30, rightMargin=30).build(content)
+        build_pdf(SimpleDocTemplate(output, pagesize=landscape(A4), topMargin=32, bottomMargin=45,
+                                    leftMargin=30, rightMargin=30), content)
     output.seek(0)
     return send_file(output, as_attachment=True, download_name=f'psu-aop-{data["year"]}.{format}')
 

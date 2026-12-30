@@ -364,7 +364,7 @@ def export_campus_csv():
     for row in data:
         writer.writerow([csv_safe(row['campus']), row['activities'],
                          row['participations'], row['incomplete_records']])
-    return Response(output.getvalue(), mimetype='text/csv', headers={
+    return Response(output.getvalue().encode('utf-8-sig'), mimetype='text/csv', headers={
         'Content-Disposition':
         'attachment;filename=psu_historical_campus_participation.csv'})
 
@@ -378,8 +378,7 @@ def export_campus_pdf():
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import (SimpleDocTemplate, Table, TableStyle,
-                                    Paragraph, Spacer, Image)
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image
 
     filters = _historical_filters()
     data = AnalyticsAggregator.historical_campus_stats(**filters)
@@ -397,12 +396,20 @@ def export_campus_pdf():
         'ReportSubtitle', parent=styles['BodyText'], alignment=TA_CENTER,
         textColor=colors.HexColor('#4D596A'), spaceAfter=3 * mm)
     story = []
+    from xml.sax.saxutils import escape
+    from app.services.report_layout import build_pdf, report_table
+    scope = [_report_scope_label(filters['campus_id'])]
+    if filters['start_year']:
+        scope.append(f"From {filters['start_year']}")
+    if filters['end_year']:
+        scope.append(f"Through {filters['end_year']}")
+    if not filters['start_year'] and not filters['end_year']:
+        scope.append('All recorded years')
+    scope.extend([filters['activity_type'] or 'All activity types', f'Generated {datetime.now():%B %d, %Y}'])
     logo_path = current_app.static_folder + '/assets/PSU-logo.png'
     story.append(Image(logo_path, width=14 * mm, height=14 * mm))
     story.append(Paragraph('PSU Historical Campus Participation', title_style))
-    story.append(Paragraph(
-        'Summary of Volunteer Activities, CY 2020–2025 · '
-        f'Generated {datetime.now().strftime("%B %d, %Y")}', subtitle_style))
+    story.append(Paragraph(escape(' · '.join(scope)), subtitle_style))
     story.append(Paragraph(
         f'<b>{summary["activities"]}</b> activity records &nbsp;&nbsp;·&nbsp;&nbsp; '
         f'<b>{summary["volunteer_participations"]:,}</b> volunteer participations '
@@ -414,25 +421,12 @@ def export_campus_pdf():
     table_data.extend([[row['campus'], f"{row['activities']:,}",
                         f"{row['participations']:,}",
                         f"{row['incomplete_records']:,}"] for row in data])
-    table = Table(table_data, colWidths=[105 * mm, 37 * mm, 55 * mm, 50 * mm],
-                  repeatRows=1)
-    table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#00408B')),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('ALIGN', (1, 1), (-1, -1), 'CENTER'),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1),
-         [colors.white, colors.HexColor('#F3F6FC')]),
-        ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#B8C2D1')),
-        ('TOPPADDING', (0, 0), (-1, -1), 5),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-    ]))
+    table = report_table(table_data, [105 * mm, 37 * mm, 55 * mm, 50 * mm])
     story.extend([table, Spacer(1, 3 * mm), Paragraph(
         'Note: Participations are aggregate entries from the source report and '
         'must not be interpreted as unique volunteer accounts. Missing values '
         'were retained rather than estimated.', styles['BodyText'])])
-    document.build(story)
+    build_pdf(document, story)
     return Response(output.getvalue(), mimetype='application/pdf', headers={
         'Content-Disposition':
         'attachment;filename=psu_historical_campus_participation.pdf'})
@@ -499,7 +493,7 @@ def export_university_csv():
         flash(str(exc), 'error')
         return redirect(url_for('director.analytics'))
     csv_data = render_csv(rows, summary, meta)
-    return Response(csv_data, mimetype='text/csv', headers={
+    return Response(csv_data.encode('utf-8-sig'), mimetype='text/csv', headers={
         'Content-Disposition':
         'attachment;filename=psu_university_activity.csv'})
 

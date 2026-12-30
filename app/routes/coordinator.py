@@ -936,7 +936,7 @@ def export_events_csv():
         from app.dashboard import ATTENTION_LABELS
         meta['scope'] += ' / ' + ATTENTION_LABELS[request.args['attention']]
     csv_data = render_csv(rows, summary, meta)
-    return Response(csv_data, mimetype='text/csv', headers={
+    return Response(csv_data.encode('utf-8-sig'), mimetype='text/csv', headers={
         'Content-Disposition': 'attachment;filename=campus_events.csv'})
 
 

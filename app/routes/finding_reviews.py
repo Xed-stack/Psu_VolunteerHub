@@ -145,18 +145,22 @@ def queue_view(args):
         if args['export']!='csv':abort(400,description='Choose CSV for finding exports.')
         stream=io.StringIO()
         writer=csv.writer(stream)
-        writer.writerow(['Campus','Finding','Activity','Scope','Evidence','Review Status'])
+        writer.writerow(['Campus', 'Finding', 'Activity', 'Scope', 'Evidence', 'Review Status',
+                         'Record type', 'Reference', 'Reviewed by', 'Reviewed on (PHT)'])
         from app.reports import csv_safe
         for row in export_items:
             if tab=='reviewed' and isinstance(row,dict):
-                writer.writerow([csv_safe(value) for value in (row['campus_name'],row['title'],row['code'],
-                    row['date_label'],row['actor'],'Reviewed')])
+                writer.writerow([csv_safe(value) for value in (
+                    row['campus_name'], row['title'], '', data['year'], '', 'Reviewed',
+                    row['stage_label'], row['code'], row['actor'], row['date_label'])])
                 continue
             snap=row['snapshot'] if tab=='active' else row.content['snapshot']
             values=[snap['campus'],snap['title'],snap.get('event_title',''),snap['scope'],snap['evidence'],
                     row['status'].replace('_',' ').title() if tab=='active' else 'Reviewed']
+            values.extend(['Finding', '', row.actor_name if tab == 'reviewed' else '',
+                           review_pht(row.created_at) if tab == 'reviewed' else ''])
             writer.writerow([csv_safe(value) for value in values])
-        return Response(stream.getvalue(),mimetype='text/csv',headers={'Content-Disposition':f'attachment; filename="needs-attention-{data["year"]}-{tab}.csv"'})
+        return Response(stream.getvalue().encode('utf-8-sig'),mimetype='text/csv',headers={'Content-Disposition':f'attachment; filename="needs-attention-{data["year"]}-{tab}.csv"'})
     review_keys={row.id:row.finding_key for row in FindingReview.query.filter(FindingReview.id.in_([i.review_id for i in items if not isinstance(i,dict)])).all()} if tab=='reviewed' else {}
     if current_user.role in ('director', 'coordinator'):
         if not director:

@@ -327,7 +327,8 @@ def csv_safe(value):
     Protect =, +, -, @ and leading tab/newline characters; keep numeric values
     numeric. CSV quoting alone does not stop spreadsheet formula execution.
     """
-    if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r', '\n'):
+    if isinstance(value, str) and (value.startswith(('\t', '\r', '\n'))
+                                   or value.lstrip().startswith(('=', '+', '-', '@'))):
         return "'" + value
     return value
 
@@ -361,7 +362,7 @@ def render_csv(rows, summary, meta):
             csv_safe(r['title']), r['date'].strftime('%Y-%m-%d'), csv_safe(r['campus']),
             csv_safe(r['category']), csv_safe(r['sdgs']), r['registrations'], r['psu_registrations'],
             r['external_registrations'], r['attended'], r['cancelled'],
-            r['completed'], r['target_participants'] or '',
+            r['completed'], r['target_participants'] if r['target_participants'] is not None else '',
             f"{r['completion_percentage']}%" if r['completion_percentage'] is not None else '',
             r.get('defaulted_attendance', 0),
         ])
@@ -386,8 +387,7 @@ def render_pdf(rows, summary, meta):
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import (Paragraph, SimpleDocTemplate, Spacer,
-                                    Table, TableStyle)
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
     output = io.BytesIO()
     document = SimpleDocTemplate(
@@ -427,21 +427,11 @@ def render_pdf(rows, summary, meta):
             r['category'], r['sdgs'], str(r['registrations']), str(r['psu_registrations']),
             str(r['external_registrations']), str(r['attended']),
             str(r['cancelled']), str(r['completed']),
-            str(r['target_participants'] or ''),
+            str(r['target_participants'] if r['target_participants'] is not None else ''),
             f"{r['completion_percentage']}%" if r['completion_percentage'] is not None else '',
         ])
-    table = Table(data, repeatRows=1)
-    table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#00408B')),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, -1), 8),
-        ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#B8C2D1')),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('ALIGN', (5, 1), (-1, -1), 'CENTER'),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1),
-         [colors.white, colors.HexColor('#F3F6FC')]),
-    ]))
+    from app.services.report_layout import build_pdf, report_table
+    table = report_table(data, [115, 65, 72, 65, 56, 36, 37, 35, 46, 56, 60, 43, 53])
     story.append(table)
     for note in default_notes:
         story.append(Paragraph(escape(note), small))
@@ -456,5 +446,5 @@ def render_pdf(rows, summary, meta):
     if meta.get('historical_note'):
         story.append(Spacer(1, 3 * mm))
         story.append(Paragraph(escape(meta['historical_note']), small))
-    document.build(story)
+    build_pdf(document, story)
     return output.getvalue()

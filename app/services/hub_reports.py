@@ -913,122 +913,202 @@ def record_receipt(report, reference, received_at, document=None):
                          received_at=received_at, document=document)
 
 
-def _totals_table(frozen, styles):
-    from reportlab.platypus import Paragraph
-    from xml.sax.saxutils import escape
-    label = 'Indicator category' if frozen.get('scope') == 'consolidated' else 'Category'
-    return [[Paragraph(label, styles['Normal']), 'Activities']] + [
-        [Paragraph(escape(f'{entry["code"]} · {entry["label"]}'), styles['Normal']),
-         str(entry['count'])] for entry in frozen.get('category_totals', [])]
+def _result_rows(frozen):
+    expected, actual = frozen.get('expected') or {}, frozen.get('actual') or {}
+    for label, planned, reported in (
+        ('Beneficiaries', 'beneficiaries', 'beneficiaries'),
+        ('Beneficiary groups', 'beneficiary_groups', 'beneficiary_groups'),
+        ('Volunteers', 'volunteers', 'reported_volunteers'),
+        ('Services', 'services', 'services'),
+        ('Outcomes', 'outcomes', 'outcomes'),
+        ('Challenges', None, 'challenges'),
+        ('Recommendations', None, 'recommendations'),
+        ('Survey summary', None, 'survey_summary'),
+        ('Documented hours', None, 'documented_hours'),
+    ):
+        if planned in expected or reported in actual:
+            yield [label, expected.get(planned) if planned else 'Not applicable', actual.get(reported)]
+    if frozen.get('beneficiary_basis'):
+        yield ['Beneficiary counting basis', 'Not applicable', frozen['beneficiary_basis']]
+
+
+FORM_HEADERS = ['Form', 'Decision', 'Reason', 'Document name']
+
+
+def _form_rows(frozen):
+    for kind in FORM_KINDS:
+        item = (frozen.get('form_statuses') or {}).get(kind)
+        if item:
+            decision = {'required': 'Required', 'not_applicable': 'Not applicable'}.get(item.get('status'))
+            yield [FORM_LABELS[kind], decision, item.get('reason'), (item.get('document') or {}).get('name')]
+
+
+def _sources(frozen):
+    for row in frozen.get('sources') or []:
+        yield [row.get(key) for key in ('campus', 'period', 'reference', 'version',
+                                        'title', 'activity_count', 'endorsed_at')]
+
+
+SOURCE_HEADERS = ['Campus', 'Period', 'Reference', 'Version', 'Source report', 'Activities', 'Endorsed on (UTC)']
+RESULT_HEADERS = ['Measure', 'Expected', 'Actual']
 
 
 def export_pdf(frozen):
-    from reportlab.platypus import PageBreak, SimpleDocTemplate, Paragraph, Spacer, Table
+    from reportlab.platypus import PageBreak, SimpleDocTemplate, Paragraph
     from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from xml.sax.saxutils import escape
-    styles = getSampleStyleSheet()
-    def recorded(key):
-        value = frozen.get(key)
-        return 'Not recorded' if value is None or value == '' else escape(str(value))
+    from app.services.report_layout import BLUE, build_pdf, display, report_table
 
-    content = [Paragraph(f'PSU · {escape(str(frozen["title"]))}', styles['Title']),
-               Paragraph(escape(f'{frozen["campus"]} · {frozen["period"]} · {frozen["reference"]} '
-                                f'· Version {frozen["version"]}'), styles['Normal']),
-               Paragraph(f'Endorsed On: {recorded("endorsed_at")}', styles['Normal']),
-               Paragraph(f'Overall activity count: {recorded("overall_count")}', styles['Normal']),
-               Spacer(1, 12)]
-    if frozen.get('saved_on'):
-        content.insert(2, Paragraph(f'Saved On: {recorded("saved_on")}', styles['Normal']))
-    content.append(Table(_totals_table(frozen, styles), repeatRows=1))
-    content.extend([Spacer(1, 12), Paragraph('Reported results', styles['Heading2']),
-                    Paragraph(f'Number of Actual Volunteers: {recorded("reported_volunteers")}', styles['Normal']),
-                    Paragraph(f'Beneficiaries Reached: {recorded("beneficiary_encounters")}', styles['Normal']),
-                    Paragraph('Individuals may be counted across multiple activities.', styles['Normal']),
-                    Paragraph(f'Recorded Present: {recorded("attendance_verified")}', styles['Normal']),
-                    Paragraph('Attendance is evidence of presence, not impact, satisfaction or service hours.',
+    styles = getSampleStyleSheet()
+    for name in ('Title', 'Heading2'):
+        styles[name].textColor = colors.HexColor('#' + BLUE)
+
+    styles['Heading2'].keepWithNext = True
+    styles['Heading2'].spaceBefore = 6
+    styles['Heading2'].spaceAfter = 4
+    styles['Heading2'].fontSize = 13
+
+    def recorded(key):
+        return escape(display(frozen.get(key)))
+
+    def section(label, rows, widths):
+        content.extend([Paragraph(label, styles['Heading2']),
+                        report_table(rows, widths)])
+
+    content = [Paragraph(f'PSU · {recorded("title")}', styles['Title']),
+               Paragraph(f'{recorded("campus")} · {recorded("period")} · {recorded("reference")} '
+                         f'· Version {recorded("version")} · Status: {recorded("status")}', styles['Normal'])]
+    for key, label in [('saved_on', 'Saved On (UTC)'), ('endorsed_at', 'Endorsed On (UTC)'),
+                       ('endorsement_reference', 'Endorsement reference'),
+                       ('receipt_reference', 'Receipt reference'), ('receipt_at', 'Receipt date')]:
+        if frozen.get(key):
+            content.append(Paragraph(f'{label}: {recorded(key)}', styles['Normal']))
+    deadline = frozen.get('deadline')
+    if deadline:
+        label = deadline.get('label') if isinstance(deadline, dict) else deadline
+        content.append(Paragraph(f'Reporting deadline: {escape(display(label))}', styles['Normal']))
+    content.extend([Paragraph('Reported results', styles['Heading2']),
+                    report_table([['Overall activity count', 'Number of Actual Volunteers',
+                                   'Beneficiaries Reached', 'Recorded Present'],
+                                  [frozen.get(key) for key in ('overall_count', 'reported_volunteers',
+                                   'beneficiary_encounters', 'attendance_verified')]], [170, 220, 190, 180]),
+                    Paragraph('Individuals may be counted across multiple activities. '
+                              'Attendance is evidence of presence, not impact, satisfaction or service hours.',
                               styles['Normal'])])
-    if frozen.get('deadline'):
-        deadline = frozen['deadline']
-        label = deadline.get('label') if isinstance(deadline, dict) else str(deadline)
-        content.append(Paragraph(f'Reporting deadline: {escape(str(label))}', styles['Normal']))
+    results = list(_result_rows(frozen))
+    if results:
+        section('Expected and actual results', [RESULT_HEADERS, *results], [130, 315, 315])
+    categories = frozen.get('category_totals') or []
+    if categories:
+        section('Indicator categories', [['Indicator code', 'Category', 'Activities'],
+                *[[row['code'], row['label'], row['count']] for row in categories]], [115, 550, 95])
+        content.append(Paragraph('One activity may contribute to several indicator categories. '
+                                 'Use the overall count for the number of activities.', styles['Normal']))
     if frozen.get('campus_comparison'):
-        rows = [['Campus', 'Activities']] + [
-            [row['campus'], row['activity_count']] for row in frozen['campus_comparison']]
-        content.extend([Spacer(1, 12), Paragraph('Campus Comparison', styles['Heading2']),
-                        Table(rows, repeatRows=1)])
-    if frozen.get('scope') == 'consolidated':
+        section('Campus Comparison', [['Campus', 'Activities'],
+                *[[r['campus'], r['activity_count']] for r in frozen['campus_comparison']]], [595, 165])
+    forms = list(_form_rows(frozen))
+    if forms:
+        section('Form decisions', [FORM_HEADERS, *forms], [160, 105, 305, 190])
+    sources = list(_sources(frozen))
+    if sources:
+        section('Source reports', [SOURCE_HEADERS, *sources], [100, 72, 122, 58, 204, 72, 132])
+    if frozen.get('scope') == 'consolidated' and (sources or categories or frozen.get('campus_comparison')):
         content.append(PageBreak())
-    consolidated = frozen.get('scope') == 'consolidated'
-    appendix = [['Activity', 'Category', 'Conducted', 'Participated', 'Means of Verification']]
-    widths = [220, 120, 80, 80, 220]
-    if consolidated:
-        appendix[0].insert(0, 'Campus')
-        widths = [100, 170, 100, 80, 80, 190]
-    for row in frozen.get('activities', []):
-        campus = [Paragraph(escape(str(row.get('campus') or 'Unassigned')), styles['Normal'])] if consolidated else []
-        appendix.append(campus + [Paragraph(escape(str(row['title'])), styles['Normal']),
-                         Paragraph(escape(str(row.get('category') or 'Not recorded')), styles['Normal']),
-                         'Yes' if row['conducted'] else 'No',
-                         'Yes' if row['participated'] else 'No',
-                         Paragraph(escape(', '.join(sorted(row['evidence_versions'] or {}))), styles['Normal'])])
-    content.extend([Spacer(1, 12), Paragraph('Activity appendix', styles['Heading2']),
-                    Table(appendix, colWidths=widths, repeatRows=1)])
+    appendix = [['Campus', 'Activity and reference', 'Start (PHT)', 'Category and codes',
+                 'Conducted', 'Participated', 'Recorded present', 'Beneficiary encounters']]
+    for row in frozen.get('activities') or []:
+        appendix.append([row.get('campus') or frozen.get('campus'),
+                         display(row.get('title')) + '\n' + display(row.get('reference')),
+                         display(row.get('start')).replace('T', ' ', 1),
+                         display(row.get('category')) + '\n' + ', '.join(row.get('categories') or []),
+                         row.get('conducted'), row.get('participated'), row.get('recorded_present'),
+                         row.get('beneficiary_encounters')])
+    section('Activity appendix', appendix, [85, 171, 89, 113, 70, 76, 73, 83])
+    if len(appendix) == 1:
+        content.append(Paragraph('No activity details in this saved version.', styles['Normal']))
     if frozen.get('evidence_index'):
-        verification = [['Activity Reference', 'Form', 'Document', 'Version']]
-        for row in frozen['evidence_index']:
-            verification.append([
-                Paragraph(escape(str(row.get(field) or 'Not recorded')), styles['Normal'])
-                for field in ('activity', 'kind', 'document', 'version')
-            ])
-        content.extend([Spacer(1, 12), Paragraph('Means of Verification', styles['Heading2']),
-                        Table(verification, colWidths=[160, 160, 340, 60], repeatRows=1)])
+        section('Means of Verification', [['Activity Reference', 'Form', 'Document', 'Version'],
+                *[[row.get('activity'), FORM_LABELS.get(row.get('kind'), row.get('kind')),
+                   row.get('document'), row.get('version')] for row in frozen['evidence_index']]],
+                [165, 165, 355, 75])
     if frozen.get('exclusions'):
-        content.append(Paragraph('Exclusions', styles['Heading2']))
-        for row in frozen['exclusions']:
-            content.append(Paragraph(escape(f'Activity {row["activity_id"]}: {row["reason"]}'),
-                                     styles['Normal']))
+        section('Exclusions', [['Activity ID', 'Reason'],
+                *[[r.get('activity_id'), r.get('reason')] for r in frozen['exclusions']]], [120, 640])
     output = io.BytesIO()
-    SimpleDocTemplate(output, pagesize=landscape(A4), leftMargin=30, rightMargin=30).build(content)
+    build_pdf(SimpleDocTemplate(output, pagesize=landscape(A4), title=display(frozen.get('title')),
+                                topMargin=32, bottomMargin=45, leftMargin=30, rightMargin=30), content)
     output.seek(0)
     return output
 
 
+def _chunks(value):
+    # Keep narrative rows within Excel's print height even for multiline answers.
+    text = '' if value is None else str(value)
+    while len(text) > 540 or text.count('\n') > 12:
+        block = ''.join(text.splitlines(keepends=True)[:12])[:540]
+        yield block
+        text = text[len(block):]
+    yield text
+
+
 def export_xlsx(frozen):
+    from itertools import zip_longest
     from openpyxl import Workbook
     book = Workbook()
     summary = book.active
     summary.title = 'Summary'
+    summary.append(['PSU Volunteer Hub', 'Saved report version'])
+    labels = {'saved_on': 'Saved on (UTC)', 'endorsed_at': 'Endorsed on (UTC)',
+              'attendance_verified': 'Recorded present', 'beneficiary_encounters': 'Beneficiaries reached',
+              'overall_count': 'Overall activity count', 'conducted_count': 'Activities conducted',
+              'participated_count': 'Activities participated in'}
     for key in ('campus', 'period', 'reference', 'version', 'title', 'status',
                 'saved_on', 'endorsed_at', 'calculation_version', 'reported_volunteers', 'attendance_verified',
                 'overall_count', 'beneficiary_encounters', 'distinct_person_supported',
-                'receipt_reference'):
-        summary.append([key, frozen.get(key)])
+                'receipt_reference', 'receipt_at', 'endorsement_reference', 'conducted_count',
+                'participated_count', 'evidence_complete'):
+        summary.append([labels.get(key, key.replace('_', ' ').capitalize()), frozen.get(key)])
     deadline = frozen.get('deadline')
     summary.append(['Reporting deadline', deadline.get('label') if isinstance(deadline, dict) else deadline])
-    summary.append(['Beneficiaries Reached', 'Individuals may be counted across multiple activities.'])
+    summary.append(['Counting basis', 'Individuals may be counted across multiple activities.'])
+    summary.append(['Indicator totals', 'An activity can contribute to several categories.'])
+    summary.append(['Missing values', 'Blank entries have no recorded value in this version.'])
+    summary_headers = {1, summary.max_row + 2}
     summary.append([])
     summary.append(['Indicator code', 'Label', 'Activities'])
     for entry in frozen.get('category_totals', []):
         summary.append([entry['code'], entry['label'], entry['count']])
+    summary_headers.add(summary.max_row + 2)
     summary.append([])
     summary.append(['Excluded activity', 'Reason'])
     for row in frozen.get('exclusions', []):
         summary.append([row['activity_id'], row['reason']])
     activities = book.create_sheet('Activities')
-    activities.append(['Activity', 'Reference', 'Start', 'Category', 'Conducted', 'Participated',
+    activities.append(['Activity', 'Reference', 'Start (PHT)', 'Category', 'Conducted', 'Participated',
                        'Beneficiary encounters', 'Distinct person supported', 'Campus',
                        'Indicator Codes', 'Recorded Present'])
-    for row in frozen.get('activities', []):
-        activities.append([row['title'], row['reference'], row['start'], row['category'],
-                           row['conducted'], row['participated'], row.get('beneficiary_encounters'),
+    for row in frozen.get('activities') or []:
+        start = row.get('start')
+        if isinstance(start, str) and 'T' in start:
+            try:
+                parsed = datetime.fromisoformat(start)
+                if parsed.tzinfo is None:
+                    start = parsed
+            except ValueError:
+                pass
+        activities.append([row.get('title'), row.get('reference'), start, row.get('category'),
+                           row.get('conducted'), row.get('participated'), row.get('beneficiary_encounters'),
                            row.get('distinct_person_supported'), row.get('campus', frozen.get('campus')),
                            ', '.join(row.get('categories') or []), row.get('recorded_present')])
     index = book.create_sheet('Means of Verification' if frozen.get('scope') == 'consolidated'
                               else 'Evidence Index')
     index.append(['Activity reference', 'Form', 'Document', 'Version'])
     for row in frozen.get('evidence_index', []):
-        index.append([row['activity'], row['kind'], row['document'], row['version']])
+        index.append([row.get('activity'), FORM_LABELS.get(row.get('kind'), row.get('kind')),
+                      row.get('document'), row.get('version')])
     if frozen.get('scope') == 'consolidated':
         comparison = book.create_sheet('Campus Comparison')
         comparison.append(['Campus', 'Activities'])
@@ -1042,11 +1122,29 @@ def export_xlsx(frozen):
         exclusions.append(['Activity', 'Reason'])
         for row in frozen.get('exclusions', []):
             exclusions.append([row['activity_id'], row['reason']])
-    for sheet in book:
-        for row in sheet.iter_rows():
-            for cell in row:
-                if cell.data_type == 'f':
-                    cell.data_type = 's'
+    results = list(_result_rows(frozen))
+    if results:
+        sheet = book.create_sheet('Reported results')
+        sheet.append(RESULT_HEADERS)
+        for label, expected, actual in results:
+            for part, pair in enumerate(zip_longest(_chunks(expected), _chunks(actual))):
+                sheet.append([label + (' (continued)' if part else ''), *pair])
+    forms = list(_form_rows(frozen))
+    if forms:
+        sheet = book.create_sheet('Form decisions')
+        sheet.append(FORM_HEADERS)
+        for form, decision, reason, name in forms:
+            for part, block in enumerate(_chunks(reason)):
+                sheet.append([form + (' (continued)' if part else ''), decision, block, name])
+    sources = list(_sources(frozen))
+    if sources:
+        sheet = book.create_sheet('Source reports')
+        sheet.append(SOURCE_HEADERS)
+        for source in sources:
+            sheet.append(source)
+    from app.services.report_layout import format_workbook
+    format_workbook(book, f"{frozen.get('reference')} v{frozen.get('version')} - {frozen.get('period')}",
+                    sections={'Summary': summary_headers})
     output = io.BytesIO()
     book.save(output)
     output.seek(0)
@@ -1060,7 +1158,8 @@ def export_consolidation_csv(frozen):
                'activity_reference', 'activity_title',
                'activity_start', 'category', 'indicator_codes', 'conducted',
                'participated', 'recorded_present', 'beneficiary_encounters',
-               'distinct_person_supported')
+               'distinct_person_supported', 'package_status', 'saved_on_utc',
+               'endorsed_on_utc', 'evidence_forms')
     output = io.StringIO(newline='')
     writer = csv.writer(output)
     writer.writerow(columns)
@@ -1073,7 +1172,10 @@ def export_consolidation_csv(frozen):
                          activity.get('conducted'), activity.get('participated'),
                          activity.get('recorded_present'),
                          activity.get('beneficiary_encounters'),
-                         activity.get('distinct_person_supported'))))
+                         activity.get('distinct_person_supported'), frozen.get('status'),
+                         frozen.get('saved_on'), frozen.get('endorsed_at'),
+                         ', '.join(FORM_LABELS[k] for k in FORM_KINDS
+                                   if k in (activity.get('evidence_versions') or {})))))
     return io.BytesIO(output.getvalue().encode('utf-8-sig'))
 
 

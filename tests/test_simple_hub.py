@@ -770,7 +770,14 @@ def test_director_history_and_coverage_after_confirmation(app, reviews):
     assert batch.reference not in director.get(history.replace(f'year={year}',f'year={year+1}')).text
     assert batch.reference not in director.get(history+f'&campus_id={app.extra["campus_b"]}').text
     if reviews:
-        assert 'Confirmed institutional approval' in director.get(history+'&export=csv').text
+        import csv
+        from io import StringIO
+        rows = list(csv.DictReader(StringIO(director.get(history+'&export=csv').text)))
+        confirmed = next(row for row in rows if row['Finding'] == 'Confirmed institutional approval')
+        assert confirmed['Record type'] == 'Campus masterlist'
+        assert confirmed['Reference'] == f'{batch.reference} v{batch.version}'
+        assert confirmed['Reviewed by'] and confirmed['Reviewed on (PHT)']
+        assert not confirmed['Evidence'] and not confirmed['Activity']
     api = f'/api/v1/workspaces/proposals?year={year}'
     coverage = director.get(api+'&tab=call').json['rows'][0]['coverage'][0]
     assert coverage['status'] == 'confirmed' and coverage['covered'] == coverage['total'] == 1

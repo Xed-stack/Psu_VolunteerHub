@@ -66,6 +66,7 @@ def historical_scope(args,user):
 def export_historical(format,args,user):
     if format not in ('csv','xlsx','pdf'):
         abort(404)
+    from app.services.report_layout import build_pdf, format_workbook, report_table
     query, chart, _ = historical_scope(args,user)
     headers = ['Activity','Campus / unit','Year','Activity type','Reported participations','Source document','Source page']
     values = [[r.title,campus_unit(r.campus.name if r.campus else None, r.unit_name),r.year_conducted or 'Unknown',r.activity_type or 'Not recorded',
@@ -86,20 +87,21 @@ def export_historical(format,args,user):
         from openpyxl.chart import BarChart, Reference
         book=Workbook(); sheet=book.active; sheet.title='Historical records'; sheet.append(headers)
         for row in values:
-            sheet.append([csv_safe(v) for v in row])
+            sheet.append(row)
         sheet.freeze_panes='A2'
-        for col in sheet.columns:
-            sheet.column_dimensions[col[0].column_letter].width=28
         summary=book.create_sheet('Campus comparison'); summary.append(['Campus / unit','Known reported participations','Records with missing counts'])
         for row in chart:
-            summary.append([csv_safe(row['name']),row['count'],row['missing']])
+            summary.append([row['name'],row['count'],row['missing']])
         if chart:
             graph=BarChart(); graph.title='Historical reported participations'; graph.add_data(Reference(summary,min_col=2,max_col=2,min_row=1,max_row=summary.max_row),titles_from_data=True)
             graph.set_categories(Reference(summary,min_col=1,min_row=2,max_row=summary.max_row)); summary.add_chart(graph,'E2')
-        notes=book.create_sheet('Scope'); notes.append([csv_safe(scope)]); notes.append(['Aggregate participations are not unique accounts. Missing counts remain unknown.'])
+        notes=book.create_sheet('Scope'); notes.append([scope]); notes.append(['Aggregate participations are not unique accounts. Missing counts remain unknown.'])
+        notes.append(['Historical records', len(values)])
+        notes.append(['Records with unknown participation', sum(row['missing'] for row in chart)])
+        format_workbook(book, 'Historical participation')
         book.save(output)
     else:
-        from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,Image
+        from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Image
         from reportlab.lib.pagesizes import A4,landscape
         from reportlab.lib.styles import getSampleStyleSheet
         from matplotlib.figure import Figure
@@ -112,9 +114,11 @@ def export_historical(format,args,user):
             ax.barh([r['name'] for r in known],[r['count'] for r in known],color='#00408b'); ax.set_xlabel('Known reported participations')
             image=io.BytesIO(); fig.savefig(image,format='png',dpi=100); image.seek(0)
             content.append(Image(image,width=650,height=min(260,max(140,len(known)*16))))
-        table=Table([[Paragraph(escape(str(v)),styles['Normal']) for v in row] for row in [headers,*values]],repeatRows=1,colWidths=[190,85,45,65,65,210,45])
-        table.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('BOTTOMPADDING',(0,0),(-1,-1),8)])); content.append(table)
-        SimpleDocTemplate(output,pagesize=landscape(A4),leftMargin=24,rightMargin=24).build(content)
+        content.append(report_table([headers, *values], [180, 110, 52, 90, 80, 185, 65]))
+        if not values:
+            content.append(Paragraph('No historical records match this scope.', styles['Normal']))
+        build_pdf(SimpleDocTemplate(output, pagesize=landscape(A4), topMargin=32, bottomMargin=45,
+                                    leftMargin=30, rightMargin=30), content)
     output.seek(0)
     return send_file(output,as_attachment=True,download_name='psu-historical.'+format,
         mimetype={'csv':'text/csv','xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','pdf':'application/pdf'}[format])

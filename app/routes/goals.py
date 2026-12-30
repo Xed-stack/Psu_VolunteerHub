@@ -197,14 +197,20 @@ def export_rows(rows, plan, filters, kind):
     data = [[row.get('start_date', ''), row.get('end_date', ''), row['code'], row['name'], '/'.join(row['plan_types']), row['program'],
              row['actual'] if row['verified'] else 'Not available', row['target'], row['unit'],
              row['rule_label'], row['responsible_office'], row['status'], row['source_document'], row['coverage_note'] or ''] for row in rows]
-    scope = f"{plan['scope']} targets; campus={plan['campus_id'] or 'university'}; year={plan['year']}; cutoff={plan['cutoff']}; filters={filters}"
+    campus = db.session.get(Campus, plan['campus_id']) if plan['campus_id'] else None
+    area = campus.name if campus else 'Unavailable campus' if plan['campus_id'] else 'University'
+    labels = {'q': 'Search', 'progress_status': 'Progress', 'baseline': 'Baseline'}
+    scope = ' · '.join([f"{plan['year']} · {area}", f"Cutoff: {plan['cutoff']}",
+                        f"Indicators: {len(data)}",
+                        *[f"{labels.get(key, key.capitalize())}: {value}"
+                          for key, value in filters.items() if value]])
     if kind == 'csv':
         stream = io.StringIO()
         writer = csv.writer(stream)
         writer.writerow(['Annual goal evidence', csv_safe(scope)])
         writer.writerow(columns)
         writer.writerows([[csv_safe(value) for value in record] for record in data])
-        body, mime = stream.getvalue(), 'text/csv'
+        body, mime = stream.getvalue().encode('utf-8-sig'), 'text/csv'
     else:
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
         from reportlab.lib.styles import getSampleStyleSheet
@@ -215,10 +221,14 @@ def export_rows(rows, plan, filters, kind):
         for record in data:
             story.extend([Spacer(1, 14), Paragraph(escape(str(record[2]) + ': ' + str(record[3])), styles['Heading2'])])
             for label, value in zip(columns, record):
-                story.append(Paragraph(escape(f'{label}: {value}'), styles['BodyText']))
+                if label in ('Code', 'Indicator'):
+                    continue
+                shown = 'Not recorded' if value is None or value == '' else value
+                story.append(Paragraph(f'<b>{escape(label)}:</b> {escape(str(shown))}', styles['BodyText']))
         if not data:
             story.append(Paragraph('No approved targets match these filters.', styles['BodyText']))
-        SimpleDocTemplate(buffer, pagesize=A4).build(story)
+        from app.services.report_layout import build_pdf
+        build_pdf(SimpleDocTemplate(buffer, pagesize=A4), story)
         body, mime = buffer.getvalue(), 'application/pdf'
     return Response(body, mimetype=mime, headers={'Content-Disposition': f'attachment; filename=annual-goals-{plan["year"]}.{kind}'})
 
