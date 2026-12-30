@@ -4,12 +4,59 @@
 
 ### Resume here
 
-The New_3 changes follow Director commit `a7e181d6` on `New-Flow`. Both live
-branches (`origin/New-Flow` and `thesis/New-Flow`) matched that base before
-publication. Deployment has not been verified. Preserve the unrelated local
-`AGENTS.md` edit. Batch 83 was skipped at the user's request.
+Railway production recovered on **`4f68a9ac`** on 31 December 2026 (PHT).
+The [live site](https://www.psuvolunteerhub.tech) runs on the
+`PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
+`arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
+verified at the recovery commit before this documentation update.
+Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
+user's request.
 
-### New_3.txt — Director and Coordinator tasks, Home and reports
+### Railway deployment and recovery
+
+Railway switched from `codex/ui-workflow-overhaul` to `New-Flow`.
+The New_3 release (`d6517b46`) failed to build because Docker excluded
+Vite and TypeScript inputs. Commit `abf82b1d` fixed the build context.
+Commit `4f68a9ac` restored `mysqlclient==2.2.4` in the Docker image and
+added a build-time import check. Railway deployment
+`044919c2-c069-4378-b929-13783db5bb33` passed its `/auth/login` health check,
+but the homepage returned HTTP 500 because `railway.hub_reports` was missing.
+Check the homepage and staff routes after each deployment.
+
+**Backup before migration.** The app's configured database host confirmed
+that the active MySQL service was `PSU Volunteer Hub Demo DB Copy`, schema
+`railway`. Railway volume backups were unavailable on this plan. A private
+single-transaction SQL dump covered all 46 original InnoDB tables.
+
+- Database volume path — `/var/lib/mysql/psu-pre-4f68a9ac-20261231/railway.sql`
+- Size and permissions — 1,088,325 bytes, mode `0600`
+- SHA-256 — `4258692c1d43d58a04970d1f0090caac82dee2d156c178ec642ac4b13114c449`
+
+The checksum matched before and after migration. The dump shares the live
+database volume. An independent off-site copy and restore test remain open.
+
+**Migrations.** The [Simple Hub migration](app/simple_hub_migration.py)
+created 23 tables with the current consolidated fields. The
+[external agency migration](app/external_agency_migration.py) added
+`agency_id`, `unaffiliated`, an index and a foreign key to `external_groups`.
+The `users.role` enum gained `admin` and its default became `volunteer`.
+No accounts were reassigned. All **6,173 original rows** matched across
+their original columns before and after migration. The final schema had
+69 tables, no missing model tables or columns, and zero pending changes
+in the five migration dry runs. No seed or reset was run.
+
+**Verification.** Both the custom domain and
+[Railway domain](https://psu-volunteer-hub.up.railway.app) returned HTTP 200
+for the homepage and sign-in page. Protected routes redirected anonymous
+visitors to sign-in. Inside the deployed app, 17 read-only checks passed
+for one Director and 17 for one Coordinator, covering Home, overview, all
+three task queues, reports, proposals, activities, calendar, notifications
+and workspace APIs. One other Director and eight other Coordinators reached
+the Terms gate. No terms were accepted on their behalf. Live password login
+and write workflows were not exercised. The temporary Railway SSH key was
+revoked and its local key pair deleted.
+
+### New_3.txt — Director and Coordinator tasks, Home and reports (`d6517b46`)
 
 Both roles now use **All open tasks**, **Waiting for others** and **Completed
 reviews**. Old My tasks links open All open tasks. Admin navigation is
