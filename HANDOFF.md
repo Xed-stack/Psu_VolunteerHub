@@ -1,15 +1,57 @@
 # PSU Volunteer Hub — Continuation Handoff
 
-## Current handoff, 29 December 2026
+## Current handoff, 30 December 2026
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`566aa4ca`**.
-The [Batch 82 usability report](docs/batch-82-usability.md) records the
-automated results. Sessions with older users and physical phone checks remain open.
-Deployment was not verified. The pre-existing local `AGENTS.md` edit is unrelated.
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`53d2e494`**
+after the Batch 84 push. Deployment was not verified. Leave the unrelated
+local `AGENTS.md` edit untouched. Batch 83 was skipped at the user's request.
 
-### Recommended next step — Batch 83 first-time user and physical phone checks
+### Recommended next step — Batch 85 download and print checks
+
+1. Use isolated demo accounts to download the same saved report as PDF,
+   Excel and CSV where available. Open the ZIP and compare its files with
+   that version. Check campus, period, filters, attendance and beneficiary
+   counts against the source. Include overlapping reports, zero counts,
+   missing values and a long narrative.
+2. Open the workbook and CSV in desktop Excel. Check Filipino names with
+   accents, dates, numeric values, filters and wrapped text. Preview and
+   print a short and a multi-page report on A4. Check repeated headings,
+   margins, page numbers and the final rows of each table.
+3. Check each role's existing download permissions, campus boundaries and
+   export history. Confirm official forms still match the approved originals.
+   Record any mismatch by role, format and report version using demo data.
+   Follow the [standing requirements](#standing-requirements-for-every-batch).
+
+### Batch 84 published — Downloadable reports (`53d2e494`)
+
+- **PDF and Excel.** [Shared formatting](app/services/report_layout.py)
+  adds PSU colors, wrapped tables, repeating headings and page numbers.
+  Workbooks include print settings, date formats, frozen panes and filters
+  on applicable sheets.
+- **Saved reports and ZIP packages.** [Report exports](app/services/hub_reports.py)
+  show expected and actual results, attendance, beneficiary counts, form
+  decisions, evidence names and source versions where recorded. Consolidated
+  activity lists count overlapping activities once. Missing counts remain
+  distinct from zero. Private file paths stay out of the reports.
+- **Activity, historical and annual goal reports.** Downloads identify the
+  reporting period and scope more clearly. Activity reports separate filtered
+  attendance from whole-activity targets. Annual plan results identify verified
+  actuals across units. Reviewed History CSV gives references, reviewers and
+  Philippine review times their own columns. Updated CSV exports use UTF-8
+  with a byte order mark for Excel.
+- **Verification.** 121 targeted tests passed, including the
+  [download regression tests](tests/test_downloads_batch84.py) and official
+  form checks. Generated PDF samples were visually reviewed. Desktop Excel
+  rendering and physical printing remain unverified. Official templates,
+  approval hierarchy, manuscript requirements, permissions, workflow and
+  audit history were preserved.
+
+### Deferred Batch 83 — First-time user and physical phone checks
+
+Resume only if requested. The [Batch 82 usability report](docs/batch-82-usability.md)
+records the automated results.
 
 1. Observe older first-time users attempting the six tasks with isolated demo
    accounts. Give each person a goal without naming the controls. Alternate
