@@ -4,13 +4,43 @@
 
 ### Resume here
 
-Railway production recovered on **`4f68a9ac`** on 31 December 2026 (PHT).
+Railway deployed the Analytics navigation fix **`d3bfaa79`** on 31 December 2026 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at the recovery commit before this documentation update.
+verified at the fix commit before this documentation update.
 Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
 user's request.
+
+### Analytics navigation (`d3bfaa79`)
+
+On `e5c034f3`, opening [Q4 2026 Analytics](https://www.psuvolunteerhub.tech/workspaces/reports?tab=analytics&year=2026&quarter=4)
+replaced the Reports links with a shorter list. Reports and Analytics now
+share [ReportSections](ui/shared/ReportSections.tsx). Both roles keep
+Reports, Analytics and Forms. Directors also keep Consolidation, with
+the selected year, quarter and campus preserved on the return to Reports.
+The [Analytics template](templates/workspaces/react_analytics.html) supplies
+the role-specific links while data loads. Links wrap on narrow screens.
+
+**Regression.** All 1,733 unique cases passed. The grouped run passed 1,717
+and skipped 16 opt-in cases. All 16 passed separately on a disposable
+loopback MariaDB instance, which was then shut down. TypeScript, the React
+production build and all three Chromium walkthroughs passed. The extended
+[role walkthrough](tests/qa_task_views.py) checks Overview, Comparisons,
+Needs Attention and Executive Brief at 1366px and 390px for both roles.
+It checks link order, the current section, 44px target height and page overflow.
+
+**Railway verification.** Deployment `5afc8103-08e9-4a42-b5e4-5c90775f2400`
+succeeded. Both production domains served the homepage and sign-in page,
+redirected anonymous Analytics requests to sign-in and served five JS/CSS
+files matching the tested build byte for byte. Inside the deployed app,
+read-only checks for one Director and one Coordinator passed for all four
+views, Forms, and the Reports and Analytics APIs. The Director could open
+Consolidation and return to Reports. The Coordinator received the expected
+HTTP 403 for Consolidation. An additional Director reached the Terms gate.
+No terms were accepted. Browser tests used local fixtures. Live password
+login and writes were untested. Temporary Railway SSH keys were revoked
+and local key pairs deleted.
 
 ### Railway deployment and recovery
 
