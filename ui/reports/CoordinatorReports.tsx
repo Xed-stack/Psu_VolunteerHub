@@ -1,3 +1,4 @@
+import { ReportSections } from '../shared/ReportSections';
 import { readableRequirement } from '../shared/evidenceLabels';
 import { focusStep } from '../shared/focusStep';
 import { correctionPresets, focusCorrection } from './correctionPresets';
@@ -576,8 +577,8 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
 
   return <div ref={root} className="cr-workspace" onSubmitCapture={submit} onInputCapture={markDirty} onChangeCapture={markDirty}>
     <header><p>{data.campus_name} · {year} reporting year</p><h1>Reports &amp; analytics</h1><p>Manage {data.campus_name} accomplishment reports, endorse versions, and inspect annual report history separately.</p></header>
-    <nav className="cr-tabs" aria-label="Report sections"><a href={backUrl} aria-current="page">Reports</a><a href={data.analytics_url}>Analytics</a>
-      {data.templates_url && <a href={data.templates_url}>Forms</a>}</nav>
+    <ReportSections className="cr-tabs" current="reports" reportsUrl={backUrl}
+      analyticsUrl={data.analytics_url} templatesUrl={data.templates_url} />
     {success && <div className="cr-notice is-ok" role="status">{success}</div>}
     {editable && report.scope === 'quarterly'
       ? <details className="cr-history cr-directory" key={`directory-${report.id}`}>

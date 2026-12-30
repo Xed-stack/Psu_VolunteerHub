@@ -1,5 +1,6 @@
 """Opt-in browser checks using an in-memory database and isolated sessions."""
 from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -8,6 +9,40 @@ from app.models.user import User
 from tests.qa_batch_80 import server
 from tests.test_consolidated_reports import app, make_event
 from tests.test_director_home import report
+
+
+def check_report_sections(page, server, role):
+    page.goto(server + '/workspaces/reports?tab=reports&year=2026&quarter=4')
+    sections = page.get_by_role('navigation', name='Report sections')
+    labels = ['Reports', 'Analytics']
+    if role == 'director':
+        labels.append('Consolidation')
+    labels.append('Forms')
+    links = sections.get_by_role('link')
+    expect(links).to_have_text(labels)
+    forms = sections.get_by_role('link', name='Forms')
+    forms_url = forms.get_attribute('href')
+    sections.get_by_role('link', name='Analytics').press('Enter')
+    views = page.get_by_role('navigation', name='Analytics views')
+    for view in ('Overview', 'Comparisons', 'Needs Attention', 'Executive Brief'):
+        if view != 'Overview':
+            views.get_by_role('link', name=view).click()
+        expect(views.locator('[aria-current="page"]')).to_have_text(view)
+        expect(page.get_by_role('status').filter(has_text='Loading')).to_have_count(0)
+        expect(page.get_by_role('alert')).to_have_count(0)
+        expect(sections.locator('[aria-current="page"]')).to_have_text('Analytics')
+        expect(links).to_have_text(labels)
+        expect(forms).to_have_attribute('href', forms_url)
+        expect(links).to_have_count(len(labels))
+        assert links.evaluate_all('(items) => items.every(a => a.getBoundingClientRect().height >= 44)')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if role == 'director':
+        sections.get_by_role('link', name='Consolidation').click()
+        query = parse_qs(urlsplit(page.url).query)
+        assert (query['tab'], query['year'], query['quarter']) == (['consolidation'], ['2026'], ['4'])
+    else:
+        forms.click()
+        expect(page).to_have_url(server + forms_url)
 
 
 def test_task_views(app, server):
@@ -38,6 +73,7 @@ def test_task_views(app, server):
                 page.goto(server + '/workspace/follow-up?period=all&year=2026')
                 expect(page.locator('.na-tabs a')).to_have_count(3)
                 expect(page.locator('.na-board')).not_to_contain_text('My tasks')
+                check_report_sections(page, server, role)
                 if role == 'director':
                     continue
                 page.goto(server + '/workspaces/reports?tab=reports&year=2026&quarter=4')
