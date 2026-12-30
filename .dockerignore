@@ -5,8 +5,13 @@
 !wsgi.py
 !package.json
 !package-lock.json
+!vite.config.mts
+!tsconfig.json
 !ui/
 !ui/app.css
+!ui/**/*.tsx
+!ui/**/*.ts
+!ui/**/*.css
 !app/
 !app/**
 !templates/
