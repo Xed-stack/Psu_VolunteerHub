@@ -14,12 +14,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 APP_ENV=production \
     PRIVATE_UPLOAD_FOLDER=/data/private
 WORKDIR /app
 
-# mysqlclient is already part of the project's pinned dependencies.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential pkg-config default-libmysqlclient-dev \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt mysqlclient==2.2.4 \
+    && python -c "import MySQLdb"
 
 # Explicit allowlist: no dumps, local uploads, .env, Git history or QA artifacts.
 COPY app ./app
