@@ -1,26 +1,118 @@
 # PSU Volunteer Hub — Continuation Handoff
 
-## Current handoff, 30 December 2026
+## Current handoff, 31 December 2026
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`b7314702`**
-after the Batch 85 push. Deployment was not verified. Leave the unrelated
-local `AGENTS.md` edit untouched. Batch 83 was skipped at the user's request.
+The New_3 changes follow Director commit `a7e181d6` on `New-Flow`. Both live
+branches (`origin/New-Flow` and `thesis/New-Flow`) matched that base before
+publication. Deployment has not been verified. Preserve the unrelated local
+`AGENTS.md` edit. Batch 83 was skipped at the user's request.
 
-### Recommended next step — Batch 86 regression and export history review
+### New_3.txt — Director and Coordinator tasks, Home and reports
 
-1. Run the full regression suite with isolated test data. Review the 13
-   warnings from the Batch 85 workflow and form checks. Record any failures
-   separately from warnings and rerun affected tests after fixes.
-2. Check consolidated download history against the manuscript and existing
-   audit requirements. Individual report downloads record the Director and
-   format. Consolidated downloads do not create individual `ReportExport`
-   entries. Check for other audit records before proposing any change.
-3. Extend digital A4 checks to wider operational and historical workbooks.
-   Check repeated identifiers, dates, totals and final rows across page breaks.
-   Keep print verification digital only, as requested.
-   Follow the [standing requirements](#standing-requirements-for-every-batch).
+Both roles now use **All open tasks**, **Waiting for others** and **Completed
+reviews**. Old My tasks links open All open tasks. Admin navigation is
+unchanged. The [queue service](app/services/task_queue.py) reads existing
+notifications, evidence and workflow records. No database migration or
+historical backfill was added.
+
+- A Director's notification leaves open tasks when sent. A matching campus
+  Coordinator's individual or bulk mail read completes a notification-only
+  reminder. The displayed timestamp is the send time. Mail does not record
+  a read time. Reading a reminder leaves the underlying campus work intact.
+- Explicit requests for plans or evidence in review storage wait for an
+  update or completion. Changed evidence can create new work. A saved
+  assessment remains editable until a decision. The Coordinator completion
+  form now submits the current review version after a Director follow-up.
+- Returned masterlists and reports wait for a released revision. A private
+  correction draft does not count as a response. Coordinator handoffs track
+  department revisions, Director decisions and replacement documents.
+  Completed rows reflect current records alongside saved review history.
+  They are not a separate audit log.
+- Both Home tables use the existing task timestamps for **Date issued**
+  between Status and Action. The header toggles newest and oldest, defaults
+  to newest and shows a direction arrow. Dates use a four-digit year
+  (Dec-30-2026). Generated tasks use the relevant activity date or end time.
+- In [Coordinator reports](ui/reports/CoordinatorReports.tsx), missing
+  attendance or documents and earlier reports start collapsed. The missing
+  activity count appears in a red circle. The cards wrap into a single
+  column on narrow screens.
+
+**Regression results, 31 December.** All 1,733 unique pytest cases passed
+across the grouped run and reruns. The initial run had 1,715 passes, 16
+opt-in skips and two failures. All 16 skipped cases passed on a disposable
+loopback MariaDB instance, which was shut down. The 33 overview and reminder
+checks and seven approval checks passed after these fixes.
+
+- Keep summary rows without evidence in the Director overview count. There
+  is insufficient information to match those rows to a reminder.
+- The shared approval test now checks the requested JSON success response
+  and still verifies the exact proposal revisions and final confirmation.
+
+The React build and all three additional Chromium cases passed. The
+[task walkthrough](tests/qa_task_views.py) checks both roles at 1366px and
+390px. Both [Batch 80 paths](tests/qa_batch_80.py) now accept the Director
+confirmation prompt, check the finalized status and open the missing
+activities section before selecting a record. The [handoff tests](tests/test_task_handoffs.py)
+cover campus boundaries and responses.
+
+The existing Matplotlib and pyparsing deprecation warnings repeated across
+processes. `pip check` passed. Dependencies were unchanged.
+
+### Remaining follow-up — verify Director masterlist review in the browser
+
+Use isolated records on desktop and mobile. Check keyboard focus, validation,
+unsaved changes and these two cases before changing the workflow.
+
+1. Return an endorsed masterlist, then refresh the same URL. The
+   [Director view](ui/proposals/DirectorApproval.tsx) shows the correction
+   note from local state. The [workspace API](app/routes/api_v1_proposals.py)
+   only lists endorsed and confirmed records for Directors, so reopening the
+   returned record yields 404. Check how Directors should revisit the decision
+   while keeping the Coordinator's new draft private.
+2. Filter a list with several eligible revisions and choose “Select eligible”.
+   The selection includes eligible rows hidden by the filter. Verify the
+   selection count and review every revision in the shared proof dialog
+   before saving. Confirm the intended selection scope.
+
+Follow the [standing requirements](#standing-requirements-for-every-batch).
+
+### Director masterlist review (`a7e181d6`)
+
+Directors can search revisions, inspect proposal files, track proof coverage
+and apply one document to several revisions. Saving proof alone leaves the
+masterlist endorsed. A single uncovered proposal can offer a combined save
+and approval action. Returning a list requires a correction note.
+[Review routes](app/routes/simple_hub.py) now support JSON responses and
+record proof against the masterlist version as well as individual proposals.
+Decision history is scoped to the selected version.
+
+The [Director tests](tests/test_director_masterlist_review.py) cover missing
+proof, separate save and confirmation, history, invalid return notes and
+repeat decisions. They do not exercise browser interaction.
+
+At `a7e181d6`, 27 focused tests passed across Director masterlist review,
+consolidated workflow, export history, Coordinator activities and report
+journeys. The full suite and browser checks were not rerun for this review.
+
+### Batch 86 regression and export history (`379b7db1`)
+
+The [Batch 86 report](docs/batch-86-regression.md) records 1,721 unique
+passes across grouped runs and reruns, including 16 isolated MariaDB cases.
+This predates the Director changes. Two Coordinator tests now request the
+year of the edited activity. Production date filters stayed unchanged.
+The 13 warnings came from Matplotlib calling deprecated pyparsing APIs.
+Check compatibility separately before upgrading dependencies.
+
+Excel chart labels, legends and line rendering were corrected. Digital A4
+checks covered 24 pages across activity, historical participation and annual
+plan workbooks. Keep print checks digital only.
+
+Individual downloads create a `ReportExport`. Consolidated saves and
+endorsements have workflow records, but package downloads leave no record
+of who downloaded them or when. Confirm PSU needs a package download event
+before changing audit behavior. Do not attribute it to individual campuses.
 
 ### Batch 85 published — Download and print verification (`b7314702`)
 

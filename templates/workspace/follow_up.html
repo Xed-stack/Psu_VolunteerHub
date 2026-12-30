@@ -13,7 +13,9 @@
       <p class="na-eyebrow"><span>{{ na_scope }} · {{ current_user.role|capitalize }}</span></p>
       <h1>Tasks and reviews</h1>
     </div>
-    <a class="workflow-primary" href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}">My tasks ({{ na_your_action }})</a>
+    {% if current_user.role == 'admin' %}
+      <a class="workflow-primary" href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}">My tasks ({{ na_your_action }})</a>
+    {% endif %}
     <a class="na-button" href="{{ url_for('workspace.overview') }}">← Back to Overview</a>
   </header>
 
@@ -24,7 +26,9 @@
     <div class="na-card-head"><h2 id="na-queue-title">{{ 'My tasks' if queue_tab=='your_action' else 'Waiting for others' if queue_tab=='waiting' else 'Completed reviews' if queue_tab=='reviewed' else 'All open tasks' }}</h2></div>
     <nav class="na-tabs" aria-label="Queue views">
       <a href="{{ query_url(remove=['queue_tab','review_tab'],page=1) }}" {{ 'aria-current=page' if queue_tab=='active' }}>All open tasks <span>{{ queue_counts.active }}</span></a>
-      <a href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}" {{ 'aria-current=page' if queue_tab=='your_action' }}>My tasks <span>{{ na_your_action }}</span></a>
+      {% if current_user.role == 'admin' %}
+        <a href="{{ query_url(remove=['review_tab'],queue_tab='your_action',page=1) }}" {{ 'aria-current=page' if queue_tab=='your_action' }}>My tasks <span>{{ na_your_action }}</span></a>
+      {% endif %}
       <a href="{{ query_url(remove=['review_tab'],queue_tab='waiting',page=1) }}" {{ 'aria-current=page' if queue_tab=='waiting' }}>Waiting for others <span>{{ na_waiting }}</span></a>
       <a href="{{ query_url(remove=['queue_tab'],review_tab='reviewed',page=1) }}" {{ 'aria-current=page' if queue_tab=='reviewed' }}>Completed reviews <span>{{ reviewed_count if reviewed_count is not none else 0 }}</span></a>
     </nav>
@@ -67,8 +71,8 @@
             {% elif item.event %}{{ item.event.date.strftime('%d %b %Y') if item.event.date else 'Not recorded' }}
             {% else %}{{ item.date_label|default(scope) }}{% endif %}
           </td>
-          <td>{{ item.actor|default('Reviewed') if queue_tab=='reviewed' else 'Director' if current_user.role=='director' and queue_tab!='waiting' else 'Coordinator' if item.has_coordinator else 'Director' }}</td>
-          <td>{% if item.url %}<a class="na-action" href="{{ item.url }}">{{ item.action_label if item.action_label and item.action_label != 'Inspect' else 'Review finding' if item.action_label == 'Inspect' else item.action or 'Open record' }}</a>{% else %}Returned to campus{% endif %}
+          <td>{{ item.actor or ('Reviewed' if queue_tab=='reviewed' else 'Director' if current_user.role=='director' and queue_tab!='waiting' else 'Coordinator' if item.has_coordinator else 'Director') }}</td>
+          <td>{% if item.url %}<a class="na-action" href="{{ item.url }}">{{ item.action_label if item.action_label and item.action_label != 'Inspect' else 'Review finding' if item.action_label == 'Inspect' else item.action or 'Open record' }}</a>{% else %}{{ item.action_label or 'Returned to campus' }}{% endif %}
           {% if current_user.role == 'director' and item.code == 'record_attendance' and queue_tab != 'reviewed' and item.event %}
             {% if reviews_ready and item.token is defined %}
               {{ reminder(item) }}

@@ -68,7 +68,7 @@ def reviewed_rows(query, actions, year, offset, limit):
         results.append(dict(code=ref, title=action.action, campus_name=row.campus,
             phase='annual', stage_label='Campus masterlist' if row.kind == 'masterlist' else 'Proposal',
             date_label=review_pht(row.at), actor=actor,
-            action_label='View masterlist' if row.kind == 'masterlist' else 'View proposal',
+            action_label=('View masterlist' if row.kind == 'masterlist' else 'View proposal') if visible else 'Returned to campus',
             url=url_for('workspaces.annual', tab=row.kind, year=year, record=row.record_id) if visible else None))
     return results
 
@@ -77,6 +77,8 @@ def queue_view(args):
     data=service.canonical(args)
     tab=args.get('review_tab','reviewed' if current_user.role=='coordinator' else 'active')
     queue_tab = 'reviewed' if tab == 'reviewed' else args.get('queue_tab', 'active')
+    if queue_tab == 'your_action' and current_user.role in ('director', 'coordinator'):
+        queue_tab = 'active'
     if queue_tab not in ('active', 'your_action', 'waiting', 'reviewed'):
         abort(400, description='Choose a listed queue view.')
     group=args.get('review_group','')
@@ -87,6 +89,8 @@ def queue_view(args):
     page=args.get('page',1,type=int)
     if page is None or page<1:abort(400)
     director=current_user.role=='director'
+    from app.services import task_queue
+    handoffs, completed = task_queue.handoffs(data)
     action_count=0
     page_size=5 if current_user.role in ('director','coordinator') else 25
     presentation={}
@@ -95,10 +99,15 @@ def queue_view(args):
         history=service.history_query(data)
         actions=service.proposal_history(data)
         action_count=actions.count()
-        waiting = [row for row in active_rows if row['status'] == 'follow_up_sent']
-        pending = [row for row in active_rows if row['status'] != 'follow_up_sent']
+        pending, waiting, acknowledged = task_queue.reminders(data, active_rows, True)
+        completed.extend(acknowledged)
+        for row in handoffs:
+            row.update(snapshot=dict(code=row['code'], campus=row['campus_name'], title=row['title'],
+                                     scope=str(data['year']), evidence=row['stage_label']),
+                       status='waiting', can_follow_up=False, changed=False, detected=False)
+        waiting.extend(handoffs)
         active_rows = waiting if queue_tab == 'waiting' else pending
-        presentation['tab_counts']=dict(active=len(pending),reviewed=history.count()+action_count)
+        presentation['tab_counts']=dict(active=len(pending),reviewed=history.count()+action_count+len(completed))
         queue_counts = dict(active=len(pending), your_action=len(pending), waiting=len(waiting))
         if tab=='active':
             presentation['category_counts']={key:sum(row['group']==key for row in active_rows) for key in service.GROUPS}
@@ -127,20 +136,29 @@ def queue_view(args):
     else:
         query=service.history_query(data)
         if not director:
-            presentation['tab_counts']={'reviewed':query.count()}
+            presentation['tab_counts']={'reviewed':query.count()+len(completed)}
             presentation['category_counts']={key:query.filter(FindingReview.finding_type.in_(codes)).count() for key,(_,codes) in service.GROUPS.items()}
+        for row in completed:
+            row['group'] = row.get('group') or service.group_for(row['code'])
+            presentation['category_counts'][row['group']] += 1
+        completed = [row for row in completed if (not group or row['group'] == group) and (not code or row['code'] == code)]
         if group:query=query.filter(FindingReview.finding_type.in_(service.GROUPS[group][1]))
         if code:query=query.filter(FindingReview.finding_type==code)
         include_actions=action_count > 0 and not code and group in ('','annual')
-        total=query.count()+(action_count if include_actions else 0)
+        total=len(completed)+query.count()+(action_count if include_actions else 0)
         pages=max(1,(total+page_size-1)//page_size);page=min(page,pages)
         ordered=query.order_by(FindingReviewEvent.created_at.desc(),FindingReviewEvent.id.desc())
-        items=(reviewed_rows(query, actions, data['year'], (page-1)*page_size, page_size)
-               if include_actions else ordered.offset((page-1)*page_size).limit(page_size).all())
+        offset = (page-1)*page_size
+        items = completed[offset:offset+page_size]
+        offset = max(0, offset-len(completed))
+        limit = page_size-len(items)
+        if limit:
+            items.extend(reviewed_rows(query, actions, data['year'], offset, limit)
+                         if include_actions else ordered.offset(offset).limit(limit).all())
         if director:
             presentation['reminder_count']=0
             if args.get('export'):
-                export_items=reviewed_rows(query, actions, data['year'], 0, total) if include_actions else ordered.all()
+                export_items=completed + (reviewed_rows(query, actions, data['year'], 0, total) if include_actions else ordered.all())
     if director and args.get('export'):
         if args['export']!='csv':abort(400,description='Choose CSV for finding exports.')
         stream=io.StringIO()
@@ -165,15 +183,16 @@ def queue_view(args):
     if current_user.role in ('director', 'coordinator'):
         if not director:
             active_generated = service.generated(data)
-            closed_keys = {row.finding_key for row in FindingReview.query.filter_by(status='closed', campus_id=current_user.campus_id).all()}
-            active_generated = [row for row in active_generated if row['key'] not in closed_keys]
-            queue_counts = dict(active=len(active_generated), your_action=len(active_generated), waiting=0)
+            closed = {(row.finding_key, row.fingerprint) for row in FindingReview.query.filter_by(
+                status='closed', campus_id=current_user.campus_id)}
+            count = sum((row['key'], row['fingerprint']) not in closed for row in active_generated)
+            queue_counts = dict(active=count, your_action=count, waiting=len(handoffs))
         from app.services.activity_workflow import local_now
         now = local_now()
         events = {row['event'].id: row['event'] for row in data['rows']}
         normalized = []
         for row in items:
-            if tab=='reviewed' and isinstance(row,dict):
+            if isinstance(row, dict) and 'stage_label' in row:
                 normalized.append(row)
                 continue
             snap = row['snapshot'] if tab == 'active' else row.content['snapshot']

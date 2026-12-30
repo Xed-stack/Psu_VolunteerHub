@@ -83,9 +83,9 @@ def test_coordinator_action_tabs_filter_and_highlight(client, app, actors):
     sign_in(client, actors)
     response, data = screen(client, app, '/workspace/follow-up?period=all&queue_tab=your_action')
     tabs = parse_html(response.text).one('nav', **{'class': 'na-tabs'}).all('a')
-    assert len(tabs) == 4
-    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('My tasks')
-    assert data['total'] == data['queue_counts']['your_action']
+    assert len(tabs) == 3
+    assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('All open tasks')
+    assert data['total'] == data['queue_counts']['active']
     response, data = screen(client, app, '/workspace/follow-up?period=all&queue_tab=waiting')
     tabs = parse_html(response.text).one('nav', **{'class': 'na-tabs'}).all('a')
     assert [tab.text for tab in tabs if tab.attrs.get('aria-current') == 'page'][0].startswith('Waiting for others')

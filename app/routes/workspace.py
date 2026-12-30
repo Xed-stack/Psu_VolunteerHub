@@ -1132,6 +1132,11 @@ def overview():
     reviews_ready = finding_reviews.available()
     review_data = finding_reviews.canonical(request.args) if reviews_ready and current_user.role=='director' and any(request.args.get(k) for k in ('sex','affiliation','college_affiliation','attention')) else data
     review_summary = finding_reviews.summary(review_data) if reviews_ready and current_user.role=='director' else None
+    if not reviews_ready and current_user.role == 'director':
+        from app.services.task_queue import reminders
+        findings, _, _ = reminders(data, findings, False)
+    if reviews_ready and current_user.role == 'coordinator':
+        findings = coordinator_findings(data, findings)
     attention_summary=review_summary or dict(total=len(findings),follow_up_sent=0,
         groups=[dict(key=key,label=label,total=sum(f['code'] in codes for f in findings))
                 for key,(label,codes) in finding_reviews.GROUPS.items()])
@@ -1195,37 +1200,17 @@ def finding_advice():
                            advice=advice.get(code, 'Review the evidence with the campus Coordinator.'), **data)
 
 
-def _sent_guidance(items, data):
-    """Match reminders to current evidence when review storage is disabled."""
-    from app.models.notification import Notification, matches_guidance_evidence
-    campuses = {item['campus'].id for item in items if item['campus']}
-    event_ids = {item['event'].id for item in items if item['event']}
-    notes = db.session.query(Notification.message).join(User, User.id == Notification.user_id).filter(
-        Notification.notification_type == 'campus_guidance', User.role == 'coordinator',
-        or_(Notification.related_event_id.is_(None), Notification.related_event_id.in_(event_ids)),
-        User.campus_id.in_(campuses)).order_by(Notification.id.desc())
-    sent = {}
-    for message, in notes:
-        try:
-            payload = json.loads(message)
-            identity = payload['identity']
-            if payload['version'] != 1 or identity['goal_year'] != data['year']:
-                continue
-            if identity['rule'] == 'no_activities':
-                scope = identity['scope']
-                if (scope.get('start_date') != [str(data['start'])] or
-                        scope.get('end_date') != [str(data['end'])]):
-                    continue
-            key = (identity['campus_id'], identity['rule'], identity.get('event_id'))
-            if isinstance(payload['text'], str):
-                sent.setdefault(key, payload)
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
-    for item in items:
-        key = (item['campus'].id if item['campus'] else None, item['code'],
-               item['event'].id if item['event'] else None)
-        item['sent'] = (key in sent if item['code'] == 'no_activities' else
-                        matches_guidance_evidence(sent.get(key, {}), item['evidence']))
+def coordinator_findings(data, items):
+    from app.services import finding_reviews
+    from app.models.finding_review import FindingReview
+    saved = {row.finding_key: row for row in FindingReview.query.filter_by(campus_id=current_user.campus_id)}
+    current = []
+    for item, entry in zip(items, finding_reviews.generated(data)):
+        built = finding_reviews.item_for(entry, saved.get(entry['key']))
+        if built['status'] != 'closed':
+            item.update({k: built[k] for k in ('key', 'token', 'revision', 'version')})
+            current.append(item)
+    return current
 
 
 @workspace_bp.route('/follow-up')
@@ -1245,6 +1230,8 @@ def follow_up():
     if len(request.args.getlist('review_group'))>1 or review_group not in ('',*finding_reviews.GROUPS):
         abort(400,description='Choose a listed review category.')
     queue_tab = 'reviewed' if request.args.get('review_tab') == 'reviewed' else request.args.get('queue_tab', 'active')
+    if queue_tab == 'your_action' and current_user.role in ('director', 'coordinator'):
+        queue_tab = 'active'
     if queue_tab not in ('active', 'your_action', 'waiting', 'reviewed'):
         abort(400, description='Choose a listed queue view.')
     data = report_data()
@@ -1253,17 +1240,12 @@ def follow_up():
     if current_user.role == 'director':
         actions = finding_reviews.proposal_history(data)
         reviewed_count = actions.count()
+    from app.services import task_queue
+    waiting, completed = task_queue.handoffs(data)
     now = data['now']
     items = follow_up_items(data)
     if finding_reviews.available() and current_user.role=='coordinator':
-        from app.models.finding_review import FindingReview
-        for item, entry in zip(items, finding_reviews.generated(data)):
-            built=finding_reviews.item_for(entry)
-            item['key']=built['key']; item['token']=built['token']
-            item['revision']=built['revision']; item['version']=built['version']
-        closed={row.finding_key for row in FindingReview.query.filter_by(
-            status='closed',campus_id=current_user.campus_id).all()}
-        items=[item for item in items if item.get('key') not in closed]
+        items = coordinator_findings(data, items)
     for item in items:
         code = item['code']
         event = item.get('event')
@@ -1276,28 +1258,28 @@ def follow_up():
         else:
             item['phase'] = 'current'
     if current_user.role == 'director':
-        _sent_guidance(items, data)
-        waiting = [item for item in items if item['sent']]
-        pending = [item for item in items if not item['sent']]
-        items = waiting if queue_tab == 'waiting' else pending
-        queue_counts = dict(active=len(pending), your_action=sum(bool(i['has_coordinator']) for i in pending),
-                            waiting=len(waiting))
-    else:
-        queue_counts = dict(active=len(items), your_action=sum(bool(i['has_coordinator']) for i in items),
-                            waiting=sum(not i['has_coordinator'] for i in items))
-    category_counts = {key: sum(item['code'] in codes for item in items) for key, (_, codes) in finding_reviews.GROUPS.items()}
+        items, reminders, acknowledged = task_queue.reminders(data, items, False)
+        waiting.extend(reminders)
+        completed.extend(acknowledged)
+    elif current_user.role == 'admin':
+        waiting = [item for item in items if not item['has_coordinator']]
+    reviewed_count = (reviewed_count or 0) + len(completed)
+    queue_counts = dict(active=len(items), your_action=sum(bool(i['has_coordinator']) for i in items),
+                        waiting=len(waiting))
+    if queue_tab == 'waiting':
+        items = waiting
+    elif queue_tab == 'reviewed':
+        items = completed
+    elif queue_tab == 'your_action':
+        items = [item for item in items if item['has_coordinator']]
+    category_counts = {key: sum(item.get('group') == key or item['code'] in codes for item in items)
+                       for key, (_, codes) in finding_reviews.GROUPS.items()}
     if finding_type:
         items = [item for item in items if item['code'] == finding_type]
     if review_group:
-        items = [item for item in items if item['code'] in finding_reviews.GROUPS[review_group][1]]
-    if queue_tab == 'your_action':
-        items = [item for item in items if item['has_coordinator']]
-    elif queue_tab == 'waiting' and current_user.role != 'director':
-        items = [item for item in items if not item['has_coordinator']]
-    elif queue_tab == 'reviewed':
-        items = []
+        items = [item for item in items if item.get('group') == review_group or item['code'] in finding_reviews.GROUPS[review_group][1]]
     if request.args.get('sort') in ('newest', 'oldest'):
-        items.sort(key=lambda item: item['event'].date if item['event'] else datetime(data['year'], 1, 1),
+        items.sort(key=lambda item: item['event'].date if item.get('event') else datetime(data['year'], 1, 1),
                    reverse=request.args['sort'] == 'newest')
     # The queue is bounded in the UI even when the report scope spans many years.
     page = request.args.get('page',1,type=int)
@@ -1307,17 +1289,19 @@ def follow_up():
               'past':sum(1 for i in items if i['phase']=='past'),
               'annual':sum(1 for i in items if i['phase']=='annual')}
     show_actions = queue_tab == 'reviewed' and current_user.role == 'director'
+    total = len(items)
     if show_actions:
-        category_counts = {key: reviewed_count if key == 'annual' else 0 for key in category_counts}
-    total = (reviewed_count if show_actions and not finding_type and review_group in ('', 'annual')
-             else len(items))
-    pages = max(1,(total+4)//5)
-    if page > pages:
-        page = pages
-    page_items = items[(page-1)*5:page*5]
-    if show_actions and total:
+        action_count = reviewed_count - len(completed)
+        category_counts['annual'] += action_count
+        if not finding_type and review_group in ('', 'annual'):
+            total += action_count
+    pages = max(1, (total + 4) // 5)
+    page = min(page, pages)
+    offset = (page - 1) * 5
+    page_items = items[offset:offset + 5]
+    if show_actions and total > len(items) and len(page_items) < 5:
         from app.routes.finding_reviews import reviewed_rows
-        page_items = reviewed_rows(None, actions, data['year'], (page-1)*5, 5)
+        page_items.extend(reviewed_rows(None, actions, data['year'], max(0, offset - len(items)), 5 - len(page_items)))
     first_row = (page-1)*5+1 if total else 0
     last_row = min(page*5,total)
     return render_template('workspace/follow_up.html', **data, items=page_items,

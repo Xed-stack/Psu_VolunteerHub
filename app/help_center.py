@@ -165,7 +165,7 @@ TOPICS = [
         'AOP achievement retains its reporting-year scope. Open campus details, Reports, or Tasks and reviews for the source records.'
     ],('overview','reports','follow-up'),('reports','annual-plans'),keywords='KPI metrics accounts attendance comparisons findings'),
     topic('finding-reviews','Finding Reviews and Completed Assessments','Record decisions without rewriting source evidence.','Reports and Annual Plans',STAFF,[
-        'Directors can open Tasks and reviews, then choose My tasks or Completed reviews. Generated findings remain Needs Review until a Director records an assessment or follow-up.',
+        'Directors can open Tasks and reviews, then choose All open tasks, Waiting for others or Completed reviews. Generated findings remain Needs Review until a Director records an assessment or follow-up.',
         'Open Review to compare whole-activity or annual evidence. Participant filters in Reports do not create separate assessments. System-default absence is derived and remains distinct from recorded absence.',
         'Save Assessment retains active status. Notify Coordinator, Request Plan, Request Activity Plan, or Request Evidence appears only when the current finding supports corrective action. Follow-up Sent means a notification was created, not that it was read.',
         'Mark Reviewed and Close requires an assessment and closure reason. Closing never edits attendance, targets, annual evidence, or historical report totals. Completed assessments remain in Reviewed; a Director can explicitly reopen with a reason.',
@@ -192,7 +192,7 @@ TOPICS = [
     ],('annual-plans','aop'),('reports','saved-drafts'),keywords='AOP commitment period start end completed activities'),
     topic('follow-up','How to check tasks and reviews','Use evidence and the relevant next action.','Reports and Annual Plans',STAFF,[
         'Open Tasks and reviews to review findings with their campus, period, and supporting records.',
-        'Choose My tasks to see what you need to do. Waiting for others shows work assigned to someone else.',
+        'Choose All open tasks to see what you need to do. Waiting for others shows work assigned to someone else.',
         'While attendance is open, use Record attendance. After it closes, use reports and printed corrections.',
         'Activity times are shown in Philippine time. Use Review Category to filter findings. Directors can use Remind Coordinator for ongoing attendance findings; equivalent unread reminders are not resent. The finding title opens its assessment and history when review management is enabled.',
         'Check the underlying evidence before taking action; an alert does not make missing evidence a verified result.'

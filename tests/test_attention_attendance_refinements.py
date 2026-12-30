@@ -104,6 +104,14 @@ def test_annual_reminder_moves_only_that_campus_to_waiting(client, app, actors, 
     assert len(active(client, app, 'no_targets', queue_tab='waiting', **scope)) == 1
     assert active(client, app, 'no_targets', campus_id=2, year=year)
     assert active(client, app, 'no_targets', campus_id=1, year=year + 1)
+    sign_in(client, actors)
+    client.post('/notifications/read-all')
+    sign_in(client, actors, 'director')
+    if enabled:
+        # Request Plan requires the plan or an explicit completion.
+        assert active(client, app, 'no_targets', queue_tab='waiting', **scope)
+    else:
+        assert active(client, app, 'no_targets', review_tab='reviewed', **scope)
 
 
 def test_schedule_reminder_stays_in_its_reporting_period(client, app, actors):
@@ -273,3 +281,43 @@ def test_reminder_csrf_and_role_checks(client,app,actors,ongoing,enabled):
 def test_queue_return_rejects_unrelated_destinations(client,app,value):
     from app.ui import follow_up_return
     with app.test_request_context():assert follow_up_return(value) is None
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+@pytest.mark.parametrize('bulk', [False, True])
+def test_coordinator_read_finishes_only_the_director_reminder(client, app, actors, ongoing, enabled, bulk):
+    app.config['FINDING_REVIEWS_ENABLED'] = enabled
+    sign_in(client, actors, 'director')
+    form = reminder_form(client)
+    assert client.post(form.attrs['action'], data=MultiDict(form_values(form))).status_code == 302
+    note = Notification.query.filter_by(notification_type='campus_guidance').one()
+    path = f'/notifications/{note.id}/read'
+    sign_in(client, actors, 'other')
+    client.post(path)
+    assert not note.is_read
+    sign_in(client, actors)
+    assert client.post('/notifications/read-all' if bulk else path).status_code == 302
+    assert active(client, app, 'record_attendance')
+    sign_in(client, actors, 'director')
+    assert not active(client, app, 'record_attendance')
+    assert not active(client, app, 'record_attendance', queue_tab='waiting')
+    rows = active(client, app, 'record_attendance', review_tab='reviewed')
+    assert len(rows) == 1 and rows[0]['stage_label'] == 'Reminder read'
+    assert not FindingReviewEvent.query.filter_by(action='closed').count()
+
+
+def test_coordinator_can_complete_a_director_followup(client, app, actors, ongoing):
+    app.config['FINDING_REVIEWS_ENABLED'] = True
+    sign_in(client, actors, 'director')
+    form = reminder_form(client)
+    client.post(form.attrs['action'], data=MultiDict(form_values(form)))
+    sign_in(client, actors)
+    item = active(client, app, 'record_attendance')[0]
+    values = {key: item[key] for key in ('key', 'token', 'revision', 'version')}
+    values.update(assessment='The campus has responded.', closure_reason='follow_up_no_longer_required')
+    assert client.post('/workspace/finding-reviews/complete', data=values).status_code == 302
+    assert FindingReview.query.one().status == 'closed'
+    for role in ('coordinator', 'director'):
+        sign_in(client, actors, role)
+        assert not active(client, app, 'record_attendance', queue_tab='waiting')
+        assert len(active(client, app, 'record_attendance', review_tab='reviewed')) == 1

@@ -189,3 +189,10 @@
 .dh-table tbody tr { cursor: pointer; }
 .dh-table tbody tr:hover, .dh-table tbody tr:focus-within { background: #eff6ff; }
 .dh-campus-summary { cursor: auto; }
+
+.ch-table .issued { white-space: nowrap; font-variant-numeric: tabular-nums; width: 1%; }
+.ch-table th.issued { padding-block: 0; }
+.ch-table .issued a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: #00408b; text-decoration: underline; text-underline-offset: 3px; }
+.ch-table .issued a:focus-visible { outline: 3px solid #00408b; outline-offset: 1px; }
+.ch-table .issued span { font-size: 18px; }
+:is(.director-home .dh-table, .coordinator-home .co-home-table) .ch-table { min-width: 840px; }

@@ -111,8 +111,10 @@ def run_journeys(app, server, via_listing, monkeypatch, audit=None, cover_format
             audit.field(director, director.locator('[name=supporting_document]'), 'Approval PDF')
         director.locator('[name=supporting_document]').set_input_files(
             dict(name='approval.pdf', mimeType='application/pdf', buffer=pdf.getvalue()))
+        director.once('dialog', lambda dialog: dialog.accept())
         tap(director, 'Save document and approve masterlist')
-        expect(director.get_by_text('Approved by Director', exact=True).first).to_be_visible()
+        expect(director.locator('header .pill.good')).to_contain_text('Approved')
+        expect(director.get_by_text('Finalized and read-only', exact=True)).to_be_visible()
         db.session.expire_all()
         assert masterlist.status == 'confirmed'
         approval = ApprovalRecord.query.filter_by(masterlist_id=masterlist.id, proposal_id=proposal_id).one()
@@ -287,6 +289,7 @@ def check_reporting(app, page, server, pdf, monkeypatch):
         monkeypatch.setattr(module + '.local_now', lambda: datetime(2026, 11, 11, 18))
     activity = make_event(app, 'Coastal workshop', attendance=False, evidence=False)
     page.goto(server + '/workspaces/reports?tab=reports&year=2026&quarter=4', wait_until='networkidle')
+    page.locator('.cr-incomplete summary').click()
     page.locator(f'.cr-incomplete a[href*="detail=attendance"][href*="record={activity.id}"]').click()
     expect(page.locator('.attendance-tools select').nth(1)).to_have_value('unmarked')
     page.locator('button[data-mark=present]').first.press('Enter')

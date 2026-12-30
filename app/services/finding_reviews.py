@@ -180,8 +180,9 @@ def active_items(data):
 
 
 def summary(data):
-    items=active_items(data)
-    return dict(total=len(items),follow_up_sent=sum(i['status']=='follow_up_sent' for i in items),
+    from app.services.task_queue import reminders
+    items, waiting, _ = reminders(data, active_items(data), True)
+    return dict(total=len(items),follow_up_sent=len(waiting),
         groups=[dict(key=key,label=label,total=sum(i['group']==key for i in items)) for key,(label,_) in GROUPS.items()])
 
 
@@ -221,7 +222,13 @@ def proposal_history(data):
                 Campus.id == ProposalCall.campus_id)
 
     visible = ('endorsed', 'confirmed', 'returned')
-    batches = actions(Batch, 'masterlist', Batch.status).filter(Batch.status.in_(visible))
+    from sqlalchemy.orm import aliased
+    revision = aliased(Batch)
+    responded = db.session.query(revision.id).filter(revision.replaces_id == Batch.id,
+        revision.campus_id == Batch.campus_id, revision.call_id == Batch.call_id,
+        revision.status.in_(visible)).correlate(Batch).exists()
+    batches = actions(Batch, 'masterlist', Batch.status).filter(Batch.status.in_(visible),
+        or_(Action.stage != 'returned', responded))
     included = db.session.query(Item.id).join(Batch).filter(
         Item.proposal_id == DepartmentProposal.id, Item.proposal_version == DepartmentProposal.version,
         Batch.call_id == DepartmentProposal.call_id, Batch.campus_id == DepartmentProposal.campus_id

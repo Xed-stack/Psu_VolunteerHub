@@ -32,7 +32,7 @@ def test_queue_views_stay_available_without_review_storage(app, client, actors):
     app.config['FINDING_REVIEWS_ENABLED'] = False
     findings(2)
     sign_in(client, actors)
-    paths = [('your_action', 'My tasks'), ('waiting', 'Waiting for others')]
+    paths = [('your_action', 'All open tasks'), ('waiting', 'Waiting for others')]
     for view, label in paths:
         response = client.get('/workspace/follow-up?period=all&queue_tab='+view)
         assert response.status_code == 200
@@ -40,13 +40,13 @@ def test_queue_views_stay_available_without_review_storage(app, client, actors):
         assert selected.text.startswith(label)
     response = client.get('/workspace/follow-up?period=all&review_tab=reviewed')
     assert queue(response).one('a', **{'aria-current': 'page'}).text.startswith('Completed reviews')
-    assert len(queue(response).all('a')) == 4
+    assert len(queue(response).all('a')) == 3
 
 
 def test_review_storage_keeps_shared_queue_and_exact_review_links(app, client, actors, review_case):
     response = client.get('/workspace/follow-up?period=all&finding_type=pending_attendance')
     assert response.status_code == 200
-    assert len(queue(response).all('a')) == 4
+    assert len(queue(response).all('a')) == 3
     action = parse_html(response.text).one('a', **{'class': 'na-action'})
     assert '/finding-reviews/' in action.attrs['href']
     assert client.get(action.attrs['href']).status_code == 200

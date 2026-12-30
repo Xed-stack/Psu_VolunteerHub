@@ -47,8 +47,8 @@ def test_director_filters_scope_queue_and_coverage_without_private_drafts(app):
     assert 'PUBLIC-A' in html and 'PUBLIC-B' in html
     assert 'Review campus masterlist /' not in html and 'Review campus masterlist: ML-B' in html
     assert 'Review campus report /' in html
-    assert 'Show newest first' in html
-    assert 'Show oldest first' in client.get('/workspaces/home?year=2026&quarter=4&task_order=newest').text
+    assert 'Date issued' in html and 'aria-sort="descending"' in html and 'task_order=oldest' in html
+    assert 'aria-sort="ascending"' in client.get('/workspaces/home?year=2026&quarter=4&task_order=oldest').text
     assert 'OTHER-PERIOD' not in html and 'CAMPUS-PRIVATE-DRAFT' not in html
     assert 'Endorsed 2</span>' in html
     selected = client.get(f"/workspaces/home?year=2026&quarter=4&campus_id={app.extra['campus_a']}")

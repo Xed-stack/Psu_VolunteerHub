@@ -75,7 +75,8 @@ def test_home_orders_tasks_by_date_within_scope(app):
         page = client.get(url + order).text
         positions = [page.index(f'Report {day}') for day in days]
         assert positions == sorted(positions)
-        assert 'Restore priority order' in page
+        assert 'Date issued' in page and 'Dec-03-2026' in page
+        assert ('aria-sort="descending"' if order == 'newest' else 'aria-sort="ascending"') in page
 
 
 def test_home_create_quarterly_draft_once(app):

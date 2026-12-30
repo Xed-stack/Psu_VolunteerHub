@@ -41,19 +41,18 @@
     <div class="ch-section-head"><div><div class="co-home-title"><h2 id="coordinator-attention">Needs Attention</h2><span class="ch-badge badge-gold">{{ home.queue|length }} open</span></div>
       <p class="ch-hint">Proposal and masterlist tasks cover the {{ year }} annual cycle.</p></div>
       <div class="ch-actions">
-        {% include 'workspaces/task_order.html' %}
         <a class="secondary" href="{{ url_for('workspaces.annual', tab='submissions', year=year) }}">Review proposals</a>
         <a class="secondary" href="{{ url_for('workspaces.annual', tab='masterlist', year=year) }}">View masterlists</a>
       </div>
     </div>
     <div class="co-home-table ch-table-wrap" tabindex="0" role="region" aria-labelledby="coordinator-attention">
     {% if home.queue %}
-      <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">Next step</th><th scope="col">Status</th><th scope="col" class="actions">Action</th></tr></thead><tbody>
+      <table class="ch-table"><thead><tr><th scope="col">Record</th><th scope="col">Next step</th><th scope="col">Status</th>{% include 'workspaces/task_order.html' %}<th scope="col" class="actions">Action</th></tr></thead><tbody>
       {% for item in home.queue %}<tr>
         <th scope="row"><span class="co-home-ref">{{ item.reference }}</span><span class="ch-row-title">{{ item.title }}</span></th>
         <td><strong>{{ item.task }}</strong><span class="ch-row-meta">{{ item.note }}</span></td>
         <td><span class="ch-badge {{ 'badge-warning' if item.status in ['Ended incomplete', 'Returned by Director', 'Returned for correction'] else 'badge-info' }}">{{ item.status }}</span></td>
-        <td class="actions">{% if item.create_url %}
+        <td class="issued"><time datetime="{{ item.created_at.date().isoformat() }}">{{ item.created_at.strftime('%b-%d-%Y') }}</time></td><td class="actions">{% if item.create_url %}
           <form method="post" action="{{ item.create_url }}" data-no-draft{% if loop.first %} id="first-campus-task"{% endif %}>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="year" value="{{ year }}">

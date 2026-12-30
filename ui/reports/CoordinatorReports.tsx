@@ -548,8 +548,8 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
         : existingQuarter ? <a className="cr-button cr-primary" href={link(existingQuarter.id)}>Open Q{existingQuarter.quarter} report</a>
         : type === 'quarterly' && <form method="post" action={prep.quarterly_url}><input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="year" value={year} /><input type="hidden" name="quarter" value={quarter || 4} /><button type="submit" className="cr-primary" disabled={busy}>Create {quarter ? period : 'Q4'} report draft</button></form>}</div>
       <div className="cr-types" role="group" aria-label="Report type">{([['quarterly', 'Quarterly accomplishment', 'Q1–Q4', 'Consolidates completed activities for the selected quarter. Drafts remain campus-private until endorsed.'], ['annual', 'Annual accomplishment', 'Full cycle', 'Distinct annual summary across endorsed quarterly accomplishments for the selected reporting year.'], ['project', 'Project / special activity', 'Project', 'Standalone report for a multi-session extension project or special partner deliverable.']] as const).map(([value, title, tag, text]) => <button type="button" key={value} aria-pressed={type === value} onClick={() => { const form = root.current?.querySelector('.cr-create-fields[data-inline-dirty=true]'); if (!form || window.confirm('Change report type? Unsaved creation fields will be lost.')) setType(value); }}><strong>{title}<span className="cr-badge">{tag}</span></strong><span>{text}</span></button>)}</div>
-      {incomplete.length > 0 && <details className="cr-incomplete" open>
-        <summary>Activities missing attendance or documents ({incomplete.length})</summary>
+      {incomplete.length > 0 && <details className="cr-incomplete">
+        <summary>Activities missing attendance or documents <span className="cr-missing-count">{incomplete.length}</span></summary>
         <p>Complete the items below to include these activities in a new report.</p>
         <Requirements rows={incomplete} />
       </details>}
@@ -565,7 +565,7 @@ export function CoordinatorReports({ data, filters, apply, csrf, backUrl, editor
       ['Deadline status', data.deadline.configured ? `${data.deadline.overdue ? 'Overdue · ' : ''}${data.deadline.label}` : 'Not configured', data.deadline.reference || `No dated reference recorded for ${year} ${period}`],
     ].map(([title,value,note], index) => <section key={title}><h2>{title}<span className={`cr-badge ${index === 1 || index === 3 && data.deadline.configured ? 'is-ok' : ''}`}>{['Draft', 'Endorsed', `${year} annual`, data.deadline.configured ? data.deadline.overdue ? 'Overdue' : 'Configured' : 'Not configured'][index]}</span></h2><strong>{value}</strong><p>{note}</p></section>)}</div>
     <section><h2>Selected period: {period} {year} campus accomplishment report</h2><p>Matches the selected quarter and year. A draft is not an official accomplishment.</p>{table(quarter ? selectedRows : annual, 'Selected period reports')}<div className="cr-table-note"><span>Drafts stay campus-private until endorsed.</span><span>Version-freezing applies at endorsement.</span></div></section>
-    <details key={report ? `other-reports-${report.id}` : 'directory'} className="cr-history" open={!report}>
+    <details key={report ? `other-reports-${report.id}` : 'directory'} className="cr-history">
       <summary>Earlier quarters, annual and project reports</summary>
     <section><h2>Earlier quarterly accomplishment reports — {year}</h2><p>Quarters earlier than the selected quarter in the selected year.</p>{table(quarterly.filter(row => !!row.quarter && row.quarter < (quarter || 5)), 'Earlier quarterly reports')}</section>
     <section><h2>Annual accomplishment reports</h2><p>Distinct from quarterly accomplishment reports.</p>{table(annual, 'Annual reports')}</section>

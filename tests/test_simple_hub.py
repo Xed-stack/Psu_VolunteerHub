@@ -850,7 +850,8 @@ def test_group_save_for_all_checks_exact_uncovered_revisions(app):
     assert save_all([f'{second}:2']).status_code == 409
     assert ApprovalDocument.query.count() == 0
     assert ApprovalRecord.query.count() == 1
-    assert save_all([f'{second}:2', f'{third}:1']).status_code == 302
+    saved = save_all([f'{second}:2', f'{third}:1'])
+    assert saved.status_code == 200 and saved.json == {'saved': True}
     document = ApprovalDocument.query.one()
     mappings = ApprovalRecord.query.filter_by(batch_document_id=document.id).all()
     assert {row.proposal_id: row.covered_revision for row in mappings} == {second: 2, third: 1}
