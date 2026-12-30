@@ -4,19 +4,26 @@
 
 ### Resume here
 
-Railway verification passed for **`9a278dea`** on 31 December 2026 (PHT).
+Railway verification passed for **`31647d5f`** on 31 December 2026 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `9a278dea` before this documentation update.
+verified at `31647d5f` before this documentation update.
 Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
 user's request.
 
-### Railway verification (`9a278dea`)
+### Railway verification (`31647d5f` and `9a278dea`)
 
-Railway reported `SUCCESS` for deployment `31040c4b-24fd-42ad-8d30-77b432d4480d`.
-The running container confirmed the same deployment ID. Only `HANDOFF.md`
-changed since the Analytics fix in `d3bfaa79`.
+Railway reported `SUCCESS` for both deployments. Each running container
+confirmed its deployment ID. Both commits changed only `HANDOFF.md` and
+retained the Analytics fix from `d3bfaa79`.
+
+| Commit | Railway deployment ID | State when `31647d5f` was verified |
+| --- | --- | --- |
+| `31647d5f` | `f6625acb-50c0-4e22-830a-46d0b8eefba6` | Active |
+| `9a278dea` | `31040c4b-24fd-42ad-8d30-77b432d4480d` | Removed after replacement |
+
+The following checks passed on each deployment.
 
 - Both the custom and Railway domains returned HTTP 200 for the homepage
   and sign-in page. Anonymous Q4 2026 Analytics requests redirected to
@@ -31,7 +38,7 @@ changed since the Analytics fix in `d3bfaa79`.
   access. A separate Director reached the Terms gate. No terms were accepted.
 
 These checks used in-process sessions. Live browser login and write workflows
-were untested. The temporary Railway SSH key was revoked and its local pair deleted.
+were untested. Each temporary Railway SSH key was revoked and its local pair deleted.
 
 ### Analytics navigation (`d3bfaa79`)
 
