@@ -4,25 +4,40 @@
 
 ### Resume here
 
-Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`53d2e494`**
-after the Batch 84 push. Deployment was not verified. Leave the unrelated
+Both `origin/New-Flow` and `thesis/New-Flow` were verified at **`b7314702`**
+after the Batch 85 push. Deployment was not verified. Leave the unrelated
 local `AGENTS.md` edit untouched. Batch 83 was skipped at the user's request.
 
-### Recommended next step — Batch 85 download and print checks
+### Recommended next step — Batch 86 regression and export history review
 
-1. Use isolated demo accounts to download the same saved report as PDF,
-   Excel and CSV where available. Open the ZIP and compare its files with
-   that version. Check campus, period, filters, attendance and beneficiary
-   counts against the source. Include overlapping reports, zero counts,
-   missing values and a long narrative.
-2. Open the workbook and CSV in desktop Excel. Check Filipino names with
-   accents, dates, numeric values, filters and wrapped text. Preview and
-   print a short and a multi-page report on A4. Check repeated headings,
-   margins, page numbers and the final rows of each table.
-3. Check each role's existing download permissions, campus boundaries and
-   export history. Confirm official forms still match the approved originals.
-   Record any mismatch by role, format and report version using demo data.
+1. Run the full regression suite with isolated test data. Review the 13
+   warnings from the Batch 85 workflow and form checks. Record any failures
+   separately from warnings and rerun affected tests after fixes.
+2. Check consolidated download history against the manuscript and existing
+   audit requirements. Individual report downloads record the Director and
+   format. Consolidated downloads do not create individual `ReportExport`
+   entries. Check for other audit records before proposing any change.
+3. Extend digital A4 checks to wider operational and historical workbooks.
+   Check repeated identifiers, dates, totals and final rows across page breaks.
+   Keep print verification digital only, as requested.
    Follow the [standing requirements](#standing-requirements-for-every-batch).
+
+### Batch 85 published — Download and print verification (`b7314702`)
+
+- **Excel fixes.** All 11 columns of the saved Activities sheet now fit
+  across one landscape A4 page. Headings repeat on later pages. Long answers
+  continue at word boundaries where possible. Desktop Excel previews went
+  from 5 to 4 pages for one activity and from 11 to 7 for 28 activities.
+  The long PDF and workbook retained the final activity and full narrative.
+  No physical print jobs were sent.
+- **Downloads and access.** ZIP contents matched individual PDF text, workbook
+  values and CSV bytes. Overlapping reports counted a shared activity once.
+  Role and campus restrictions held. Audit behavior was unchanged. All four
+  active Word templates matched the installed copies byte for byte. Their
+  approval status was not independently certified.
+- **Verification.** 56 focused tests passed. See the [Batch 85 report](docs/batch-85-downloads.md)
+  and [download regression tests](tests/test_downloads_batch85.py). The full
+  suite and deployed environment were outside this check.
 
 ### Batch 84 published — Downloadable reports (`53d2e494`)
 
@@ -43,8 +58,8 @@ local `AGENTS.md` edit untouched. Batch 83 was skipped at the user's request.
   with a byte order mark for Excel.
 - **Verification.** 121 targeted tests passed, including the
   [download regression tests](tests/test_downloads_batch84.py) and official
-  form checks. Generated PDF samples were visually reviewed. Desktop Excel
-  rendering and physical printing remain unverified. Official templates,
+  form checks. Generated PDF samples were visually reviewed. Batch 85
+  followed up with desktop Excel and digital A4 previews. Official templates,
   approval hierarchy, manuscript requirements, permissions, workflow and
   audit history were preserved.
 
