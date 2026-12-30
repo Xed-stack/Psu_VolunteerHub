@@ -1047,8 +1047,13 @@ def export_pdf(frozen):
 def _chunks(value):
     # Keep narrative rows within Excel's print height even for multiline answers.
     text = '' if value is None else str(value)
-    while len(text) > 540 or text.count('\n') > 12:
-        block = ''.join(text.splitlines(keepends=True)[:12])[:540]
+    limit = 360
+    while len(text) > limit or text.count('\n') > 12:
+        block = ''.join(text.splitlines(keepends=True)[:12])[:limit]
+        if len(block) == limit and not block[-1].isspace() and not text[limit].isspace():
+            boundary = max(block.rfind(' '), block.rfind('\n'))
+            if boundary >= 0:
+                block = block[:boundary + 1]
         yield block
         text = text[len(block):]
     yield text

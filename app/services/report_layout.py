@@ -66,7 +66,8 @@ def format_workbook(book, title, *, sections=None):
         sheet.sheet_properties.pageSetUpPr.fitToPage = True
         sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
         sheet.page_setup.orientation = 'landscape' if columns > 3 or sheet._charts else 'portrait'
-        sheet.page_setup.fitToWidth = (columns + 9) // 10
+        saved_activities = sheet.title == 'Activities' and columns == 11
+        sheet.page_setup.fitToWidth = 1 if saved_activities else (columns + 9) // 10
         sheet.page_setup.fitToHeight = 0
         sheet.page_margins = PageMargins(left=.3, right=.3, top=.6, bottom=.6, header=.25, footer=.25)
         sheet.oddHeader.left.text = 'PSU Volunteer Hub'
@@ -84,6 +85,8 @@ def format_workbook(book, title, *, sections=None):
         for index, column in enumerate(sheet.columns, 1):
             longest = max(len(str(cell.value or '')) for cell in column)
             width = min(42 if index == 1 or columns < 8 else 26, max(14, longest + 3))
+            if saved_activities:
+                width = min(width, 32 if index == 1 else 16)
             if sheet.title == 'Scope':
                 width = 74 if index == 1 else 18
             if sheet.title == 'Summary':
