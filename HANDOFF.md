@@ -4,12 +4,12 @@
 
 ### Resume here
 
-Railway verification passed for **`4a93c15a`** on 1 January 2027 (PHT),
+Railway verification passed for **`23809df2`** on 1 January 2027 (PHT),
 including a natural cold start with both the web service and MySQL asleep.
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `4a93c15a` before this documentation update.
+verified at `23809df2` before this documentation update.
 Prioritize desktop web for UI changes, then check mobile layouts.
 The project instructions in [AGENTS.md](AGENTS.md) were committed in
 `510f20e2`. Batch 83 was skipped at the user's request.
@@ -41,7 +41,25 @@ Four concurrent requests returned HTTP 200 when a local MariaDB instance
 restarted after 2.5 seconds. The first test server timed out during shutdown.
 It was stopped and cleaned up. A repeat run confirmed recovery and clean shutdown.
 
-### Railway verification and MySQL cold start (`4a93c15a`)
+### Railway verification and MySQL cold start (`23809df2`)
+
+Railway deployment `3cf1ddd5-745d-4813-93cb-c4800973f2e5` moved from
+`SLEEPING` to `SUCCESS`. The running container confirmed the production
+service, environment, deployment ID and full commit SHA. This handoff-only
+commit retained the MySQL fix from `704c89c2`.
+
+Both services were asleep before the first request. The web worker logged
+a failed connection at 07:55:57 UTC. MySQL reported readiness at 07:55:59 UTC,
+and the first homepage request returned HTTP 200 in 7.84 seconds end to end.
+Railway recorded 7,231 ms for that request and 20 ms and 21 ms for the next
+two homepage requests. All three returned HTTP 200. The reviewed HTTP logs
+showed no 5xx responses.
+
+An isolated process also recovered from two simulated connection refusals
+and returned HTTP 200 without interrupting the live database. Read-only
+Director and Coordinator checks passed as detailed below.
+
+### Previous MySQL cold start (`4a93c15a`)
 
 Railway deployment `734c8c98-6199-456b-a775-d52b4b309b8b` moved from
 `SLEEPING` to `SUCCESS`. The running container confirmed the production
@@ -80,7 +98,7 @@ responses, or startup retries.
 On both earlier deployments, the isolated test with two simulated MySQL
 connection refusals also returned HTTP 200.
 
-### Production checks for `4a93c15a`, `ef1fb4d4` and `704c89c2`
+### Production checks for `23809df2`, `4a93c15a`, `ef1fb4d4` and `704c89c2`
 
 Both domains served the homepage and sign-in, redirected anonymous Analytics
 requests to sign-in, and matched all five tested Reports and Analytics assets.
