@@ -4,14 +4,72 @@
 
 ### Resume here
 
-Railway verification passed for **`ab780ea2`** on 1 January 2027 (PHT).
+Railway verification passed for **`167a2822`** on 1 January 2027 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `ab780ea2` before this documentation update.
+verified at `167a2822` before this documentation update.
 Prioritize desktop web for UI changes, then check mobile layouts.
 Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
 user's request.
+
+### Five Analytics fixes (`167a2822`)
+
+[Director](ui/analytics/main.tsx) and [Coordinator](ui/analytics/CoordinatorAnalytics.tsx)
+now share the [comparison controls and period rules](ui/analytics/period.tsx).
+
+1. Automatic comparisons follow the selected period. Changing Q4 2026 to
+   Q3 selects Q2 as the baseline. Identical periods trigger a warning,
+   disable Apply and suppress identical-period results on direct links.
+2. Applying filters in Overview preserves a custom comparison year and
+   quarter when returning to Comparisons, including for Directors.
+3. Changing either comparison field marks the selection as pending.
+   Coordinators no longer see an applied status for unsaved changes.
+4. The [workspace route](app/routes/workspaces.py) replaces invalid years
+   or quarters with current values before rendering navigation. Analytics
+   corrects the URL and keeps the year selector usable.
+5. For Q1 or full-year 2000, no earlier equivalent period is supported.
+   Users must choose a comparison year. Analytics no longer requests 1999
+   or silently selects a later quarter or the same year.
+
+### Regression results (`167a2822`)
+
+All **1,733 unique pytest cases passed** across the grouped run and reruns.
+The initial run had 1,715 passes, two failures and 16 opt-in skips. The
+16 skipped cases passed on a disposable loopback MariaDB instance, which
+was shut down. Both failures were resolved. The Activities sidebar link
+now uses the validated year, and the [query-count test](tests/test_verified_sex_reports.py)
+checks the two-query comparison and three-query current-period paths
+introduced by `058d480e` at both dataset sizes.
+
+TypeScript and the production React build passed. The final 35 checks
+passed with 13 dependency deprecation warnings. They included the
+[workspace tests](tests/test_consolidated_workspaces.py) and the
+[Chromium walkthrough](tests/qa_task_views.py) for both roles. The five
+comparison scenarios ran at 1366px. Navigation and layout checks also
+covered 1920px, 390px and 320px.
+
+### Railway verification (`167a2822`)
+
+Railway reported `SUCCESS` for `fa718f1c-16c3-4591-a335-9406100d1d0a`.
+The running container confirmed that ID. Both the custom and Railway
+domains served the homepage and sign-in with HTTP 200, redirected anonymous
+[Analytics requests](https://www.psuvolunteerhub.tech/workspaces/reports?tab=analytics&year=2026&quarter=4)
+to sign-in and matched all five locally tested Reports and Analytics assets byte for byte.
+
+Read-only checks inside the deployment passed for one Director and one
+Coordinator across all four Analytics views, Forms, Reports, Home, follow-up,
+proposals, Activities and Calendar. Checks covered invalid dates, Q1 and
+full-year 2000, comparison periods, campus filters and both workspace APIs.
+The Director could open Consolidation and return to scoped Reports.
+The Coordinator had no Consolidation link and received HTTP 403 on direct access.
+
+Use a campus ID from the deployed Analytics API. The local fixture ID
+returned HTTP 400. A separate Director reached the Terms gate and no terms
+were accepted. Authenticated browser interactions ran locally. Production
+checks excluded browser sign-in and writes. Temporary SSH keys were removed.
+
+## Previous handoff, 1 January 2027 (`ab780ea2`)
 
 ### Reports and Analytics fixes (`ab780ea2`)
 
