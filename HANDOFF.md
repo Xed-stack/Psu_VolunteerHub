@@ -4,14 +4,64 @@
 
 ### Resume here
 
-Railway verification passed for **`3916f1e4`** on 1 January 2027 (PHT).
+Railway verification passed for **`704c89c2`** on 1 January 2027 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `3916f1e4` before this documentation update.
+verified at `704c89c2` before this documentation update.
 Prioritize desktop web for UI changes, then check mobile layouts.
-Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
-user's request.
+The project instructions in [AGENTS.md](AGENTS.md) were committed in
+`510f20e2`. Batch 83 was skipped at the user's request.
+
+### MySQL wake-up fix (`704c89c2`)
+
+Railway logs showed a homepage HTTP 500 with MySQL error 2002 about two
+seconds before the database was ready. Startup validation already retried
+connections, but a running web worker could reach a sleeping database later.
+
+The [production connection handler](app/__init__.py) retries opening a fresh
+MySQL connection for errors 2002, 2003, 2006 and 2013. It allows up to five
+attempts with two-second pauses and a ten-second window for starting retries.
+It never replays requests, SQL statements or transactions. Invalid credentials
+fail immediately. If transient failures persist, the [error handler](app/errors.py)
+returns HTTP 503 with `Retry-After: 5` and a database-independent HTML or JSON
+response. Railway sleep settings and production data were unchanged.
+
+### Regression results (`704c89c2`)
+
+All **1,737 unique cases passed**. The grouped run passed 1,721 with zero
+failures or errors. All 16 opt-in skips passed separately on disposable
+MariaDB. The 46 focused startup, error-page and Railway configuration checks
+also passed. The [startup tests](tests/test_production_startup.py) reproduced
+the original HTTP 500 before the fix and cover recovery, retry exhaustion,
+credential failures and avoiding duplicate request execution.
+
+Four concurrent requests returned HTTP 200 when a local MariaDB instance
+restarted after 2.5 seconds. The first test server timed out during shutdown.
+It was stopped and cleaned up. A repeat run confirmed recovery and clean shutdown.
+
+### Railway verification (`704c89c2`)
+
+Railway reported `SUCCESS` for deployment `458b988f-ee68-4ebe-adda-b5059b56c5f1`.
+The production container confirmed its deployment ID, service and full commit SHA.
+An isolated process in that container simulated two MySQL connection refusals.
+The homepage then returned HTTP 200. The live database was never forced offline.
+The 17 deployment log entries reviewed showed no exceptions, HTTP 500 or 503
+responses, or startup retries.
+
+Both domains served the homepage and sign-in, redirected anonymous Analytics
+requests to sign-in, and matched all five tested Reports and Analytics assets.
+Read-only checks passed for one Director and one Coordinator across Home,
+follow-up, Reports, Activities, proposals, Calendar, Forms and all four Analytics
+views. Both APIs passed campus and period checks, including Analytics date
+recovery and year 2000 comparisons. The Director could open Consolidation and
+return to scoped Reports. The Coordinator had no link and received HTTP 403
+on direct access. A separate Director reached the Terms gate. No terms were
+accepted. The temporary SSH key was removed.
+
+Authenticated browser interactions and a natural production wake-up remain
+unverified for this commit. On the next idle-period check, compare the first
+homepage response with the database readiness timestamps.
 
 ### Railway verification (`3916f1e4` and `5d6b28ad`)
 
