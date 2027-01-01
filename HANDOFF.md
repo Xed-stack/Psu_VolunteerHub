@@ -4,11 +4,12 @@
 
 ### Resume here
 
-Railway verification passed for **`ef1fb4d4`** on 1 January 2027 (PHT).
+Railway verification passed for **`4a93c15a`** on 1 January 2027 (PHT),
+including a natural cold start with both the web service and MySQL asleep.
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `ef1fb4d4` before this documentation update.
+verified at `4a93c15a` before this documentation update.
 Prioritize desktop web for UI changes, then check mobile layouts.
 The project instructions in [AGENTS.md](AGENTS.md) were committed in
 `510f20e2`. Batch 83 was skipped at the user's request.
@@ -40,7 +41,25 @@ Four concurrent requests returned HTTP 200 when a local MariaDB instance
 restarted after 2.5 seconds. The first test server timed out during shutdown.
 It was stopped and cleaned up. A repeat run confirmed recovery and clean shutdown.
 
-### Railway verification (`ef1fb4d4` and `704c89c2`)
+### Railway verification and MySQL cold start (`4a93c15a`)
+
+Railway deployment `734c8c98-6199-456b-a775-d52b4b309b8b` moved from
+`SLEEPING` to `SUCCESS`. The running container confirmed the production
+service, environment, deployment ID and full commit SHA. This commit changed
+only `HANDOFF.md` and retained the MySQL fix from `704c89c2`.
+
+Both services were asleep before the first public request. The web worker
+logged MySQL error 2002 on its first startup attempt and scheduled a retry
+after two seconds. MySQL came online and the first homepage request returned
+HTTP 200 in 7.72 seconds end to end. Railway recorded 7,081 ms for that
+request. A later homepage check returned HTTP 200 in 0.50 seconds. The
+reviewed HTTP logs showed no 5xx responses.
+
+This confirmed natural startup recovery. A separate isolated process tested
+the running worker's connection retries by simulating two MySQL refusals.
+The homepage returned HTTP 200 without interrupting the live database.
+
+### Earlier Railway deployments (`ef1fb4d4` and `704c89c2`)
 
 Commit `ef1fb4d4` changed only `HANDOFF.md` and retained the MySQL fix.
 Railway deployment `7cfa79ad-2361-4317-94b5-239ff9daf9eb` moved from
@@ -51,16 +70,17 @@ The first homepage request after web service sleep returned HTTP 200 in
 4.31 seconds end to end. Railway recorded 3,766 ms for that request and
 16 ms and 18 ms for the next two homepage requests. The reviewed HTTP
 logs showed no 5xx responses. MySQL was already ready when the web service
-woke. A simultaneous production wake-up remains unverified.
+woke. The later `4a93c15a` check covered both services waking together.
 
 Railway reported `SUCCESS` for deployment `458b988f-ee68-4ebe-adda-b5059b56c5f1`.
 The production container confirmed its deployment ID, service and full commit SHA.
 The 17 deployment log entries reviewed for `704c89c2` showed no exceptions, HTTP 500 or 503
 responses, or startup retries.
 
-On each deployment, an isolated process simulated two MySQL connection
-refusals and the homepage recovered with HTTP 200. The live database stayed
-online during the simulation. The following checks passed on both commits.
+On both earlier deployments, the isolated test with two simulated MySQL
+connection refusals also returned HTTP 200.
+
+### Production checks for `4a93c15a`, `ef1fb4d4` and `704c89c2`
 
 Both domains served the homepage and sign-in, redirected anonymous Analytics
 requests to sign-in, and matched all five tested Reports and Analytics assets.
@@ -72,9 +92,7 @@ return to scoped Reports. The Coordinator had no link and received HTTP 403
 on direct access. A separate Director reached the Terms gate. No terms were
 accepted. Temporary SSH keys were removed. Production data was unchanged.
 
-Authenticated browser interactions were not repeated. When both services
-are naturally idle, compare the first homepage request with the MySQL
-readiness timestamp to verify recovery during a simultaneous wake-up.
+Authenticated browser interactions were not repeated.
 
 ### Railway verification (`3916f1e4` and `5d6b28ad`)
 
