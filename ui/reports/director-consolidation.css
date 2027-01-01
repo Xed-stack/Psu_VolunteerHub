@@ -8,3 +8,10 @@
 .uc-main-tabs a,.uc-detail-tabs a{display:inline-flex;align-items:center;min-height:44px;border-bottom:2px solid transparent}
 
 .uc-confirm form{flex-wrap:wrap}.uc-confirm .uc-button{white-space:normal;text-align:center;min-height:44px}
+.uc-main-tabs { gap: 4px; }
+.uc-main-tabs a { padding-inline: 12px; font-weight: 600; }
+@media (max-width: 420px) {
+  .uc-filters { grid-template-columns: minmax(0, 1fr); }
+  .uc-filters form { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .uc-filters form .uc-button { grid-column: 1 / -1; }
+}

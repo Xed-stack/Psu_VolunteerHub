@@ -8,9 +8,10 @@
      {% if current_user.role in ('director', 'coordinator') %}
      data-templates-url="{{ url_for('hub_reports.templates') }}"
      {% endif %}
-     {% if current_user.role == 'director' %}
      {% set campus_id = request.args.get('campus_id') or none %}
      {% set reports_url = url_for('workspaces.reports', tab='reports', year=year, quarter=quarter, campus_id=campus_id) %}
+     data-reports-url="{{ reports_url }}"
+     {% if current_user.role == 'director' %}
      data-consolidation-url="{{ url_for('workspaces.reports', tab='consolidation', year=year, quarter=quarter, campus_id=campus_id, return_to=reports_url) }}"
      {% endif %}
      data-role="{{ current_user.role }}" data-campus="{{ current_user.campus.name if current_user.campus else 'Campus' }}" data-year="{{ year }}" data-quarter="{{ quarter }}">

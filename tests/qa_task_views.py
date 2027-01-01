@@ -20,6 +20,11 @@ def check_report_sections(page, server, role):
     labels.append('Forms')
     links = sections.get_by_role('link')
     expect(links).to_have_text(labels)
+    heading = page.get_by_role('heading', name='Reports & analytics', exact=True)
+    heading_x = heading.bounding_box()['x']
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert page.locator('.rp-metric').evaluate_all(
+        '(cards) => cards.every(card => card.scrollWidth <= card.clientWidth)')
     forms = sections.get_by_role('link', name='Forms')
     forms_url = forms.get_attribute('href')
     sections.get_by_role('link', name='Analytics').press('Enter')
@@ -35,14 +40,57 @@ def check_report_sections(page, server, role):
         expect(forms).to_have_attribute('href', forms_url)
         expect(links).to_have_count(len(labels))
         assert links.evaluate_all('(items) => items.every(a => a.getBoundingClientRect().height >= 44)')
+        apply = page.get_by_role('button', name='Apply filters', exact=True)
+        expect(apply).to_be_enabled()
+        assert apply.bounding_box()['height'] >= 44
+        if page.viewport_size['width'] >= 1366:
+            assert abs(heading.bounding_box()['x'] - heading_x) < 1
+            year = page.get_by_role('form', name='Analytics filters').locator('[name=year]')
+            assert abs(apply.bounding_box()['y'] - year.bounding_box()['y']) < 1
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     if role == 'director':
         sections.get_by_role('link', name='Consolidation').click()
         query = parse_qs(urlsplit(page.url).query)
         assert (query['tab'], query['year'], query['quarter']) == (['consolidation'], ['2026'], ['4'])
+        expect(links).to_have_text(labels)
+        expect(forms).to_have_attribute('href', forms_url)
+        expect(sections.locator('[aria-current="page"]')).to_have_text('Consolidation')
     else:
         forms.click()
         expect(page).to_have_url(server + forms_url)
+
+
+def check_analytics_scope(page, server, role, campus_id):
+    path = f'/workspaces/reports?tab=analytics&year=2026&quarter=4&campus_id={campus_id}'
+    page.route('**/api/v1/workspaces/analytics*', lambda route: route.fulfill(
+        status=503, json={'error': 'Data unavailable'}), times=1)
+    page.goto(server + path)
+    expect(page.get_by_role('alert')).to_contain_text('Data unavailable')
+    sections = page.get_by_role('navigation', name='Report sections')
+    reports = sections.get_by_role('link', name='Reports', exact=True)
+    query = parse_qs(urlsplit(reports.get_attribute('href')).query)
+    assert (query['year'], query['quarter'], query['campus_id']) == (['2026'], ['4'], [str(campus_id)])
+    page.get_by_role('button', name='Retry', exact=True).press('Enter')
+    form = page.get_by_role('form', name='Analytics filters')
+    apply = form.get_by_role('button', name='Apply filters', exact=True)
+    expect(apply).to_be_enabled()
+    expect(page.get_by_role('alert')).to_have_count(0)
+    if role == 'director':
+        sections.get_by_role('link', name='Consolidation').click()
+        expect(sections.locator('[aria-current="page"]')).to_have_text('Consolidation')
+        sections.get_by_role('link', name='Analytics').click()
+        expect(apply).to_be_enabled()
+        expect(form.locator('[name=campus_id]')).to_have_value(str(campus_id))
+    form.locator('[name=year]').select_option('2025')
+    form.locator('[name=quarter]').select_option('2')
+    expect(form.locator('[name=quarter] option:checked')).to_have_text('Q2 2025')
+    apply.click()
+    expect(apply).to_be_enabled()
+    query = parse_qs(urlsplit(page.url).query)
+    assert (query['year'], query['quarter']) == (['2025'], ['2'])
+    if role == 'director':
+        assert query['campus_id'] == [str(campus_id)]
+    expect(page.get_by_text('Active scope:', exact=True).locator('..')).to_contain_text('Lingayen')
 
 
 def test_task_views(app, server):
@@ -62,6 +110,10 @@ def test_task_views(app, server):
             context.add_cookies([dict(name='session', value=cookie, url=server)])
             page = context.new_page()
             page.set_default_timeout(6000)
+            for width in (1920, 320):
+                page.set_viewport_size(dict(width=width, height=900))
+                check_report_sections(page, server, role)
+                check_analytics_scope(page, server, role, app.extra['campus_a'])
             for width in (1366, 390):
                 page.set_viewport_size(dict(width=width, height=850))
                 page.goto(server + '/workspaces/home?year=2026&quarter=4')

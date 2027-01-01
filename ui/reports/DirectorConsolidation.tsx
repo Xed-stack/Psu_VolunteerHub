@@ -1,5 +1,6 @@
 import { SourcePreview } from './Reconciliation';
 import { SelectEligible } from '../shared/SelectEligible';
+import { ReportSections } from '../shared/ReportSections';
 import React, { useEffect, useRef, useState } from 'react';
 import type { Workspace } from './main';
 import { ConsolidationPackage } from './ConsolidationPackage';
@@ -70,9 +71,17 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
   const currentStep = !pack ? selection.length ? 1 : 0 : sourceDirty || revise ? 1 : done;
   const pages = Math.max(1,Math.ceil(meta.candidates.length/10));
   const currentPage = Math.min(sourcePage,pages);
-  function url(id?: number, tab?: string) {
+  function sectionUrl(section: string, reportingYear = String(meta.year), period = String(meta.quarter)) {
     const next = new URL('/workspaces/reports',location.origin);
-    next.searchParams.set('tab','consolidation'); next.searchParams.set('year',String(meta.year)); next.searchParams.set('quarter',String(meta.quarter));
+    next.searchParams.set('tab', section);
+    next.searchParams.set('year', reportingYear);
+    next.searchParams.set('quarter', period);
+    const campus = params.get('campus_id');
+    if (campus) next.searchParams.set('campus_id', campus);
+    return next;
+  }
+  function url(id?: number, tab?: string) {
+    const next = sectionUrl('consolidation');
     if (id) next.searchParams.set('consolidation_id',String(id));
     if (tab) next.searchParams.set('ctab',tab);
     for(const key of ['source_campus','source_category']) if(params.get(key)) next.searchParams.set(key,params.get(key)!);
@@ -82,7 +91,7 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
   function sourcePageTo(page:number) {
     const next=new URL(location.href);next.searchParams.set('source_page',String(page));history.replaceState(null,'',next);setSourcePage(page);
   }
-  let back = `/workspaces/reports?tab=reports&year=${meta.year}&quarter=${meta.quarter}`;
+  let back = sectionUrl('reports').href;
   try {
     const supplied=params.get('return_to');
     if(supplied){const target=new URL(supplied,location.origin);if(target.origin===location.origin&&target.pathname==='/workspaces/reports'&&target.searchParams.get('tab')==='reports')back=target.toString();}
@@ -175,10 +184,12 @@ export function DirectorConsolidation({initial, csrf}: {initial: Workspace; csrf
     <div className="uc-top"><a className="uc-button is-quiet" href={back} aria-disabled={Boolean(busy)||undefined}>← Back to Reports &amp; analytics</a>
       <nav aria-label="Breadcrumb">Home / Reports &amp; Analytics / <span className="uc-ref">{pack?`${pack.reference} · v${pack.version}`:'Consolidation'}</span></nav>
       {dirty&&<Badge tone="warning">Unsaved changes</Badge>}</div>
-    <nav className="uc-main-tabs" aria-label="Reports sections"><a href={back}>Reports</a><a href={`/workspaces/reports?tab=analytics&year=${meta.year}&quarter=${meta.quarter}`}>Analytics</a><a href={url(pack?.id)} aria-current="page">Consolidation</a></nav>
+    <ReportSections className="uc-main-tabs" current="consolidation" reportsUrl={back}
+      analyticsUrl={sectionUrl('analytics').href} consolidationUrl={url(pack?.id)}
+      templatesUrl={data.templates_url} />
     <section className="uc-panel"><div className="uc-heading"><div><h1>University Consolidation Package</h1>
       <p>Select campus-endorsed report versions, save a university consolidation, then export its activity data to prepare the OVPREI report outside this system.</p></div><Badge tone={sourceDirty?'warning':historical?'':pack?.status==='endorsed'?'success':''}>{state}</Badge></div>
-      <div className="uc-filters"><form aria-label="Consolidation period" onSubmit={event=>{event.preventDefault();navigate(`/workspaces/reports?tab=consolidation&year=${year}&quarter=${quarter}`);}}>
+      <div className="uc-filters"><form aria-label="Consolidation period" onSubmit={event=>{event.preventDefault();navigate(sectionUrl('consolidation', year, quarter).href);}}>
         <label>Year<input type="number" name="year" min="2000" max="9998" value={year} onChange={event=>setYear(event.target.value)} required disabled={Boolean(busy)}/></label>
         <label>Reporting period<select name="quarter" value={quarter} onChange={event=>setQuarter(event.target.value)} disabled={Boolean(busy)}>
           <option value="0">Full year</option>{[1,2,3,4].map(q=><option key={q} value={q}>Q{q} ({['Jan–Mar','Apr–Jun','Jul–Sep','Oct–Dec'][q-1]})</option>)}</select></label><button className="uc-button" disabled={Boolean(busy)}>Apply</button></form>

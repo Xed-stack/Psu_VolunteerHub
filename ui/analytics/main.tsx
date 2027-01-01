@@ -366,6 +366,7 @@ function Trends({ trends, coordinator = false }: { trends: Analytics['trends']; 
       ))}
     </svg>
     <div className="an-legend">{series.map(s => <span key={s.key}><i className="an-legend-swatch" style={{ background: s.color }} />{s.label}</span>)}</div>
+    <div className="an-trend-scroll" role="region" aria-label="Quarterly trend values" tabIndex={0}>
     <table className="an-trend-table">
       <thead><tr><th scope="col">Quarter</th>{series.map(s => <th key={s.key} scope="col">{s.label}</th>)}</tr></thead>
       <tbody>{points.map(point => <tr key={point.quarter}>
@@ -373,6 +374,7 @@ function Trends({ trends, coordinator = false }: { trends: Analytics['trends']; 
         {series.map(s => <td key={s.key}>{value(point[s.key])}</td>)}
       </tr>)}</tbody>
     </table>
+    </div>
     <p className="an-note">{trends.basis}</p>
   </section>;
 }
@@ -400,8 +402,6 @@ function Funnel({ funnel }: { funnel: Analytics['funnel'] }) {
 }
 
 function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordinator?: boolean }) {
-  const campusName = data.campus_name || (campus
-    ? (data.campuses.find(row => String(row.id) === campus)?.name || 'Campus') : 'University-Wide');
   const campusRows = data.dimensions.find(group => group.label === 'Campus')?.rows || [];
   const categoryRows = data.dimensions.find(group => group.label === 'Category')?.rows || [];
   const sexRows = data.dimensions.find(group => group.label === 'Sex')?.rows || [];
@@ -418,35 +418,6 @@ function AnalyticsBoard({ data, coordinator = false }: { data: Analytics; coordi
     && !String(deadline.value ?? '').toLowerCase().includes('not configured');
   const attainmentByCampus = new Map(data.attainment.rows.map(row => [row.campus, row]));
   return <div className="an-board">
-    <header className="an-head">
-      <div><p className="an-eyebrow">
-        <span>{campusName} · {year} reporting year</span></p>
-        <h1>Reports &amp; analytics</h1>
-        <p>Review reporting coverage, activity results, and campus performance.</p></div>
-      <div className="analytics-header-action"><a className="an-open-reports" href={data.reports_url}>Open Reports</a></div>
-    </header>
-    {!coordinator && <AnalyticsNavigation reportsUrl={data.reports_url} view="overview" destination={tabUrl} />}
-    <form className="an-filters" action={location.pathname} autoComplete="off" aria-label="Analytics filters">
-      <input type="hidden" name="tab" value="analytics" />
-      <input type="hidden" name="view" value="overview" />
-      <label>Year<select name="year" defaultValue={year} onChange={event => {
-        const quarterSelect = event.currentTarget.form?.elements.namedItem('quarter') as HTMLSelectElement | null;
-        if (quarterSelect) quarterSelect.value = '0';
-      }}>
-        {data.year_options.map(value => <option key={value} value={value}>{value}</option>)}
-      </select></label>
-      <label>Quarter<select name="quarter" defaultValue={quarter || '0'}>
-        {[4, 3, 2, 1].map(number => <option key={number} value={number}>Q{number} {year}</option>)}
-        <option value="0">Full year</option>
-      </select></label>
-      <label>Category<select name="category" defaultValue={category}>
-        <option value="">All categories</option>
-        {categoryRows.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}
-      </select></label>
-      <button type="submit">Apply filters</button>
-
-    </form>
-    <MetricGuide data={data} section="overview" />
     <div className="an-metrics">
       <div className="an-metric"><span className="an-metric-top"><span>Median proposal processing time</span><span className="an-badge an-badge--info">Live records</span></span>
         <strong>{overview.processing_time == null ? 'Not recorded' : `${overview.processing_time} days`}</strong>
@@ -587,7 +558,10 @@ function App() {
   const [data, setData] = useState<Analytics>();
   const [baseline, setBaseline] = useState<Analytics>();
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [selectedYear, setSelectedYear] = useState(year);
   useEffect(() => {
+    setError('');
     const controller = new AbortController();
     const filters = new URLSearchParams({ year, quarter, category });
     if (campus) filters.set('campus_id', campus);
@@ -597,8 +571,8 @@ function App() {
         signal: controller.signal, credentials: 'same-origin', headers: { Accept: 'application/json' },
       });
       if (response.redirected) throw new Error('Sign in again to see analytics.');
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Analytics could not load.');
+      const payload = await response.json().catch(() => null);
+      if (!payload?.overview || !response.ok) throw new Error(payload?.error || 'Analytics could not load.');
       return payload;
     }
     async function load() {
@@ -613,75 +587,75 @@ function App() {
             ? (comparisonFilters.toString() === filters.toString() ? currentRequest : loadPeriod(comparisonFilters))
             : undefined,
         ]);
+        if (controller.signal.aborted) return;
         setData(current);
         setBaseline(comparison);
       } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Analytics could not load.');
+        if (!controller.signal.aborted) setError(failure instanceof TypeError
+          ? 'Could not reach the server.' : failure instanceof Error ? failure.message : 'Analytics could not load.');
       }
     }
-    void load();
-    return () => controller.abort();
-  }, []);
-  if (data && view === 'overview') return <div className="analytics-page"><AnalyticsBoard data={data} /></div>;
-  if (view === 'comparisons' || view === 'needs_attention') {
-    const isComparison = view === 'comparisons';
-    const categoryOptions = [...new Set([...(data?.activity_categories ?? []), ...(category ? [category] : [])])];
-    const periods = <><option value="0">Full year</option>{[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q}</option>)}</>;
-    return <div className="analytics-page analytics-comparison">
-      <header className="an-head"><div><p className="an-eyebrow"><span>{data?.campus_name || 'University-wide'} · {year} reporting year</span></p><h1>Reports &amp; analytics</h1><p>Review reporting coverage, activity results, and campus performance.</p></div><div className="analytics-header-action" aria-hidden="true" /></header>
-      <AnalyticsNavigation reportsUrl={data?.reports_url ?? '?tab=reports'} view={view} destination={tabUrl} />
-      <div className="analytics-compare-controls">
-        <form className="an-filters" action={location.pathname} aria-label={isComparison ? 'Comparison filters' : 'Needs Attention filters'}>
-          <input type="hidden" name="tab" value="analytics" />
-          <input type="hidden" name="view" value={view} />
-          <label>Year<input type="number" name="year" min="2000" max="9998" defaultValue={year} required /></label>
-          <label>Quarter<select name="quarter" defaultValue={quarter}>{periods}</select></label>
-          <label>Campus{data?.campuses.length ? <select name="campus_id" defaultValue={campus}>
-            <option value="">All campuses</option>
-            {data.campuses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select> : <input readOnly value={data?.campus_name ?? 'Loading…'} />}</label>
-          <label>Category<select name="category" defaultValue={category}>
-            <option value="">All categories</option>
-            {categoryOptions.map(name => <option key={name}>{name}</option>)}
-          </select></label>
-          {isComparison && <>
-            <label>Compare with year<input type="number" name="compare_year" min="2000" max="9998" defaultValue={compareYear} required /></label>
-            <label>Compare with quarter<select name="compare_quarter" defaultValue={compareQuarter}>{periods}</select></label>
-          </>}
-          <button className="analytics-print" type="submit">Apply filters</button>
-        </form>
-
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setError('Analytics took too long to load.');
+    }, 20000);
+    void load().finally(() => window.clearTimeout(timeout));
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [attempt]);
+  const isComparison = view === 'comparisons';
+  const categories = new Set(data?.activity_categories);
+  if (category) categories.add(category);
+  const campusName = data?.campus_name || data?.campuses.find(row => String(row.id) === campus)?.name;
+  const scope = campusName || (campus ? 'Selected campus' : 'University-wide');
+  return <div className={isComparison || view === 'needs_attention' ? 'analytics-page analytics-comparison' : 'analytics-page'}>
+    <header className="an-head">
+      <div><p className="an-eyebrow">{scope} · {year} reporting year</p>
+        <h1>Reports &amp; analytics</h1>
+        <p>Review reporting coverage, activity results, and campus performance.</p>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {!data && !error && <p role="status">{isComparison ? 'Loading comparison…' : 'Loading findings…'}</p>}
-      {data && <>
-        {isComparison ? baseline && <ComparisonResults current={data} baseline={baseline} /> : <Attention data={data.attention} />}
-        <MetricGuide data={data} section={view} />
-      </>}
-    </div>;
-  }
-  return <div className="analytics-page">
-    <header className="an-head"><div><p className="an-eyebrow"><span>{data?.campus_name || 'University-wide'} · {year} reporting year</span></p><h1>Reports &amp; analytics</h1><p>Review reporting coverage, activity results, and campus performance.</p></div><div className="analytics-header-action" aria-hidden="true" /></header>
-    <AnalyticsNavigation reportsUrl={data?.reports_url ?? '?tab=reports'} view={view} destination={tabUrl} />
-    <div className="analytics-compare-controls"><form className="analytics-filters" action={location.pathname} autoComplete="off" aria-label="Analytics Filters">
+      <a className="an-open-reports" href={data?.reports_url ?? root?.dataset.reportsUrl}>Open Reports</a>
+    </header>
+    <AnalyticsNavigation reportsUrl={data?.reports_url} view={view} destination={tabUrl} />
+    <form className="an-filters" action={location.pathname} autoComplete="off" aria-label="Analytics filters">
       <input type="hidden" name="tab" value="analytics" />
       <input type="hidden" name="view" value={view} />
-      <label>Year <input type="number" name="year" min="2000" max="9998" defaultValue={year} required /></label>
-      <label>Quarter <select name="quarter" defaultValue={quarter || '0'}>
-        <option value="0">Full Year</option>
-        {[1, 2, 3, 4].map(number => <option key={number} value={number}>Q{number}</option>)}
+      <label>Year{view === 'overview'
+        ? <select name="year" value={selectedYear} onChange={event => setSelectedYear(event.target.value)}>
+            {(data?.year_options ?? [Number(year)]).map(item => <option key={item}>{item}</option>)}
+          </select>
+        : <input type="number" name="year" min="2000" max="9998" value={selectedYear}
+            onChange={event => setSelectedYear(event.target.value)} required />}
+      </label>
+      <label>Quarter<select name="quarter" defaultValue={quarter || '0'}>
+        {[4, 3, 2, 1, 0].map(q => <option key={q} value={q}>{q ? `Q${q}` : 'Full year'} {selectedYear}</option>)}
       </select></label>
-      {!!data?.campuses.length && <label>Campus <select name="campus_id" defaultValue={campus}>
-        <option value="">All Campuses</option>
-        {data.campuses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </select></label>}
-      <label>Live Activity Category <input name="category" maxLength={50} defaultValue={category} /></label>
-      <button type="submit">Apply Filters</button>
+      <label>Campus<select name="campus_id" key={data ? 'loaded' : 'pending'} defaultValue={campus}>
+        <option value="">All campuses</option>
+        {campus && !campusName && <option value={campus}>Selected campus</option>}
+        {data?.campuses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </select></label>
+      <label>Category<select name="category" defaultValue={category}>
+        <option value="">All categories</option>
+        {[...categories].map(name => <option key={name}>{name}</option>)}
+      </select></label>
+      {isComparison && <>
+        <label>Compare year<input type="number" name="compare_year" min="2000" max="9998" defaultValue={compareYear} required /></label>
+        <label>Compare quarter<select name="compare_quarter" defaultValue={compareQuarter}>
+          {[0, 1, 2, 3, 4].map(q => <option key={q} value={q}>{q ? `Q${q}` : 'Full year'}</option>)}
+        </select></label>
+      </>}
+      <button className="an-button" type="submit" disabled={!data && !error}>Apply filters</button>
     </form>
-    </div>
-    {error && <p role="alert">{error}</p>}
+    {error && <div className="an-error" role="alert">
+      <span>{error} Your selected filters are retained.</span>
+      <button className="an-button" type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>
+    </div>}
     {!data && !error && <p role="status">Loading Analytics…</p>}
-    {data && <MetricGuide data={data} section={view} />}
+    {data && view === 'overview' && <MetricGuide data={data} section={view} />}
+    {data && view === 'overview' && <AnalyticsBoard data={data} />}
+    {data && isComparison && baseline && <ComparisonResults current={data} baseline={baseline} />}
+    {data && view === 'needs_attention' && <Attention data={data.attention} />}
+    {data && view !== 'overview' && <MetricGuide data={data} section={view} />}
     {data && view === 'brief' && <ExecutiveBrief data={data} />}
   </div>;
 }

@@ -17,3 +17,34 @@
 .ca-overview .an-funnel .an-bar{clip-path:none;border-radius:6px;height:10px}.ca-overview .an-funnel .an-bar i{margin-inline:0;border-radius:6px}.ca-overview .an-funnel li{gap:8px;grid-template-columns:minmax(120px,1.4fr) minmax(60px,2fr) 32px 44px}
 .ca-small-charts{grid-template-columns:repeat(3,minmax(0,1fr))}.ca-small-charts figure{grid-template-columns:minmax(0,1fr);padding:6px}.ca-small-charts figcaption{min-height:58px}.ca-small-charts svg{max-height:110px}.ca-overview .an-funnel a{text-decoration:none}.ca-overview .an-funnel a:hover{text-decoration:underline}
 @media(max-width:1200px){.ca-small-charts{grid-template-columns:minmax(0,1fr)}.ca-small-charts figure{grid-template-columns:minmax(100px,1fr) minmax(0,2fr)}.ca-small-charts figcaption{min-height:0}.ca-small-charts svg{max-height:70px}}
+
+.ca-controls :is(button, input, select), .ca-banner button { min-height: 44px; }
+.ca-controls label { min-width: 0; }
+.ca-workspace .analytics-navigation { margin: 0; }
+.ca-controls form { min-width: 0; }
+.ca-controls [name=year] { width: 6rem; }
+@media (min-width: 621px) and (max-width: 1220px) {
+  .an-filters:has([name=compare_year]), .ca-controls form:has([name=compare_year]) {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ca-controls form:has([name=compare_year]) label:has([name=category]) { grid-column: span 2; }
+  .an-filters:has([name=compare_year]) .an-button { grid-column: span 2; justify-content: center; }
+  .an-filters:has([name=compare_year]) label :is(input, select),
+  .ca-controls form:has([name=compare_year]) label :is(input, select) { width: 100%; max-width: 100%; }
+}
+@media (max-width: 620px) {
+  .an-filters, .ca-controls form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .ca-controls label:has([name=category]) { grid-column: 1 / -1; }
+  :is(.an-filters, .ca-controls) label :is(input, select)[name] {
+    width: 100%;
+    max-width: 100%;
+  }
+  .an-filters .an-button { justify-content: center; }
+  .ca-overview .an-funnel li { grid-template-columns: minmax(0, 1fr) 32px 44px; }
+}
