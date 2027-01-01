@@ -1,16 +1,82 @@
 # PSU Volunteer Hub — Continuation Handoff
 
-## Current handoff, 31 December 2026
+## Current handoff, 1 January 2027
 
 ### Resume here
 
-Railway verification passed for **`31647d5f`** on 31 December 2026 (PHT).
+Railway verification passed for **`ab780ea2`** on 1 January 2027 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `31647d5f` before this documentation update.
+verified at `ab780ea2` before this documentation update.
+Prioritize desktop web for UI changes, then check mobile layouts.
 Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
 user's request.
+
+### Reports and Analytics fixes (`ab780ea2`)
+
+1. Applying Director [Analytics filters](ui/analytics/main.tsx) keeps the
+   selected campus. Coordinators remain scoped to their assigned campus.
+2. Quarter labels update as soon as the year changes. Selecting Q2 2025
+   displays and submits Q2 2025.
+3. The Director's [Consolidation](ui/reports/DirectorConsolidation.tsx)
+   links preserve campus, year and quarter on the return to Analytics.
+   Consolidation totals remain university-wide.
+4. Consolidation uses the shared [report navigation](ui/shared/ReportSections.tsx).
+   Forms stays visible for both roles. Only Directors see Consolidation.
+5. Analytics charts, tables and deadline badges fit narrow screens for
+   both roles. Wide trend tables scroll within their own region.
+6. Director Reports cards wrap status badges and stack on narrow screens
+   so labels and values stay inside the cards.
+7. Director Analytics now offers Retry after a timeout or load failure,
+   matching Coordinator recovery. Both roles retain the requested filters
+   and a scoped Reports link during errors.
+8. Reports and Analytics headings align on desktop. All four Analytics
+   views use consistent filter spacing and blue Apply filters buttons
+   at least 44px high. The Consolidation Apply label also fits at 320px.
+
+### Regression results
+
+All **1,733 unique pytest cases passed** across the grouped run and reruns.
+The first pass had 1,698 passes, 19 failures and 16 opt-in skips. All 19
+failures passed on rerun. The 16 opt-in cases passed on a disposable
+loopback MariaDB instance, which was shut down.
+
+Commit `058d480e` fixed the Activities page's requested year, removed an
+unnecessary previous-period lookup to meet the existing 20-query Coordinator
+Analytics budget, and corrected test dates and queue selection at year rollover.
+Production deadline and attendance rules stayed unchanged.
+
+TypeScript, the React production build and six local Chromium checks passed.
+The [staff walkthrough](tests/qa_task_views.py) covers role-specific links,
+keyboard retry after a simulated HTTP 503, filter retention and layout.
+Desktop checks covered 1024px, 1366px and 1920px. Reports and Analytics
+also passed at 390px and 320px. **Coordinator Proposals** still overflows
+horizontally by 2px at 320px.
+
+### Railway verification (`ab780ea2`)
+
+Railway reported `SUCCESS` for deployment `b08be558-5520-4ce7-8274-019d1bc64e5b`.
+The running container confirmed its deployment ID. Both the custom and
+Railway domains returned HTTP 200 for the homepage and sign-in, redirected anonymous
+[Q4 2026 Analytics](https://www.psuvolunteerhub.tech/workspaces/reports?tab=analytics&year=2026&quarter=4)
+requests to sign-in and served all five Reports and Analytics JS/CSS files
+byte for byte as tested locally.
+
+Read-only checks inside the deployed app passed for one Director and one
+Coordinator across Home, task follow-up, Reports, proposals, Activities
+with the requested year, calendar, all four Analytics views and Forms.
+Both workspace APIs passed campus and period checks for Q4 2026 and Q2 2025.
+The Director could open Consolidation and return to the scoped Reports list.
+The Coordinator had no Consolidation link and direct access returned HTTP 403.
+
+Use the production campus catalogue for verification. The local Lingayen
+fixture ID returned HTTP 400. Repeating the check with the production ID
+passed. A separate Director reached the Terms gate and no terms were accepted.
+Live browser sign-in and writes were untested. Temporary Railway SSH keys
+were revoked and local key pairs deleted.
+
+## Previous handoff, 31 December 2026
 
 ### Railway verification (`31647d5f` and `9a278dea`)
 
