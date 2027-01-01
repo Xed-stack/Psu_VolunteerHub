@@ -4,26 +4,31 @@
 
 ### Resume here
 
-Railway verification passed for **`5d6b28ad`** on 1 January 2027 (PHT).
+Railway verification passed for **`3916f1e4`** on 1 January 2027 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `5d6b28ad` before this documentation update.
+verified at `3916f1e4` before this documentation update.
 Prioritize desktop web for UI changes, then check mobile layouts.
 Preserve the unrelated local `AGENTS.md` edit. Batch 83 was skipped at the
 user's request.
 
-### Railway verification (`5d6b28ad`)
+### Railway verification (`3916f1e4` and `5d6b28ad`)
 
-Railway reported `SUCCESS` for deployment `b48922d3-80fe-411a-85d1-7efecbb70998`.
-The running container confirmed that ID. This commit changed only `HANDOFF.md`
-and retained the five Analytics fixes from `167a2822` below.
+Railway reported `SUCCESS` for both deployments. Each running container
+confirmed its deployment ID. Both commits changed only `HANDOFF.md` and
+retained the five Analytics fixes from `167a2822` below.
+
+| Commit | Railway deployment ID | State when `3916f1e4` was verified |
+| --- | --- | --- |
+| `3916f1e4` | `c0c2d469-c3d9-4a5f-8779-276186462c7c` | Active |
+| `5d6b28ad` | `b48922d3-80fe-411a-85d1-7efecbb70998` | Removed after replacement |
 
 Both the custom and Railway domains returned HTTP 200 for Home and sign-in,
 redirected anonymous Analytics requests to sign-in, and served all five
 Reports and Analytics JS/CSS files byte for byte as tested locally.
 
-Read-only checks inside the deployed app passed for one Director and one
+Read-only checks on each deployment passed for one Director and one
 Coordinator across Home, follow-up, Reports, Activities, proposals, Calendar,
 Forms and all four Analytics views. Both workspace APIs passed campus and
 period checks. Analytics also passed invalid date recovery, comparisons and
@@ -33,7 +38,7 @@ HTTP 403 on direct access.
 
 A separate Director reached the Terms gate. No terms were accepted.
 Authenticated browser interactions were not repeated. Production data
-stayed unchanged, and the temporary Railway SSH key was removed.
+stayed unchanged, and each temporary Railway SSH key was removed.
 
 ### Five Analytics fixes (`167a2822`)
 
