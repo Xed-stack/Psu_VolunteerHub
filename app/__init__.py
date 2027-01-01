@@ -4,12 +4,14 @@ Flask Application Factory for PSU Volunteer Hub
 Creates and configures the Flask application instance.
 """
 import os
-from time import sleep
+from time import monotonic, sleep
 from flask import Flask, request, redirect, url_for, session, send_from_directory
 from flask_login import LoginManager, current_user
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.local import LocalProxy
+from werkzeug.exceptions import ServiceUnavailable
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.exc import OperationalError
 from app.models import db
@@ -26,6 +28,26 @@ from app.models.annual_plan import (AnnualPlan, AnnualIndicator, AnnualTarget, A
                                   AnnualActivityMapping, AnnualGoalProposal)
 from config import config
 from app.services.session_idle import check_inactivity, end_session, session_status
+
+
+MYSQL_CONNECTION_ERRORS = (2002, 2003, 2006, 2013)
+
+
+def _connect_after_wake(dialect, connection_record, args, kwargs):
+    """Retry only a fresh MySQL connection, before any transaction or query."""
+    if dialect.name != 'mysql':
+        return None
+    deadline = monotonic() + 10
+    for attempt in range(1, 6):
+        try:
+            return dialect.connect(*args, **kwargs)
+        except dialect.dbapi.OperationalError as exc:
+            code = exc.args[0] if exc.args else None
+            if code not in MYSQL_CONNECTION_ERRORS:
+                raise
+            if attempt == 5 or monotonic() + 2 >= deadline:
+                raise ServiceUnavailable(retry_after=5) from exc
+            sleep(2)
 
 
 def create_app(config_name=None):
@@ -500,13 +522,14 @@ def create_app(config_name=None):
                 except OperationalError as exc:
                     db.session.remove()
                     code = exc.orig.args[0] if exc.orig.args else None
-                    if code not in (2002, 2003, 2006, 2013) or attempt == 5:
+                    if code not in MYSQL_CONNECTION_ERRORS or attempt == 5:
                         raise
                     db.engine.dispose()
                     app.logger.warning(
                         'Startup database connection unavailable (MySQL code %s, '
                         'attempt %s/5); retrying in 2 seconds.', code, attempt)
                     sleep(2)
+            sqlalchemy_event.listen(db.engine, 'do_connect', _connect_after_wake)
     return app
 
 

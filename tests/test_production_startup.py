@@ -196,3 +196,61 @@ def test_production_does_not_skip_invalid_catalogue(monkeypatch, production_sett
     with pytest.raises(ValueError, match='Unsupported PSU campus records'):
         application.create_app('production')
     assert not pauses
+
+
+@pytest.fixture
+def waking_database(monkeypatch, production_settings):
+    instance = application.create_app('production')
+    pauses, attempts, writes = [], [], []
+    failures = []
+    monkeypatch.setattr(application, 'sleep', pauses.append)
+    with instance.app_context():
+        engine = db.engine
+        engine.dispose()
+        dialect = engine.dialect
+        connect = dialect.connect
+        monkeypatch.setattr(dialect, 'name', 'mysql')
+
+        def delayed_connect(*args, **kwargs):
+            attempts.append(1)
+            if failures:
+                raise dialect.dbapi.OperationalError(failures.pop(0), 'PRIVATE connection details')
+            return connect(*args, **kwargs)
+
+        monkeypatch.setattr(dialect, 'connect', delayed_connect)
+
+    @instance.route('/check-connection', methods=['GET', 'POST'])
+    def probe():
+        writes.append(1)
+        return str(db.session.execute(db.text('SELECT 1')).scalar())
+
+    instance.config['WTF_CSRF_ENABLED'] = False
+    return instance.test_client(), failures, pauses, attempts, writes
+
+
+def test_running_worker_waits_for_mysql_without_replaying_request(waking_database):
+    client, failures, pauses, attempts, writes = waking_database
+    failures.extend([2002, 2003])
+    response = client.post('/check-connection')
+    assert response.status_code == 200 and response.data == b'1'
+    assert pauses == [2, 2] and len(attempts) == 3 and len(writes) == 1
+
+
+@pytest.mark.parametrize('accept', ['text/html', 'application/json'])
+def test_unavailable_mysql_returns_retryable_response_then_recovers(waking_database, accept):
+    client, failures, pauses, attempts, writes = waking_database
+    failures.extend([2002] * 5)
+    response = client.get('/check-connection', headers={'Accept': accept})
+    assert response.status_code == 503
+    assert response.headers['Retry-After'] == '5'
+    assert response.cache_control.no_store and b'PRIVATE' not in response.data
+    assert response.mimetype == accept
+    assert pauses == [2] * 4 and len(attempts) == 5
+    assert client.get('/check-connection').status_code == 200
+
+
+def test_running_worker_does_not_retry_invalid_credentials(waking_database):
+    client, failures, pauses, attempts, writes = waking_database
+    failures.append(1045)
+    response = client.get('/check-connection')
+    assert response.status_code == 500 and not pauses and len(attempts) == 1

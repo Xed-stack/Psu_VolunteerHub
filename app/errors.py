@@ -10,6 +10,7 @@ ERRORS = {
     403: ('You don’t have access to this page', 'Your account doesn’t have permission to view this page.'),
     404: ('This page couldn’t be found', 'The address may be incorrect, or the page may have moved.'),
     500: ('Something went wrong', 'We couldn’t load this page. Please try again in a few moments.'),
+    503: ('Service temporarily unavailable', 'Please try again in a few moments.'),
 }
 
 
