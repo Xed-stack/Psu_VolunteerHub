@@ -169,6 +169,12 @@ def test_workspace_tabs_preserve_filters_and_selected_records(app):
     text = analytics.get_data(as_text=True)
     assert 'id="analytics-root"' in text
     assert 'data-year="2026"' in text
+    for invalid in ('oops', '1999', '9999'):
+        response = client.get(f'/workspaces/reports?tab=analytics&year={invalid}&quarter=5')
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert f'year={invalid}' not in html and 'quarter=5' not in html
+        assert f'data-year="{invalid}"' not in html and 'data-quarter="5"' not in html
 
 
 def test_analytics_api_separates_period_results_from_annual_commitments(app):

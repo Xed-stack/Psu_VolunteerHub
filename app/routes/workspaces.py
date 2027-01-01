@@ -186,7 +186,12 @@ def reports():
     year = request.args.get('year', now.year, type=int)
     quarter = request.args.get('quarter', (now.month - 1) // 3 + 1, type=int)
     if tab in ('analytics', 'brief'):
+        if not 2000 <= year <= 9998:
+            year = now.year
+        if quarter not in range(5):
+            quarter = (now.month - 1) // 3 + 1
         return render_template('workspaces/react_analytics.html',
+            activity_nav_year=year,
             ui_page_title='Executive Brief' if tab == 'brief' else 'Analytics',
             vite_entry=staff_vite_entry('ui/analytics/main.tsx'), year=year, quarter=quarter)
     if tab not in ('reports', 'consolidation'):

@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 from openpyxl import load_workbook
 from pypdf import PdfReader
+from sqlalchemy.orm import joinedload, selectinload
 from werkzeug.datastructures import MultiDict
 
 from app.models import db
@@ -147,11 +148,15 @@ def test_combined_activity_scope_and_overview_commitments(client,app,actors,evid
 
 def test_aggregation_query_count_stays_constant(app,actors,evidence):
     args=MultiDict()
-    with query_count(app) as small:
-        _activity_rows(Event.query,args,local_now())
+    def counts():
+        with query_count(app) as comparison:
+            _activity_rows(Event.query,args,local_now())
+        with query_count(app) as current:
+            _activity_rows(Event.query.options(joinedload(Event.campus), selectinload(Event.sdgs)),args,local_now())
+        return len(comparison), len(current)
+
+    small = counts()
     for i in range(30):
         evidence['record'](evidence['activity'](f'query {i}'),evidence['people'][0])
     db.session.commit();db.session.expire_all()
-    with query_count(app) as large:
-        _activity_rows(Event.query,args,local_now())
-    assert len(large)==len(small)==3
+    assert counts() == small == (2, 3)

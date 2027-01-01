@@ -1,5 +1,6 @@
+import { compareYear, compareQuarter, canCompare, useComparison } from './period';
 import { AnalyticsNavigation } from './AnalyticsNavigation';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Analytics } from './main';
 
 type RecordRow = {reference: string; title: string; period: string; status: string; version?: number;
@@ -50,10 +51,8 @@ export function CoordinatorAnalytics({api,initialYear,initialQuarter,initialCate
   const trigger=useRef<HTMLButtonElement | null>(null);
   const previousScroll=useRef(0);
   const appliedPeriod=initialQuarter==='0' ? 'Full year' : `Q${initialQuarter}`;
-  const pending=selection.year!==initialYear || selection.quarter!==initialQuarter || selection.category!==initialCategory;
-  const url=new URL(location.href);
-  const compareYear=url.searchParams.get('compare_year') || (['0','1'].includes(initialQuarter) ? String(Number(initialYear)-1) : initialYear);
-  const compareQuarter=url.searchParams.get('compare_quarter') ?? (initialQuarter==='1' ? '4' : String(Math.max(0,Number(initialQuarter)-1)));
+  const comparison = useComparison(view === 'comparisons', selection.year, selection.quarter);
+  const pending = comparison.pending || selection.year !== initialYear || selection.quarter !== initialQuarter || selection.category !== initialCategory;
   useEffect(()=>{
     const controller=new AbortController();let active=true;let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;controller.abort();},20000);
@@ -65,19 +64,12 @@ export function CoordinatorAnalytics({api,initialYear,initialQuarter,initialCate
     }
     setLoading(true);setError('');setData(undefined);
     const comparison=new URLSearchParams(query);comparison.set('year',compareYear);comparison.set('quarter',compareQuarter);
-    Promise.all([read(query),view==='comparisons' ? read(comparison) : undefined]).then(([current,previous])=>{
+    Promise.all([read(query),view==='comparisons' && canCompare ? read(comparison) : undefined]).then(([current,previous])=>{
       if(active){setData(current);setBaseline(previous);}
     }).catch(failure=>{if(active)setError(timedOut ? 'Loading took too long. Retry with your retained filters.' : failure instanceof TypeError ? 'Could not reach the server. Retry when connected.' : failure.message || 'Analytics could not load. Retry with your retained filters.');}).finally(()=>{clearTimeout(timer);if(active)setLoading(false);});
     return()=>{active=false;clearTimeout(timer);controller.abort();};
   },[api,initialYear,initialQuarter,initialCategory,view,attempt,compareYear,compareQuarter]);
   function destination(nextView:string) {const next=new URL(location.href);next.searchParams.set('tab','analytics');next.searchParams.set('view',nextView);next.searchParams.delete('metric');return next.href;}
-  function apply(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault();const values=new FormData(event.currentTarget),next=new URL(location.href);
-    for(const key of ['year','quarter','category','compare_year','compare_quarter']) {
-      const value=values.get(key);if(value!=null)next.searchParams.set(key,String(value));
-    }
-    next.searchParams.delete('metric');setLoading(true);setError('');setData(undefined);location.assign(next.href);
-  }
   function clear(){const next=new URL(location.href);next.searchParams.set('category','');next.searchParams.delete('metric');location.assign(next.href);}
   function open(key:MetricKey,button:HTMLButtonElement){trigger.current=button;previousScroll.current=window.scrollY;setMetric(key);const next=new URL(location.href);next.searchParams.set('metric',key);window.history.replaceState(null,'',next);requestAnimationFrame(()=>{details.current?.scrollIntoView({block:'start',behavior:'instant'});details.current?.focus({preventScroll:true});});}
   function close(){setMetric(null);const next=new URL(location.href);next.searchParams.delete('metric');window.history.replaceState(null,'',next);trigger.current?.focus({preventScroll:true});window.scrollTo({top:previousScroll.current,behavior:'instant'});}
@@ -92,13 +84,14 @@ export function CoordinatorAnalytics({api,initialYear,initialQuarter,initialCate
   return <div className="ca-workspace">
     <header><p>{campus} · {initialYear} reporting year</p><h1>Reports &amp; analytics</h1><p>Explore campus performance, reporting coverage, and activity trends for the selected period.</p></header>
     <AnalyticsNavigation reportsUrl={data?.reports_url} view={view} destination={destination} />
-    <div className="ca-controls"><form onSubmit={apply} autoComplete="off" aria-label="Analytics filters"><label>Year<select name="year" value={selection.year} onChange={event=>setSelection(current=>({...current,year:event.target.value}))}>{(data?.year_options ?? [Number(initialYear)]).map(year=><option key={year}>{year}</option>)}</select></label><label>Quarter<select name="quarter" value={selection.quarter} onChange={event=>setSelection(current=>({...current,quarter:event.target.value}))}>{[4,3,2,1,0].map(quarter=><option key={quarter} value={quarter}>{quarter ? `Q${quarter} ${selection.year}`:`Full year ${selection.year}`}</option>)}</select></label><label>Category<select name="category" value={selection.category} onChange={event=>setSelection(current=>({...current,category:event.target.value}))}><option value="">All categories</option>{categories.map(category=><option key={category}>{category}</option>)}</select></label>
-      {view==='comparisons' && <><label>Compare year<input type="number" name="compare_year" min={2000} max={9998} required defaultValue={compareYear}/></label><label>Compare quarter<select name="compare_quarter" defaultValue={compareQuarter}>{[0,1,2,3,4].map(quarter=><option key={quarter} value={quarter}>{quarter ? `Q${quarter}`:'Full year'}</option>)}</select></label></>}
-      <button className="ca-primary" disabled={loading} type="submit">{loading ? 'Applying…':'Apply filters'}</button><button type="button" onClick={clear} disabled={loading}>Clear category filter</button></form>
+    <div className="ca-controls"><form onSubmit={comparison.apply} autoComplete="off" aria-label="Analytics filters"><label>Year<select name="year" value={selection.year} onChange={event=>setSelection(current=>({...current,year:event.target.value}))}>{(data?.year_options ?? [Number(initialYear)]).map(year=><option key={year}>{year}</option>)}</select></label><label>Quarter<select name="quarter" value={selection.quarter} onChange={event=>setSelection(current=>({...current,quarter:event.target.value}))}>{[4,3,2,1,0].map(quarter=><option key={quarter} value={quarter}>{quarter ? `Q${quarter} ${selection.year}`:`Full year ${selection.year}`}</option>)}</select></label><label>Category<select name="category" value={selection.category} onChange={event=>setSelection(current=>({...current,category:event.target.value}))}><option value="">All categories</option>{categories.map(category=><option key={category}>{category}</option>)}</select></label>
+      {comparison.fields}
+      <button className="ca-primary" disabled={loading || !!comparison.message} type="submit">{loading ? 'Applying…':'Apply filters'}</button><button type="button" onClick={clear} disabled={loading}>Clear category filter</button></form>
       </div>
+    {comparison.message && <p className="ca-banner is-error" id="comparison-warning" role="alert">{comparison.message}</p>}
     {loading && <p className="ca-banner" role="status">Loading Analytics for {initialYear} · {appliedPeriod} · {initialCategory || 'All categories'}…</p>}
     {error && <div className="ca-banner is-error" role="alert">{error} Your selected filters are retained.<button onClick={()=>setAttempt(value=>value+1)}>Retry</button></div>}
-    <section className="ca-guide"><div><p><strong>{loading ? 'Requested scope':error ? 'Selected scope — data unavailable':'Active scope'}:</strong> {initialYear} · {appliedPeriod} · {campus} · Live category: {initialCategory || 'All categories'}</p><span className={`ca-badge ${loading || error || pending ? '':'is-ok'}`}>{loading ? 'Applying selected filters…':error ? 'Data unavailable':pending ? 'Pending changes — apply filters':'Applied filters match selection'}</span></div>
+    <section className="ca-guide"><div><p><strong>{loading ? 'Requested scope':error ? 'Selected scope — data unavailable':'Active scope'}:</strong> {initialYear} · {appliedPeriod} · {campus} · Live category: {initialCategory || 'All categories'}</p><span role="status" className={`ca-badge ${loading || error || pending || comparison.message ? '':'is-ok'}`}>{loading ? 'Applying selected filters…':error ? 'Data unavailable':comparison.message ? 'Check comparison period':pending ? 'Pending changes — apply filters':'Applied filters match selection'}</span></div>
       <details><summary>How to read these metrics</summary><p>Proposal processing, confirmation and funnel proposal stages use the annual cycle. The funnel’s reporting stage uses the selected report period. Category filters apply to live activity panels, not endorsed totals, proposal measures, readiness or annual commitments. Trends show full-year context.</p><p>Official totals use current endorsed or submitted versions, counting repeated underlying activities once. Live attendance can differ from frozen report attendance. Both count physical presence records; neither establishes unique people, service hours or impact. Missing values remain Not recorded; percentages require a measured, nonzero denominator.</p><a href={destination('brief')}>Open executive brief</a></details></section>
     {!data && <div className="ca-metrics" aria-busy={loading}>{[1,2,3,4].map(index=><section key={index}><h2>{error ? 'Unavailable':'Loading metric…'}</h2><strong>—</strong><p>{error ? 'Retry to load the selected scope.':'Loading metrics for the requested period…'}</p></section>)}</div>}
     {data && view==='overview' && <>

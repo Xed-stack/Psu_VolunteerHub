@@ -93,6 +93,57 @@ def check_analytics_scope(page, server, role, campus_id):
     expect(page.get_by_text('Active scope:', exact=True).locator('..')).to_contain_text('Lingayen')
 
 
+def check_comparison_filters(page, server, role):
+    base = server + '/workspaces/reports?tab=analytics'
+    form = page.get_by_role('form', name='Analytics filters')
+    apply = form.get_by_role('button', name='Apply filters', exact=True)
+    quarter = form.locator('[name=quarter]')
+    year = form.locator('[name=compare_year]')
+    baseline = form.locator('[name=compare_quarter]')
+    views = page.get_by_role('navigation', name='Analytics views')
+    page.goto(base + '&year=oops&quarter=5')
+    expect(apply).to_be_enabled()
+    assert 2000 <= int(form.locator('[name=year]').input_value()) <= 9998
+    expect(page.locator('main')).not_to_contain_text('NaN')
+    page.goto(base + '&view=comparisons&year=2026&quarter=1&compare_year=2026&compare_quarter=1')
+    expect(page.get_by_role('alert')).to_contain_text('different comparison period')
+    expect(page.get_by_text('Named comparison period')).to_have_count(0)
+    expect(apply).to_be_disabled()
+    page.goto(base + '&view=comparisons&year=2026&quarter=4')
+    expect(apply).to_be_enabled()
+    quarter.select_option('3')
+    expect(baseline).to_have_value('2')
+    apply.click()
+    expect(page.get_by_text('Q3 2026 (Jul–Sep) compared with Q2 2026', exact=False)).to_be_visible()
+    baseline.select_option('3')
+    expect(apply).to_be_disabled()
+    expect(page.get_by_role('alert')).to_contain_text('different comparison period')
+    year.fill('2024')
+    if role == 'coordinator':
+        expect(page.locator('.ca-guide')).to_contain_text('Pending changes')
+    apply.click()
+    expect(page.get_by_text('compared with Q3 2024', exact=False)).to_be_visible()
+    views.get_by_text('Overview').click()
+    expect(apply).to_be_enabled()
+    quarter.select_option('1')
+    apply.click()
+    expect(apply).to_be_enabled()
+    views.get_by_text('Comparisons').click()
+    expect(year).to_have_value('2024')
+    expect(baseline).to_have_value('3')
+    page.goto(base + '&view=comparisons&year=2026&quarter=1')
+    expect(year).to_have_value('2025')
+    expect(baseline).to_have_value('4')
+    for q in ('1', '0'):
+        page.goto(base + '&view=comparisons&year=2000&quarter=' + q, wait_until='networkidle')
+        expect(page.get_by_role('alert')).to_contain_text('Earlier periods')
+        expect(year).to_have_value('')
+        expect(apply).to_be_disabled()
+        year.fill('2001')
+        expect(apply).to_be_enabled()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
 def test_task_views(app, server):
     for i in range(3):
         make_event(app, f'Campus workshop {i}', attendance=False, evidence=False)
@@ -110,6 +161,8 @@ def test_task_views(app, server):
             context.add_cookies([dict(name='session', value=cookie, url=server)])
             page = context.new_page()
             page.set_default_timeout(6000)
+            page.set_viewport_size(dict(width=1366, height=850))
+            check_comparison_filters(page, server, role)
             for width in (1920, 320):
                 page.set_viewport_size(dict(width=width, height=900))
                 check_report_sections(page, server, role)

@@ -1,3 +1,4 @@
+import { year, quarter, compareYear, compareQuarter, canCompare, useComparison } from './period';
 import { AnalyticsNavigation } from './AnalyticsNavigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -111,15 +112,10 @@ function MetricGuide({ data, section }: { data: Analytics; section: View }) {
 }
 const root = document.getElementById('analytics-root');
 const params = new URLSearchParams(location.search);
-const year = params.get('year') || root?.dataset.year || '';
-const quarter = params.get('quarter') ?? root?.dataset.quarter ?? '0';
 const campus = params.get('campus_id') || '';
 const category = params.get('category') || '';
 const requested = params.get('view') || (params.get('tab') === 'brief' ? 'brief' : '');
 const view: View = Object.hasOwn(tabs, requested) ? requested as View : 'overview';
-const previousQuarter = quarter === '1' ? '4' : String(Math.max(0, Number(quarter) - 1));
-const compareYear = params.get('compare_year') || (quarter === '1' || quarter === '0' ? String(Math.max(2000, Number(year) - 1)) : year);
-const compareQuarter = params.get('compare_quarter') ?? previousQuarter;
 
 function value(input: Value) {
   if (input == null || input === '') return 'Not recorded';
@@ -577,14 +573,10 @@ function App() {
     }
     async function load() {
       try {
-        const comparisonFilters = new URLSearchParams(filters);
-        comparisonFilters.set('year', compareYear);
-        comparisonFilters.set('quarter', compareQuarter);
-        const currentRequest = loadPeriod(filters);
         const [current, comparison] = await Promise.all([
-          currentRequest,
-          view === 'comparisons'
-            ? (comparisonFilters.toString() === filters.toString() ? currentRequest : loadPeriod(comparisonFilters))
+          loadPeriod(filters),
+          view === 'comparisons' && canCompare
+            ? loadPeriod(new URLSearchParams({ ...Object.fromEntries(filters), year: compareYear, quarter: compareQuarter }))
             : undefined,
         ]);
         if (controller.signal.aborted) return;
@@ -603,6 +595,8 @@ function App() {
     return () => { window.clearTimeout(timeout); controller.abort(); };
   }, [attempt]);
   const isComparison = view === 'comparisons';
+  const [selectedQuarter, setSelectedQuarter] = useState(quarter);
+  const comparison = useComparison(isComparison, selectedYear, selectedQuarter);
   const categories = new Set(data?.activity_categories);
   if (category) categories.add(category);
   const campusName = data?.campus_name || data?.campuses.find(row => String(row.id) === campus)?.name;
@@ -616,7 +610,7 @@ function App() {
       <a className="an-open-reports" href={data?.reports_url ?? root?.dataset.reportsUrl}>Open Reports</a>
     </header>
     <AnalyticsNavigation reportsUrl={data?.reports_url} view={view} destination={tabUrl} />
-    <form className="an-filters" action={location.pathname} autoComplete="off" aria-label="Analytics filters">
+    <form className="an-filters" onSubmit={comparison.apply} autoComplete="off" aria-label="Analytics filters">
       <input type="hidden" name="tab" value="analytics" />
       <input type="hidden" name="view" value={view} />
       <label>Year{view === 'overview'
@@ -626,7 +620,7 @@ function App() {
         : <input type="number" name="year" min="2000" max="9998" value={selectedYear}
             onChange={event => setSelectedYear(event.target.value)} required />}
       </label>
-      <label>Quarter<select name="quarter" defaultValue={quarter || '0'}>
+      <label>Quarter<select name="quarter" value={selectedQuarter} onChange={event => setSelectedQuarter(event.target.value)}>
         {[4, 3, 2, 1, 0].map(q => <option key={q} value={q}>{q ? `Q${q}` : 'Full year'} {selectedYear}</option>)}
       </select></label>
       <label>Campus<select name="campus_id" key={data ? 'loaded' : 'pending'} defaultValue={campus}>
@@ -638,14 +632,11 @@ function App() {
         <option value="">All categories</option>
         {[...categories].map(name => <option key={name}>{name}</option>)}
       </select></label>
-      {isComparison && <>
-        <label>Compare year<input type="number" name="compare_year" min="2000" max="9998" defaultValue={compareYear} required /></label>
-        <label>Compare quarter<select name="compare_quarter" defaultValue={compareQuarter}>
-          {[0, 1, 2, 3, 4].map(q => <option key={q} value={q}>{q ? `Q${q}` : 'Full year'}</option>)}
-        </select></label>
-      </>}
-      <button className="an-button" type="submit" disabled={!data && !error}>Apply filters</button>
+      {comparison.fields}
+      <button className="an-button" type="submit" disabled={!!comparison.message || (!data && !error)}>Apply filters</button>
     </form>
+    {comparison.message && <p className="an-error" id="comparison-warning" role="alert">{comparison.message}</p>}
+    {comparison.pending && !comparison.message && <p role="status">Pending changes &mdash; apply filters</p>}
     {error && <div className="an-error" role="alert">
       <span>{error} Your selected filters are retained.</span>
       <button className="an-button" type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>
