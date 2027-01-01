@@ -4,11 +4,11 @@
 
 ### Resume here
 
-Railway verification passed for **`704c89c2`** on 1 January 2027 (PHT).
+Railway verification passed for **`ef1fb4d4`** on 1 January 2027 (PHT).
 The [live site](https://www.psuvolunteerhub.tech) runs on the
 `PSU-Volunteer-Hub-Demo` service in `zonal-light`. Railway follows
 `arlrom003/PSU-Volunteer-Hub` (`thesis/New-Flow`). Both GitHub remotes were
-verified at `704c89c2` before this documentation update.
+verified at `ef1fb4d4` before this documentation update.
 Prioritize desktop web for UI changes, then check mobile layouts.
 The project instructions in [AGENTS.md](AGENTS.md) were committed in
 `510f20e2`. Batch 83 was skipped at the user's request.
@@ -40,14 +40,27 @@ Four concurrent requests returned HTTP 200 when a local MariaDB instance
 restarted after 2.5 seconds. The first test server timed out during shutdown.
 It was stopped and cleaned up. A repeat run confirmed recovery and clean shutdown.
 
-### Railway verification (`704c89c2`)
+### Railway verification (`ef1fb4d4` and `704c89c2`)
+
+Commit `ef1fb4d4` changed only `HANDOFF.md` and retained the MySQL fix.
+Railway deployment `7cfa79ad-2361-4317-94b5-239ff9daf9eb` moved from
+`SLEEPING` to `SUCCESS`. The production container confirmed its deployment
+ID, service, environment and full commit SHA.
+
+The first homepage request after web service sleep returned HTTP 200 in
+4.31 seconds end to end. Railway recorded 3,766 ms for that request and
+16 ms and 18 ms for the next two homepage requests. The reviewed HTTP
+logs showed no 5xx responses. MySQL was already ready when the web service
+woke. A simultaneous production wake-up remains unverified.
 
 Railway reported `SUCCESS` for deployment `458b988f-ee68-4ebe-adda-b5059b56c5f1`.
 The production container confirmed its deployment ID, service and full commit SHA.
-An isolated process in that container simulated two MySQL connection refusals.
-The homepage then returned HTTP 200. The live database was never forced offline.
-The 17 deployment log entries reviewed showed no exceptions, HTTP 500 or 503
+The 17 deployment log entries reviewed for `704c89c2` showed no exceptions, HTTP 500 or 503
 responses, or startup retries.
+
+On each deployment, an isolated process simulated two MySQL connection
+refusals and the homepage recovered with HTTP 200. The live database stayed
+online during the simulation. The following checks passed on both commits.
 
 Both domains served the homepage and sign-in, redirected anonymous Analytics
 requests to sign-in, and matched all five tested Reports and Analytics assets.
@@ -57,11 +70,11 @@ views. Both APIs passed campus and period checks, including Analytics date
 recovery and year 2000 comparisons. The Director could open Consolidation and
 return to scoped Reports. The Coordinator had no link and received HTTP 403
 on direct access. A separate Director reached the Terms gate. No terms were
-accepted. The temporary SSH key was removed.
+accepted. Temporary SSH keys were removed. Production data was unchanged.
 
-Authenticated browser interactions and a natural production wake-up remain
-unverified for this commit. On the next idle-period check, compare the first
-homepage response with the database readiness timestamps.
+Authenticated browser interactions were not repeated. When both services
+are naturally idle, compare the first homepage request with the MySQL
+readiness timestamp to verify recovery during a simultaneous wake-up.
 
 ### Railway verification (`3916f1e4` and `5d6b28ad`)
 
