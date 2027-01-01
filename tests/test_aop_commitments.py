@@ -106,7 +106,8 @@ def test_immediate_commitments_exceed_target_and_no_attendance_gate(app, client)
     assert 'AOP Commitment Updated' in client.get('/notifications').get_data(as_text=True)
 
 
-def test_coordinator_workspace_reference_layout(app, client):
+def test_coordinator_workspace_reference_layout(app, client, monkeypatch):
+    monkeypatch.setattr('app.routes.aop.local_now', lambda: datetime(2026, 9, 1))
     director = _create_user(app, email='director-layout@test.com', role='director', campus_id=1)
     coordinator = _create_user(app, email='coordinator-layout@test.com', role='coordinator', campus_id=1)
     _login_as(client, director)
@@ -329,7 +330,8 @@ def test_retired_shared_evidence_preserves_aop_history_without_conversion(app, c
     from tests.test_annual_goals import target
     from app.models.event import Registration, Attendance
     original=target(campus=1,shared='retained-shared',basis=basis,value=1)
-    year=original.indicator.plan.year
+    year = date.today().year - 1
+    original.indicator.plan.year = year
     event=Event(title='Retained Shared Activity',description='Synthetic',campus_id=1,slots=10,
         date=datetime(year,7,1,8),end_date=datetime(year,7,1,9),lifecycle_status='approved')
     user_id=_create_user(app,role='volunteer',campus_id=1)

@@ -79,7 +79,7 @@ def test_grouped_preview_keeps_full_queue_individual_actions(client,app,actors):
     assert sum(group['count'] for group in data['finding_groups']) == len(data['follow_ups'])
     assert len([group for group in data['finding_groups'] if group['code']=='no_targets']) == 1
     assert b'Notify Coordinator' not in response.data
-    queue=client.get('/workspace/follow-up')
+    queue=client.get('/workspace/follow-up?finding_type=no_targets')
     assert queue.status_code == 200
     links = [a.attrs['href'] for a in parse_html(queue.text).all('a', **{'class': 'na-action'})
              if a.text == 'View AOP Goals']

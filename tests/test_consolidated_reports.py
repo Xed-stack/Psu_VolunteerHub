@@ -577,7 +577,8 @@ def test_unendorsed_private_frozen_export_has_no_paths_or_binaries(app):
         assert b'proposals/evidence.pdf' not in pdf_response.get_data()
 
 
-def test_incomplete_queue_separates_attendance_and_evidence_reasons(app):
+def test_incomplete_queue_separates_attendance_and_evidence_reasons(app, monkeypatch):
+    monkeypatch.setattr('app.routes.hub_reports.local_now', lambda: datetime(2026, 11, 12))
     with app.app_context():
         missing_attendance = make_event(app, 'Missing attendance', attendance=False)
         missing_evidence = make_event(app, 'Missing evidence', evidence=False)

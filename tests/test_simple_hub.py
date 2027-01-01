@@ -110,7 +110,8 @@ def test_proposal_progress_uses_exact_masterlist_membership(app, status, expecte
     db.session.add(item)
     db.session.commit()
     coordinator = login(app.test_client(), app, 'coordinator_a')
-    query = f'/api/v1/workspaces/proposals?tab=submissions&record={proposal_id}'
+    year = tracking.cycle_for(db.session.get(ProposalCall, call_id))
+    query = f'/api/v1/workspaces/proposals?year={year}&tab=submissions&record={proposal_id}'
     progress = coordinator.get(query).json['selected']['progress']
     assert [step['state'] for step in progress] == expected
     if status in ('endorsed', 'confirmed'):
@@ -136,7 +137,8 @@ def test_proposal_progress_revision_and_draft_visibility(app):
     db.session.add(ProposalMasterlistItem(masterlist_id=revised.id, proposal_id=old_id, proposal_version=1))
     db.session.commit()
     coordinator = login(app.test_client(), app, 'coordinator_a')
-    query = f'/api/v1/workspaces/proposals?tab=submissions&record={old_id}'
+    year = tracking.cycle_for(db.session.get(ProposalCall, call_id))
+    query = f'/api/v1/workspaces/proposals?year={year}&tab=submissions&record={old_id}'
     assert coordinator.get(query).json['selected']['progress'][0]['meta'] == 'Awaiting resubmission'
     new_id = make_proposal(app, call_id, status='confirmed', version=2, replaces_id=old_id)
     assert [step['state'] for step in coordinator.get(query.replace(f'record={old_id}', f'record={new_id}')).json['selected']['progress']] == ['upcoming', 'upcoming']
@@ -174,7 +176,8 @@ def test_returned_masterlist_requires_audited_correction_response(app):
         version=revised.version, action='Coordinator correction response').one()
     assert review.reason == note and review.actor_id == app.extra['users']['coordinator_a']
     director = login(director, app, 'director')
-    selected = director.get(f'/api/v1/workspaces/proposals?tab=masterlist&record={revised.id}').json['selected']
+    year = tracking.cycle_for(db.session.get(ProposalCall, call_id))
+    selected = director.get(f'/api/v1/workspaces/proposals?year={year}&tab=masterlist&record={revised.id}').json['selected']
     assert selected['correction_response'] == note
     assert selected['previous_return_note'] == 'Correct campus coverage.'
 
@@ -191,7 +194,8 @@ def test_revised_membership_keeps_carried_and_replaces_with_latest_accepted(app)
     assert director.post(f'/hub/masterlists/{original.id}/return', data={'note': 'Use latest revision.'}).status_code == 302
     revised = ProposalMasterlist.query.filter_by(replaces_id=original.id).one()
     coordinator = login(coordinator, app, 'coordinator_a')
-    query = f'/api/v1/workspaces/proposals?tab=masterlist&record={revised.id}'
+    year = tracking.cycle_for(db.session.get(ProposalCall, call_id))
+    query = f'/api/v1/workspaces/proposals?year={year}&tab=masterlist&record={revised.id}'
     options = coordinator.get(query).json['selected']['membership_options']
     assert {row['id'] for row in options} == {old_id}
     assert next(row for row in options if row['id'] == old_id)['selectable']
@@ -484,7 +488,8 @@ def test_acceptance_verifies_unit_and_tabs_share_membership(app):
     client = login(app.test_client(), app, 'coordinator_a')
     assert client.post(f'/hub/proposals/{first}/accept').status_code == 302
     assert db.session.get(DepartmentProposal, first).unit_verified
-    query = f'/api/v1/workspaces/proposals?call_id={call_id}&tab='
+    year = tracking.cycle_for(db.session.get(ProposalCall, call_id))
+    query = f'/api/v1/workspaces/proposals?year={year}&call_id={call_id}&tab='
     detail = query + f'submissions&record={first}'
     include = client.get(detail).json['selected']['include_action']
     assert client.post(include).status_code == 302

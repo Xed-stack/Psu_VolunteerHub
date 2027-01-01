@@ -20,6 +20,17 @@ from app.services.activity_workflow import local_now
 YEAR = local_now().year
 
 
+def ended_activity_period(monkeypatch):
+    """Allow one full activity day and the midnight attendance cutoff in the reporting year."""
+    now = max(local_now(), datetime(YEAR, 1, 3))
+    for module in ('app.routes.api_v1_reports', 'app.routes.api_v1_activities',
+                   'app.routes.hub_reports', 'app.services.hub_reports',
+                   'app.services.activity_workflow', 'app.services.attendance_state'):
+        monkeypatch.setattr(module + '.local_now', lambda: now)
+    start = max(datetime(YEAR, 1, 1), now - timedelta(days=20))
+    return start, start + timedelta(days=1)
+
+
 def pdf(name='document.pdf'):
     return (io.BytesIO(b'%PDF-1.4 consolidated e2e'), name)
 

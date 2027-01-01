@@ -171,7 +171,7 @@ def activities():
         return_to = ''
     return render_template('workspaces/react_activities.html', ui_page_title='Activities',
         vite_entry=staff_vite_entry('ui/activities/main.tsx'), calendar_return=return_to,
-        default_year=local_now().year)
+        default_year=request.args.get('year', local_now().year, type=int))
 
 
 @workspaces_bp.route('/reports')

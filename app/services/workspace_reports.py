@@ -175,7 +175,7 @@ def _activity_rows(query, args, now):
     """Aggregate registrations once per activity, avoiding roster multiplication."""
     selected = participant_condition(args)
     sex, affiliation = args.get('sex',''), args.get('affiliation',args.get('college_affiliation',''))
-    events = query.options(joinedload(Event.campus),selectinload(Event.sdgs)).order_by(Event.date, Event.id).all()
+    events = query.order_by(Event.date, Event.id).all()
     if not events:
         return []
     event_ids = query.with_entities(Event.id).statement
@@ -299,7 +299,9 @@ def workspace_report(base, args, user, now, forced_campus=None):
             query = query.filter(or_(Event.end_date.is_(None),Event.end_date > now))
     elif delivery:
         abort(400, description='Choose approved or conducted activities.')
-    rows = _activity_rows(in_period(query,scope['start'],scope['end']),args,now)
+    current_events = in_period(query, scope['start'], scope['end']).options(
+        joinedload(Event.campus), selectinload(Event.sdgs))
+    rows = _activity_rows(current_events, args, now)
     def totals(rows):
         return dict(approved=sum(r['event'].lifecycle_status == 'approved' and not r['conducted'] for r in rows),
                     conducted=sum(r['conducted'] for r in rows), attendees=sum(r['attendees'] for r in rows if r['conducted']))

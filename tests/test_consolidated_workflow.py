@@ -119,7 +119,7 @@ def make_event(app, proposal, start=None, end=None, status='draft', title='Activ
 def test_annual_call_edit_is_in_place_and_comparison_is_display_only(app):
     memo = db.session.get(CallMemorandum, app.extra['memo_id'])
     director = login(app.test_client(), app, 'director')
-    assert director.get('/hub/calls/new').status_code == 302
+    assert director.get(f'/hub/calls/new?year={memo.year}').status_code == 302
     assert director.post('/hub/calls/new', data={
         'title': 'Duplicate', 'year': '2026', 'campuses': str(app.extra['campus_a']),
         'document': pdf('duplicate.pdf')}, content_type='multipart/form-data').status_code == 409

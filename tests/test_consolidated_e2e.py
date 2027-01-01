@@ -30,16 +30,11 @@ from app.services.activity_workflow import local_now
 from tests.html_helpers import parse_html
 
 from tests.hub_test_helpers import (YEAR, pdf, login, anon, data_for, make_activity,
-                                    complete_event)
+                                    complete_event, ended_activity_period)
 
 
 def correction_deadline():
     return min(local_now().date() + timedelta(days=5), date(YEAR, 12, 31)).isoformat()
-
-
-def past_event(hub, days=20):
-    start = local_now() - timedelta(days=days)
-    return start, start + timedelta(days=1)
 
 
 @pytest.mark.parametrize('reviewed', [False, True])
@@ -336,7 +331,7 @@ def test_public_submission_retries_keep_one_private_receipt(hub):
         assert DepartmentProposal.query.filter_by(call_id=call.id).count() == 2
 
 
-def test_full_two_campus_journey(hub):
+def test_full_two_campus_journey(hub, monkeypatch):
     """Steps 1-9: Director call through consolidated, exported and OVPREI-reported results."""
     with hub.app_context():
         # 1. Director call, unconfigured planning reference, university target.
@@ -551,7 +546,6 @@ def test_full_two_campus_journey(hub):
         assert draft.payload['_hub_unit'] == 'New Extension Unit'
         assert draft.payload['_hub_annual_cycle'] == YEAR
         assert draft.payload['_hub_planning_alignment'] == lingayen.planning_alignment
-        end_start, end_finish = past_event(hub)
         first = make_activity(hub, lingayen, 'Lingayen outreach session one')
         second = make_activity(hub, lingayen, 'Lingayen outreach session two',
                                start=datetime.utcnow() + timedelta(days=8))
@@ -622,6 +616,7 @@ def test_full_two_campus_journey(hub):
 
         # 7. Evidence and participation: completed versus ended-but-incomplete.
         # Ended events are seeded directly; the publish route only accepts future starts.
+        end_start, end_finish = ended_activity_period(monkeypatch)
         ended_one = make_activity(hub, lingayen, 'Lingayen completed outreach',
                                   start=end_start, end=end_finish, status='approved')
         ended_two = make_activity(hub, lingayen, 'Lingayen external completed outreach',
@@ -871,12 +866,12 @@ def test_full_two_campus_journey(hub):
         assert views['overview']['overall_count'] == 2
         # Quarter scope isolates the category-bearing version from overlapping
         # project reports whose frozen rows have no codes (reported defect).
-        filters_q4 = hub_analytics.parse_filters({'year': str(YEAR), 'quarter': '4',
+        quarter_filters = hub_analytics.parse_filters({'year': str(YEAR), 'quarter': str(quarterly.quarter),
             'campus_id': str(hub.extra['campuses']['Lingayen'].id)})
-        views_q4 = hub_analytics.analytics_views(filters_q4,
+        quarter_views = hub_analytics.analytics_views(quarter_filters,
                                                  hub.extra['campuses']['Lingayen'].id)
         assert [row['code'] for row in
-                views_q4['overview']['endorsed']['category_totals']] == ['69-1', '82-2']
+                quarter_views['overview']['endorsed']['category_totals']] == ['69-1', '82-2']
         assert any(row['label'] == f'{quarterly.reference} v1' for row in
                    views['needs_attention']['superseded'])
         assert views['comparisons']['target']['value'] == 12

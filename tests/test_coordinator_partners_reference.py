@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 from app.models import db
+from app.services.activity_workflow import local_now
 from app.models.workspace import PartnerAgency, PartnerAgreement
 from tests.test_app import app, client
 from tests.test_workspace_overhaul import actors, sign_in, docx
@@ -67,7 +68,8 @@ def test_agreement_form_reference_layout(client, actors, records):
     body = client.get(f'/workspace/partners/{agency_id}/agreements/new').get_data(as_text=True)
     assert 'agreement-form-reference' in body and 'Back to Agency' in body
     assert 'Required fields are marked' in body and 'Agreement Reference' in body
-    assert 'e.g., MOA-2026-LG-001 or CHED-PSU-2026-08' in body
+    year = local_now().year
+    assert f'e.g., MOA-{year}-LG-001 or CHED-PSU-{year}-08' in body
     assert 'Validity Dates' in body and 'Activities must fall completely' in body
     assert 'Agreement Document' in body and 'PDF or DOCX, up to 10 MB' in body
     assert 'Save Agreement' in body and 'Cancel' in body

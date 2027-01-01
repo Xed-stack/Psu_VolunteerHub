@@ -7,7 +7,6 @@ gate that previously blocked the whole flow.
 """
 
 from tests.html_helpers import review_version
-from datetime import datetime, timedelta
 
 from app.models import db
 from app.models.simple_hub import (CallMemorandum, ConsolidatedReport, DepartmentProposal,
@@ -15,10 +14,10 @@ from app.models.simple_hub import (CallMemorandum, ConsolidatedReport, Departmen
 from app.services import hub_reports as reports
 
 from tests.hub_test_helpers import (YEAR, pdf, login, anon, data_for, make_activity,
-                                    complete_event)
+                                    complete_event, ended_activity_period)
 
 
-def test_e2e_smoke_flow(hub):
+def test_e2e_smoke_flow(hub, monkeypatch):
     """Director → Coordinator → Department → Volunteer → Report → Director consolidation."""
     with hub.app_context():
         # 1. Director creates a call WITH a planning document → planning_verified=True.
@@ -105,8 +104,7 @@ def test_e2e_smoke_flow(hub):
         assert registered.status_code in (200, 302), registered.get_data(as_text=True)[:400]
 
         # 9. Coordinator records attendance + evidence on a past activity for reporting.
-        end_start = datetime.utcnow() - timedelta(days=20)
-        end_finish = end_start + timedelta(days=1)
+        end_start, end_finish = ended_activity_period(monkeypatch)
         report_link = make_activity(hub, proposal, 'Smoke report activity')
         report_link.event.date = end_start
         report_link.event.end_date = end_finish
