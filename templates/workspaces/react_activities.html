@@ -7,7 +7,7 @@
 {% block content %}
 <div id="activities-root"
      data-api-url="{{ url_for('api_v1_activities.workspace_activities') }}"
-     data-session-url="{{ url_for('auth.session_activity') }}"
+     data-session-url="{{ url_for('auth.login') }}"
      data-role="{{ current_user.role }}"
      data-csrf-token="{{ csrf_token() }}"
      data-year="{{ default_year }}" data-calendar-return="{{ calendar_return }}">

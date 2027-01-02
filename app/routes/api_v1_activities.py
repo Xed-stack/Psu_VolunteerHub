@@ -1,5 +1,5 @@
 from flask import Blueprint, abort, current_app, jsonify, request, url_for
-from flask_login import current_user, login_required
+from flask_login import current_user
 from sqlalchemy import case, extract, func, or_
 from sqlalchemy.orm import selectinload
 
@@ -18,8 +18,11 @@ api_v1_activities_bp = Blueprint('api_v1_activities', __name__, url_prefix='/api
 
 
 @api_v1_activities_bp.get('/workspaces/activities')
-@login_required
 def workspace_activities():
+    if not current_user.is_authenticated:
+        response = jsonify(error='Sign in to view this workspace.', sign_in_url=url_for('auth.login'))
+        response.headers['Cache-Control'] = 'no-store'
+        return response, 401
     role = current_user.role
     if role not in ('coordinator', 'director', 'admin'):
         abort(403)

@@ -106,6 +106,9 @@ def test_activity_workspace(app, server, monkeypatch):
             expect(rows).not_to_contain_text('River restoration')
             now = activity.end_date
             expect(rows).to_contain_text('River restoration', timeout=10000)
+            context.clear_cookies()
+            page.get_by_role('form', name='Activity filters').locator('button').click()
+            expect(page.get_by_role('link', name='Sign in again')).to_have_attribute('href', '/auth/login')
             assert not errors
             context.close()
         browser.close()

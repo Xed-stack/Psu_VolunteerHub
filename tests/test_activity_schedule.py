@@ -7,6 +7,13 @@ from app.models.event import Event
 from tests.test_consolidated_reports import app, login, make_event
 
 
+def test_signed_out_activity_api_returns_login_url(app):
+    response = app.test_client().get('/api/v1/workspaces/activities', headers={'Accept': 'application/json'})
+    assert response.status_code == 401
+    assert response.json['sign_in_url'] == '/auth/login'
+    assert response.headers['Cache-Control'] == 'no-store'
+
+
 @pytest.mark.parametrize('role', ['director', 'coordinator_a'])
 def test_schedule_filters_and_completion(app, role, monkeypatch):
     now = datetime(2026, 11, 11, 16, 59)
