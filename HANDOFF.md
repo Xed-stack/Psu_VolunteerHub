@@ -4,9 +4,9 @@
 
 ### Resume here
 
-Railway verification and a production cold start passed for **`33fa255b`**,
-the handoff commit following Batch 88 (`9b5d7d7d` and `7bb1465d`). Both
-`origin` and `thesis` were verified at `33fa255b` on `New-Flow`.
+Railway verification passed for **`8f9eb84a`**, the handoff commit that
+documented the cold start of `33fa255b`. Both `origin` and `thesis` were
+verified at `8f9eb84a` on `New-Flow` before this update.
 Railway deploys automatically from `thesis/New-Flow`. No migration was needed.
 Prioritize desktop web for both Director and Coordinator.
 
@@ -14,6 +14,33 @@ When upcoming or ongoing activities are available, check their transition
 to Ended in production for both roles. The populated proposal and masterlist
 detail checks from Batch 87 also remain open. Keep production checks
 read-only and use local fixtures for posting, attendance and evidence changes.
+
+### Railway verification for `8f9eb84a` on 2 January 2027 (PHT)
+
+Railway reported `SUCCESS` during verification of deployment
+`93842114-2d48-47ba-8fd5-32c4777095ea`. The running production container
+for `PSU-Volunteer-Hub-Demo` confirmed `New-Flow` and commit
+`8f9eb84a1dff5ab28761017608e4403e0e32a694`. A later status check showed
+the same deployment sleeping. No cold start was timed for this commit.
+
+- The [public site](https://www.psuvolunteerhub.tech) and
+  [Railway domain](https://psu-volunteer-hub.up.railway.app) returned HTTP 200
+  for home and login. Anonymous Activities page requests redirected to login
+  (302). The API returned 401 JSON with the login URL and a no-store header.
+  All eight Activities assets matched the tested build on each domain.
+- Read-only sessions inside the service passed Activities, Calendar and Q4
+  2026 Analytics page checks. The Director could select all nine campuses.
+  The Coordinator remained scoped to the assigned campus for all nine filter
+  values. A separate Director reached the Terms gate, which was left intact.
+- In 2026 the Director saw 83 ended and four cancelled activities (87 total).
+  The Coordinator saw 11 ended activities. Summary, attendance, documents
+  and results passed for one populated activity per role. Neither role had
+  upcoming or ongoing activities, and both 2027 activity lists were empty.
+- Submission and masterlist APIs returned empty lists for both roles in
+  both years. Only the Coordinator received the create-masterlist action.
+  Populated proposal details, live schedule transitions, browser password
+  login and production writes remain unverified. The temporary SSH key was
+  revoked and production records were unchanged.
 
 ### Railway verification and cold start for `33fa255b` on 2 January 2027 (PHT)
 
