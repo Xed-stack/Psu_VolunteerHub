@@ -4,14 +4,38 @@
 
 ### Resume here
 
-Batch 87 shipped as **`b9281dec`** on `New-Flow`. Both `origin` and `thesis`
-were verified at that commit before this documentation update. Railway
-automatically deploys from `thesis/New-Flow`. No migration was required.
+Railway verification passed for **`14cc705f`**, the documentation commit
+following Batch 87 (`b9281dec`). Both `origin` and `thesis` were verified at
+`14cc705f` on `New-Flow`. Railway deploys automatically from
+`thesis/New-Flow`. No migration was required.
 Keep desktop web first for both Director and Coordinator.
 
 The remaining production check is to open populated proposal and masterlist
 details for both roles when records are available. Keep that check read-only.
 Use local fixtures for returns, proof uploads, resubmissions and approvals.
+
+### Railway verification for `14cc705f` on 2 January 2027 (PHT)
+
+Railway reported **SUCCESS** for deployment
+`cdd45997-1cc2-43ad-aa3f-630ed6f1cd0d`. The running production container
+for `PSU-Volunteer-Hub-Demo` confirmed branch `New-Flow` and commit
+`14cc705ff60a7e4be77189bf43476b0e6e3f6d7d`.
+
+- The [public site](https://www.psuvolunteerhub.tech) and
+  [Railway domain](https://psu-volunteer-hub.up.railway.app) returned HTTP 200
+  for home and sign-in. Signed-out masterlist requests redirected to sign-in
+  (302), and the protected API returned 401. All nine proposal assets on
+  each domain matched the tested build byte for byte.
+- Read-only sessions inside the running service passed the Calls, Submissions
+  and Masterlist page and API checks for 2026 and 2027. Analytics for Q4 2026,
+  Activities and Calendar pages returned 200 for both roles.
+- The Director could filter masterlists by all nine campuses. The Coordinator
+  stayed within the assigned campus for all nine filter values. Only the
+  Coordinator received the create-masterlist action. A separate Director
+  reached the Terms gate. No terms were accepted.
+- Both roles saw empty proposal lists in both years. Live browser password
+  login, populated details and approval writes remain unverified. The
+  temporary SSH key was revoked and production records were unchanged.
 
 ### Batch 87 fixes
 
