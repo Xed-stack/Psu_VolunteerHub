@@ -111,7 +111,8 @@ type Compose = {
   sdgs: Option[]; skills: Option[]; goals: Option[]; agencies: Option[];
   agreements: Array<Option & { agency_id: number }>;
 };
-type Payload = { year: number; tab: string; campus_id: number | null;
+type Payload = { batch: number; offset: number; categories: string[]; schedule_transition_ms: number | null; scheduleDeadline?: number;
+  year: number; tab: string; campus_id: number | null;
   campus_name?: string | null;
   campuses: Array<{ id: number; name: string }>; items: Item[]; total: number; truncated: boolean;
   selected: Selected | null; calendar_url: string | null;
@@ -119,6 +120,56 @@ type Payload = { year: number; tab: string; campus_id: number | null;
     form: Compose | null } | null };
 type Failure = { message: string; signIn?: string };
 const root = document.getElementById('activities-root');
+
+function activityState(item: Item) {
+  const ready = item.readiness;
+  if (ready?.cancelled || item.status === 'cancelled') return 'Cancelled';
+  if (item.status === 'draft') return ready?.proposal ? 'Approved · Unpublished' : 'Unpublished';
+  if (ready?.schedule === 'unknown') return 'Incomplete schedule';
+  if (ready?.ready) return ready.attendance_open ? 'Ready to draft' : 'Report ready';
+  if (ready?.ended) return 'Ended · Incomplete';
+  return ready?.schedule === 'ongoing' ? 'Published · Ongoing' : 'Published';
+}
+
+function listPage(pages: number) {
+  const page = Number(new URL(location.href).searchParams.get('page'));
+  return Number.isInteger(page) ? Math.min(Math.max(1, page), pages) : 1;
+}
+
+function useActivitySearch(q: string) {
+  const [searchInput, setSearchInput] = useState(q);
+  const [debouncedSearch, setDebouncedSearch] = useState(q);
+  useEffect(() => { setSearchInput(q); setDebouncedSearch(q); }, [q]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+  function search(value: string) {
+    setSearchInput(value);
+    const next = new URL(location.href);
+    value ? next.searchParams.set('q', value) : next.searchParams.delete('q');
+    next.searchParams.delete('page');
+    history.replaceState(history.state, '', next);
+  }
+  return { searchInput, search, debouncedSearch };
+}
+
+function ActivityBatches({ payload }: { payload: Payload }) {
+  if (!payload.truncated) return null;
+  const end = payload.offset + payload.items.length;
+  function url(batch: number) {
+    const next = new URL(location.href);
+    for (const key of ['page', 'detail_page', 'detail', 'record', 'evidence']) next.searchParams.delete(key);
+    next.searchParams.set('batch', String(batch));
+    next.searchParams.set('view', 'react');
+    return next.toString();
+  }
+  return <nav className="activities-detail-pager ac-list-pager" aria-label="Activity date ranges">
+    {payload.batch > 1 && <a href={url(payload.batch - 1)}>Newer activities</a>}
+    <span>Records {payload.offset + 1}–{end} of {payload.total}. Search and counts cover this range.</span>
+    {end < payload.total && <a href={url(payload.batch + 1)}>Older activities</a>}
+  </nav>;
+}
 
 function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, recordUrl, detailUrl, listUrl }: {
   payload: Payload; filters: ReturnType<typeof stateFromUrl>;
@@ -137,13 +188,8 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: 'center', behavior: 'instant' });
-  }, [payload.selected]);
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [payload.selected?.id, payload.selected?.detail]);
+  const { searchInput, search, debouncedSearch } = useActivitySearch(filters.q);
   const query = debouncedSearch.trim().toLowerCase();
   const filteredItems = query ? items.filter(item =>
     item.title.toLowerCase().includes(query) ||
@@ -151,20 +197,17 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
     (item.category || '').toLowerCase().includes(query) ||
     (item.department || '').toLowerCase().includes(query) ||
     (item.status || '').toLowerCase().includes(query)) : items;
-  const [searchPage, setSearchPage] = useState(1);
-  useEffect(() => { setSearchPage(1); }, [query]);
   const pages = Math.max(1, Math.ceil(filteredItems.length / LIST_PAGE_SIZE));
-  const page = query ? Math.min(Math.max(1, searchPage), pages)
-    : Math.min(Math.max(1, Number(filters.page) || 1), pages);
+  const page = listPage(pages);
   const visible = filteredItems.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
-  const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
+  const categories = Array.from(new Set([...payload.categories, filters.category].filter(Boolean)));
   const states = [['all', 'All schedule states'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'],
     ['past', 'Ended'], ['cancelled', 'Cancelled']];
   const role = root?.dataset.role || 'director';
   return <div className="ac-board">
     <header className="ac-head">
       <div><p className="ac-eyebrow">
-        <span>{payload.campus_id ? (payload.campuses.find(c => c.id === payload.campus_id)?.name || 'Campus') : 'University-Wide'} · Q4 {filters.year}</span></p>
+        <span>{payload.campus_id ? (payload.campuses.find(c => c.id === payload.campus_id)?.name || 'Campus') : 'University-Wide'} · {filters.year} annual cycle</span></p>
         <h1>Activities</h1><p>What is scheduled, what has ended, and what needs completion.</p></div>
       <div className="ac-header-actions">
         <nav className="ac-view" aria-label="Activity views">
@@ -174,12 +217,17 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
         <span className="ac-badge">Authorized read-only records</span>
       </div>
     </header>
-    <form className="ac-filters" onSubmit={apply} aria-label="Activity filters">
-      <input type="hidden" name="year" value={filters.year} />
+    <form key={JSON.stringify([filters.year, filters.tab, filters.campus, filters.category])}
+      className="ac-filters" onSubmit={apply} aria-label="Activity filters">
+      <label>Year<input type="number" name="year" min="2000" max="9999" required defaultValue={filters.year} /></label>
+      <label>Campus<select name="campus" defaultValue={filters.campus}>
+        <option value="">All campuses</option>
+        {payload.campuses.map(campus => <option key={campus.id} value={campus.id}>{campus.name}</option>)}
+      </select></label>
       <label>Schedule state<select name="tab" defaultValue={filters.tab}>
         {states.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
-      <label>Category<select name="category" defaultValue=""><option value="">All categories</option>
+      <label>Category<select name="category" defaultValue={filters.category}><option value="">All categories</option>
         {categories.map(category => <option key={category} value={category}>{category}</option>)}
       </select></label>
       <button className="ac-button" type="submit">Apply filters</button>
@@ -187,13 +235,13 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
     </form>
     <div className="ac-live-search">
       <input type="search" aria-label="Search activities" placeholder="Search activities (live)…"
-        value={searchInput} onChange={event => setSearchInput(event.target.value)} />
-      {searchInput && <button type="button" className="ac-button ac-button--quiet" onClick={() => setSearchInput('')}>Clear</button>}
-      {query && <span className="ac-hint">{filteredItems.length} match{filteredItems.length === 1 ? '' : 'es'}</span>}
+        value={searchInput} onChange={event => search(event.target.value)} />
+      {searchInput && <button type="button" className="ac-button ac-button--quiet" onClick={() => search('')}>Clear</button>}
+      {query && <span className="ac-hint" role="status">{filteredItems.length} match{filteredItems.length === 1 ? '' : 'es'}</span>}
     </div>
     <div className="ac-table-wrap" tabIndex={0} role="region" aria-label="Activity records">
       <table><thead><tr><th scope="col">Activity title</th><th scope="col">Unit</th><th scope="col">Schedule range</th>
-        <th scope="col">Workflow state</th><th scope="col">Attendance / evidence</th><th scope="col">Next action</th></tr></thead>
+        <th scope="col">Workflow state</th><th scope="col">Evidence</th><th scope="col">Next action</th></tr></thead>
         <tbody>{visible.length ? visible.map(item => <tr key={item.id} onClick={event => {
           if (!(event.target as HTMLElement).closest('a,button,input,select,textarea')) openRecord(item.id);
         }}>
@@ -201,18 +249,18 @@ function DirectorActivitiesBoard({ payload, filters, apply, tabUrl, openRecord, 
             <span className="ac-row-meta">{item.campus || 'Campus not recorded'} · {item.department || item.category || 'Unit not recorded'}</span></th>
           <td>{item.department || item.category || 'Not recorded'}</td>
           <td>{item.date ? `${formatDate(item.date)}${item.end_date ? `–${formatDate(item.end_date)}` : ''}` : 'Not recorded'}</td>
-          <td><span className={`ac-badge ac-badge--${item.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>{item.status}</span></td>
+          <td><span className={`ac-badge ac-badge--${item.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>{activityState(item)}</span></td>
           <td><a className="ac-action" href={recordUrl(item.id, "documents")}>Documents</a></td>
-          <td><a className="ac-action" href={recordUrl(item.id)}>Open record</a></td>
+          <td><a className="ac-action" data-activity={item.id} href={recordUrl(item.id)}>Open record</a></td>
         </tr>) : <tr><td colSpan={6}>No activities match these filters.</td></tr>}</tbody>
       </table>
     </div>
-    <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl}
-      onPage={query ? setSearchPage : undefined} />
+    <ActivityBatches payload={payload} />
+    <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl} />
     {payload.selected ? <div className="ac-inline-detail" ref={detailPanel}>
       <ActivityDetailScreen key={payload.selected.id + '-' + filters.detail} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'director'}
-        detailUrl={detailUrl} backUrl={tabUrl('all')} page={Number(filters.detailPage)} />
+        detailUrl={detailUrl} backUrl={tabUrl(filters.tab)} page={Number(filters.detailPage)} />
     </div> : <div className="ac-detail-placeholder" role="status">
       <span className="ac-placeholder-icon" aria-hidden="true">calendar_month</span>
       <h2>Select an activity to open its record</h2>
@@ -225,11 +273,15 @@ function stateFromUrl(href: string = location.href) {
   const params = new URL(href).searchParams;
   const requestedTab = params.get('tab') || 'all';
   const detailTab = ['details', 'participants', 'attendance', 'documents', 'results'].includes(requestedTab);
-  return { year: params.get('year') || root?.getAttribute('data-year') || String(new Date().getFullYear()),
-    tab: detailTab ? 'all' : requestedTab, campus: params.get('campus') || '', category: params.get('category') || '',
+  const year = params.get('year') || '';
+  const coordinator = root?.dataset.role === 'coordinator';
+  const queue = coordinator && requestedTab === 'cancelled' ? 'cancelled' : params.get('queue') || 'all';
+  const detail = params.get('detail') || (detailTab ? requestedTab : 'summary');
+  return { year: /^[2-9][0-9]{3}$/.test(year) ? year : new Intl.DateTimeFormat('en-US', {year: 'numeric', timeZone: 'Asia/Manila'}).format(new Date()),
+    tab: coordinator && queue === 'cancelled' ? 'all' : ['upcoming', 'ongoing', 'past', 'cancelled'].includes(requestedTab) ? requestedTab : 'all', campus: params.get('campus') || '', category: params.get('category') || '',
     record: params.get('record') || '',
-    q: params.get('q') || '', queue: params.get('queue') || 'all',
-    detail: params.get('detail') || (requestedTab === 'details' ? 'summary' : detailTab ? requestedTab : 'summary'),
+    q: params.get('q') || '', queue: ['needs-action', 'report-ready', 'cancelled'].includes(queue) ? queue : 'all',
+    detail: ['participants', 'attendance', 'documents', 'results'].includes(detail) ? detail : 'summary',
     detailPage: params.get('detail_page') || '1', page: params.get('page') || '1', compose: params.get('compose') || '',
     preview: params.get('preview') === '1', roster: params.get('roster') || 'psu' };
 }
@@ -245,12 +297,10 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
   listUrl: (page: number) => string;
 }) {
   const items = payload.items || [];
-  const [searchInput, setSearchInput] = useState(filters.q);
-  const [debouncedSearch, setDebouncedSearch] = useState(filters.q);
+  const { searchInput, search, debouncedSearch } = useActivitySearch(filters.q);
   const [proposalId, setProposalId] = useState(String(payload.start?.saved_ids[0] || payload.start?.proposals[0]?.id || ''));
   const listScroll = useRef(0);
   const detailPanel = useRef<HTMLDivElement>(null);
-  useEffect(() => { setSearchInput(filters.q); setDebouncedSearch(filters.q); }, [filters.q]);
   useEffect(() => { setProposalId(String(payload.start?.saved_ids[0] || payload.start?.proposals[0]?.id || '')); }, [payload.year]);
   useEffect(() => { if (!filters.record) window.scrollTo({ top: listScroll.current, behavior: 'instant' }); }, [filters.record]);
   useEffect(() => {
@@ -263,52 +313,45 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
     if (!filters.record || payload.selected?.detail !== filters.detail) return;
     const heading = detailPanel.current?.querySelector<HTMLElement>('.av-head h2');
     if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); heading.scrollIntoView({ block: 'start', behavior: 'instant' }); }
-  }, [payload.selected, payload.start?.form?.proposal_id]);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchInput), 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [payload.selected?.id, payload.selected?.detail, payload.start?.form?.proposal_id]);
   const query = debouncedSearch.trim().toLowerCase();
-  const scopedItems = items.filter(item => (filters.tab === 'all' || (filters.tab === 'cancelled' ? item.readiness?.cancelled : item.readiness?.schedule === filters.tab))
-    && (!filters.category || item.category === filters.category)
-    && (filters.queue === 'all' || (filters.queue === 'needs-action' ? item.readiness?.needs_action : filters.queue === 'report-ready' ? item.readiness?.ready : item.readiness?.cancelled)));
-  const filteredItems = query ? scopedItems.filter(item =>
-    item.title.toLowerCase().includes(query) ||
-    (item.readiness?.reference || '').toLowerCase().includes(query) ||
-    (item.readiness?.unit || '').toLowerCase().includes(query) ||
-    (item.department || '').toLowerCase().includes(query) ||
-    (item.status || '').toLowerCase().includes(query)) : scopedItems;
-  const [searchPage, setSearchPage] = useState(1);
-  useEffect(() => { setSearchPage(1); }, [query]);
+  const matches = items.filter(item => (!filters.category || item.category === filters.category)
+    && (!query || [item.title, item.readiness?.reference, item.readiness?.unit, item.department, item.status]
+      .some(value => value?.toLowerCase().includes(query))));
+  function inQueue(queue: string) {
+    return matches.filter(({ readiness }) => {
+      if (queue === 'cancelled') return readiness?.cancelled;
+      if (filters.tab !== 'all' && readiness?.schedule !== filters.tab) return false;
+      if (queue === 'needs-action') return readiness?.needs_action;
+      if (queue === 'report-ready') return readiness?.ready;
+      return true;
+    });
+  }
+  const filteredItems = inQueue(filters.queue);
   const pages = Math.max(1, Math.ceil(filteredItems.length / COORDINATOR_PAGE_SIZE));
-  const page = query ? Math.min(Math.max(1, searchPage), pages)
-    : Math.min(Math.max(1, Number(filters.page) || 1), pages);
+  const page = listPage(pages);
   const visible = filteredItems.slice((page - 1) * COORDINATOR_PAGE_SIZE, page * COORDINATOR_PAGE_SIZE);
   const currentIndex = filteredItems.findIndex(item => item.id === payload.selected?.id);
   const pending = (item: Item) => item.id !== payload.selected?.id && item.readiness?.needs_action &&
     !item.readiness.cancelled && !item.readiness.ready;
   const nextActivity = payload.selected?.readiness?.ready && searchInput === debouncedSearch
     ? filteredItems.slice(currentIndex + 1).find(pending) || filteredItems.find(pending) : undefined;
-  const categories = Array.from(new Set(items.map(item => item.category).filter(Boolean))) as string[];
+  const categories = Array.from(new Set([...payload.categories, filters.category].filter(Boolean)));
   const schedule = [['all', 'All schedules'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['past', 'Ended']];
   const start = payload.start;
   const chosen = start?.proposals.find(row => String(row.id) === proposalId);
   const draftActivityId = chosen?.draft_activity_id;
   const resumableProposal = start?.saved_ids.includes(Number(proposalId));
-  const queueTabs: Array<[string, string, number]> = [['all', 'All activities', items.length],
-    ['needs-action', 'Needs action', items.filter(item => item.readiness?.needs_action).length],
-    ['report-ready', 'Report ready', items.filter(item => item.readiness?.ready).length],
-    ['cancelled', 'Cancelled', items.filter(item => item.readiness?.cancelled).length]];
+  const queueTabs = [['all', 'All activities'], ['needs-action', 'Needs action'],
+    ['report-ready', 'Report ready'], ['cancelled', 'Cancelled']];
   function queueUrl(queue: string) {
-    const next = new URL(tabUrl(filters.tab)); next.searchParams.set('queue', queue); return next.toString();
+    const next = new URL(tabUrl(queue === 'cancelled' ? 'all' : filters.tab));
+    next.searchParams.delete('page');
+    next.searchParams.set('queue', queue);
+    return next.toString();
   }
   function clearUrl() {
-    const next = new URL(tabUrl('all')); ['queue', 'q', 'category'].forEach(key => next.searchParams.delete(key)); return next.toString();
-  }
-  function search(value: string) {
-    setSearchInput(value); const next = new URL(location.href);
-    value ? next.searchParams.set('q', value) : next.searchParams.delete('q');
-    next.searchParams.delete('page'); history.replaceState(history.state, '', next);
+    const next = new URL(tabUrl('all')); ['page', 'queue', 'q', 'category', 'batch'].forEach(key => next.searchParams.delete(key)); return next.toString();
   }
   if (start?.form) return <div className="ac-board ac-refined">
     <ActivityComposer key={`${start.form.proposal_id}:${start.form.proposal_version}`} data={start.form} csrf={root?.dataset.csrfToken || ''}
@@ -342,8 +385,8 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
       </div>
     </header>
     <AttendanceReminders items={items} recordUrl={recordUrl} />
-    <nav className="ac-queue-tabs" aria-label="Activity queues">{queueTabs.map(([key, label, count]) =>
-      <a key={key} href={queueUrl(key)} aria-current={filters.queue === key ? 'page' : undefined}>{label} <span>{count}</span></a>)}</nav>
+    <nav className="ac-queue-tabs" aria-label="Activity queues">{queueTabs.map(([key, label]) =>
+      <a key={key} href={queueUrl(key)} aria-current={filters.queue === key ? 'page' : undefined}>{label} <span>{inQueue(key).length}</span></a>)}</nav>
     <form key={`${filters.year}-${filters.tab}-${filters.category}`} className="ac-filters" onSubmit={apply} aria-label="Activity filters">
       <label>Year<input type="number" name="year" min="2000" max="9999" required defaultValue={filters.year} /></label>
       <label>Schedule<select name="tab" defaultValue={filters.tab}>
@@ -366,10 +409,10 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
         <tbody>{visible.length ? visible.map(item => {
           const summary = item.summary || { registered: 0, present: 0, uploaded: 0, gaps: 0, stage: item.status, next_action: 'Edit details' };
           const ready = item.readiness;
-          const state = ready?.cancelled ? 'Cancelled' : ready?.ready ? ready.attendance_open ? 'Ready to draft' : 'Report ready' : item.status === 'draft' ? ready?.proposal ? 'Approved · Unpublished' : 'Unpublished' : ready?.ended ? 'Ended · Incomplete' : ready?.schedule === 'ongoing' ? 'Published · Ongoing' : 'Published';
+          const state = activityState(item);
           return <tr key={item.id} className={filters.record === String(item.id) ? 'ac-selected' : undefined}>
-            <th scope="row"><a href={recordUrl(item.id, ready?.needs_action ? ready.section : undefined)} aria-current={filters.record === String(item.id) ? 'true' : undefined}><span className="ac-row-title">{item.title}</span>
-              <span className="ac-row-meta">{ready?.reference || `Activity #${item.id}`} · {ready?.schedule === 'past' ? 'Ended' : ready?.schedule === 'ongoing' ? 'Ongoing' : 'Upcoming'}</span></a>
+            <th scope="row"><a data-activity={item.id} href={recordUrl(item.id, ready?.needs_action ? ready.section : undefined)} aria-current={filters.record === String(item.id) ? 'true' : undefined}><span className="ac-row-title">{item.title}</span>
+              <span className="ac-row-meta">{ready?.reference || `Activity #${item.id}`} · {ready?.cancelled ? 'Cancelled' : !ready?.published ? 'Draft' : ready.schedule === 'past' ? 'Ended' : ready.schedule === 'ongoing' ? 'Ongoing' : ready.schedule === 'upcoming' ? 'Upcoming' : 'Check schedule'}</span></a>
               {ready?.published && !ready.cancelled && <div className="ac-record-links">
                 {ready.section !== 'participants' && <a href={recordUrl(item.id, 'participants')} aria-label={`Participants for ${item.title}`}>Participants</a>}
                 {ready.section !== 'documents' && <a href={recordUrl(item.id, 'documents')} aria-label={`Documents for ${item.title}`}>Documents</a>}
@@ -385,11 +428,10 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
           {items.length ? <a className="ac-button ac-button--quiet" aria-label="Clear filters and search" href={clearUrl()}>Clear filters</a> : <a className="ac-button" href={`/workspaces/annual?tab=call&year=${filters.year}`}>View campus call</a>}</div></td></tr>}</tbody>
       </table>
     </div>
-    <div className="ac-table-foot"><span>{visible.length} of {items.length} activities · {payload.campus_name || 'Assigned'} campus</span>
+    <div className="ac-table-foot"><span>{visible.length} of {filteredItems.length} activities · {payload.campus_name || 'Assigned'} campus</span>
       <span>Attendance records physical presence; impact is recorded separately.</span></div>
-    {payload.truncated && <p role="status">Showing the newest 250 activities. Counts and search cover these loaded records.</p>}
-    <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl} pageSize={COORDINATOR_PAGE_SIZE}
-      onPage={query ? setSearchPage : undefined} />
+    <ActivityBatches payload={payload} />
+    <ActivityListPager page={page} pages={pages} total={filteredItems.length} url={listUrl} pageSize={COORDINATOR_PAGE_SIZE} />
     {payload.selected ? <div className="ac-inline-detail" ref={detailPanel}>
       <ActivityDetailScreen key={payload.selected.id} selected={payload.selected} detail={filters.detail}
         csrf={root?.dataset.csrfToken || ''} role={root?.dataset.role || 'coordinator'}
@@ -405,6 +447,7 @@ function CoordinatorActivitiesBoard({ payload, filters, apply, tabUrl, recordUrl
 
 function ActivitiesApp() {
   const [filters, setFilters] = useState<ReturnType<typeof stateFromUrl>>(stateFromUrl);
+  const previousRecord = useRef<number | undefined>(undefined);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   useEffect(() => {
@@ -414,6 +457,13 @@ function ActivitiesApp() {
   const [searchPage, setSearchPage] = useState(1);
   useEffect(() => { setSearchPage(1); }, [debouncedSearch]);
   const [payload, setPayload] = useState<Payload | null>(null);
+  useEffect(() => {
+    const previous = previousRecord.current;
+    previousRecord.current = payload?.selected?.id;
+    if (!previous || payload?.selected || filters.record || payload?.start?.form) return;
+    const link = root?.querySelector<HTMLAnchorElement>(`.ac-table-wrap a[data-activity="${previous}"]`);
+    link?.focus();
+  }, [payload]);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(true);
   const [navigation, setNavigation] = useState(0);
@@ -427,9 +477,14 @@ function ActivitiesApp() {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const next = new URL(location.href);
+    next.searchParams.delete('batch');
     next.searchParams.set('year', String(values.get('year') || filters.year));
     const tab = values.get('tab');
     if (tab !== null) next.searchParams.set('tab', String(tab));
+    if (filters.queue === 'cancelled' && root?.dataset.role === 'coordinator') {
+      if (tab === 'all') next.searchParams.set('queue', 'cancelled');
+      else next.searchParams.delete('queue');
+    }
     const campus = values.get('campus');
     if (campus !== null) campus ? next.searchParams.set('campus', String(campus)) : next.searchParams.delete('campus');
     const category = values.get('category');
@@ -456,23 +511,30 @@ function ActivitiesApp() {
     setFailure(null);
     const api = new URL(root.dataset.apiUrl, location.origin);
     const page = new URL(location.href);
-    for (const key of ['year', 'tab', 'campus', 'category', 'record', 'detail', 'detail_page', 'compose', 'revision', 'roster',
+    for (const key of ['year', 'batch', 'tab', 'campus', 'category', 'record', 'detail', 'detail_page', 'compose', 'revision', 'roster',
       'roster_q', 'attendance_status', 'registration_status']) {
       const value = page.searchParams.get(key);
       if (value !== null) api.searchParams.set(key, value);
     }
+    api.searchParams.set('year', filters.year);
+    api.searchParams.set('tab', filters.tab);
+    api.searchParams.set('detail', filters.detail);
     if (root.dataset.role === 'coordinator') { api.searchParams.set('tab', 'all'); api.searchParams.delete('category'); }
     if (root.dataset.role === 'coordinator' && api.searchParams.get('detail') === 'attendance') {
       api.searchParams.set('roster_view', 'interactive');
       api.searchParams.set('roster', 'all');
     }
+    let sessionExpired = false;
     fetch(api, { credentials: 'same-origin', signal: controller.signal, headers: { Accept: 'application/json' } })
       .then(async response => {
-        if (!response.ok) throw new Error(response.status === 401 ? 'Your session has expired. Sign in again.' : 'The activity record could not be loaded. Try again.');
+        sessionExpired = response.status === 401;
+        if (!response.ok) throw new Error(sessionExpired ? 'Your session has expired. Sign in again.' : 'The activity record could not be loaded. Try again.');
         return response.json() as Promise<Payload>;
       })
       .then(data => {
+        if (controller.signal.aborted) return;
         const received = Date.now();
+        if (data.schedule_transition_ms != null) data.scheduleDeadline = received + data.schedule_transition_ms;
         for (const item of [...data.items, data.selected]) {
           const ready = item?.readiness;
           if (ready?.attendance_transition_ms != null) ready.deadline = received + ready.attendance_transition_ms;
@@ -480,15 +542,19 @@ function ActivitiesApp() {
         setPayload(data); setBusy(false);
       })
       .catch(error => {
-        if (error.name !== 'AbortError') { setFailure({ message: error.message, signIn: root?.dataset.sessionUrl }); setBusy(false); }
+        if (controller.signal.aborted) return;
+        setFailure({ message: error.message, signIn: sessionExpired ? root?.dataset.sessionUrl : undefined });
+        setBusy(false);
       });
     return () => controller.abort();
   }, [navigation]);
 
   useEffect(() => {
-    if (!payload || root?.dataset.role !== 'coordinator') return;
+    if (!payload || payload.start?.form || failure || busy) return;
     const records = payload.selected ? [...payload.items, payload.selected] : payload.items;
-    const next = Math.min(...records.map(row => row.readiness?.deadline ?? Infinity));
+    const attendance = root?.dataset.role === 'coordinator'
+      ? records.map(row => row.readiness?.deadline ?? Infinity) : [];
+    const next = Math.min(payload.scheduleDeadline ?? Infinity, ...attendance);
     if (!Number.isFinite(next)) return;
     let timer: number;
     function check() {
@@ -508,7 +574,7 @@ function ActivitiesApp() {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [payload]);
+  }, [payload, failure, busy]);
 
   function tabUrl(tab: string) {
     const next = new URL(location.href);
@@ -520,7 +586,7 @@ function ActivitiesApp() {
     next.searchParams.delete('detail');
     next.searchParams.delete('detail_page');
     next.searchParams.delete('evidence');
-    next.searchParams.delete('page');
+    if (!filters.record || tab !== filters.tab) next.searchParams.delete('page');
     return next.toString();
   }
 
@@ -542,7 +608,8 @@ function ActivitiesApp() {
   function recordUrl(id: number, detail?: string, year = filters.year) {
     const next = new URL(location.href);
     next.searchParams.set('year', year);
-    if (root?.dataset.role !== 'coordinator') next.searchParams.set('tab', 'all');
+    next.searchParams.set('tab', filters.tab);
+    if (root?.dataset.role === 'coordinator') next.searchParams.set('queue', filters.queue);
     next.searchParams.set('record', String(id));
     next.searchParams.set('view', 'react');
     next.searchParams.delete('compose');
@@ -589,7 +656,8 @@ function ActivitiesApp() {
 
   if (failure) return <section className="activities-error" role="alert"><h1>Activities unavailable</h1><p>{failure.message}</p>
     {failure.signIn && <a className="activities-button" href={failure.signIn}>Sign in again</a>}
-    <button className="activities-button activities-button--quiet" onClick={() => setNavigation(value => value + 1)}>Try again</button></section>;
+    <button className="activities-button activities-button--quiet" onClick={() => setNavigation(value => value + 1)}>Try again</button>
+    <a className="activities-button activities-button--quiet" href={location.pathname}>Reset activity filters</a></section>;
 
   const role = root?.dataset.role || '';
   const tabs = [['all', 'All activities'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['past', 'Past'], ['cancelled', 'Cancelled']];
@@ -1529,17 +1597,18 @@ function ActivityDetailScreen({ selected, detail, csrf, role, detailUrl, backUrl
   const draft = selected.status === 'draft';
   const readiness = expired && selected.readiness?.section === 'attendance'
     ? { ...selected.readiness, action: 'Review attendance' } : selected.readiness;
-  const label = cancelled ? 'Cancelled' : readiness?.ready ? readiness.attendance_open ? 'Ready to draft' : 'Report ready' : draft ? readiness?.proposal ? 'Approved · Unpublished' : 'Unpublished' : readiness?.ended ? 'Ended · Incomplete' : readiness?.schedule === 'ongoing' ? 'Published · Ongoing' : 'Published';
+  const label = activityState(selected);
+  const incompleteSchedule = readiness?.published && readiness.schedule === 'unknown';
   const upcoming = readiness?.schedule === 'upcoming' && !readiness.attendance_open;
   const steps = [
     { label: 'Preparation', ok: !!workflow?.reference || !draft, note: workflow?.reference || 'Activity saved' },
     { label: 'Publication', ok: !!readiness?.published, note: cancelled ? 'Not applicable' : draft ? 'Action needed · Check posting requirements' : 'Published to volunteers' },
-    { label: 'Attendance', ok: !!readiness?.attendance_complete && !upcoming && !draft,
-      note: cancelled ? 'Not applicable' : upcoming || draft ? 'Upcoming' : readiness?.attendance_complete ? `${stats.present} recorded present · No unrecorded outcomes` : 'Action needed · Attendance outcomes missing' },
+    { label: 'Attendance', ok: !!readiness?.attendance_complete && !upcoming && !draft && !cancelled && !incompleteSchedule,
+      note: cancelled ? 'Not applicable' : incompleteSchedule ? 'Check the schedule first' : upcoming || draft ? 'Upcoming' : readiness?.attendance_complete ? `${stats.present} recorded present · No unrecorded outcomes` : 'Action needed · Attendance outcomes missing' },
     { label: 'Evidence & results', ok: !!readiness?.evidence_complete && !!readiness.ended,
       note: cancelled ? 'Not applicable' : readiness?.section === 'documents' && !readiness.ended ? 'Review corrections' : !readiness?.ended ? 'Upcoming · After the activity' : readiness?.evidence_complete ? 'Required evidence supplied' : 'Action needed · Missing required evidence' },
     { label: 'Report readiness', ok: !!readiness?.ready,
-      note: cancelled ? 'Not applicable · Excluded from reporting' : readiness?.ready ? 'Report ready' : !readiness?.ended ? 'Upcoming · After the activity' : 'Action needed · Not report ready' },
+      note: cancelled ? 'Not applicable · Excluded from reporting' : readiness?.ready ? readiness.attendance_open ? 'Ready to draft' : 'Report ready' : !readiness?.ended ? 'Upcoming · After the activity' : 'Action needed · Not report ready' },
   ];
   const tabs: Array<[string, string]> = [['summary', role === 'coordinator' ? 'Summary' : 'Details'], ['participants', 'Participants'],
     ['attendance', 'Attendance'], ['documents', 'Documents'], ['results', 'Results']];

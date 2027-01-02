@@ -61,13 +61,18 @@ def workspace_activities():
     # Director and Admin may see published activity records and their cancellations.
     if role in ('director', 'admin'):
         query = query.filter(Event.lifecycle_status.in_(('approved', 'cancelled')))
+    categories = [name for name, in query.with_entities(Event.category).distinct()
+                  .order_by(Event.category) if name]
+    scheduled = query.filter(Event.lifecycle_status == 'approved', Event.end_date > Event.date)
+    # A record outside the current filter can enter it when delivery starts or ends.
+    boundary = scheduled.filter(Event.end_date > now).with_entities(
+        func.min(case((Event.date > now, Event.date), else_=Event.end_date))).scalar()
     if tab == 'upcoming':
-        query = query.filter(Event.date > now, Event.lifecycle_status == 'approved')
+        query = scheduled.filter(Event.date > now)
     elif tab == 'ongoing':
-        query = query.filter(Event.date <= now, Event.end_date > now,
-                             Event.lifecycle_status == 'approved')
+        query = scheduled.filter(Event.date <= now, Event.end_date > now)
     elif tab == 'past':
-        query = query.filter(func.coalesce(Event.end_date, Event.date) <= now)
+        query = scheduled.filter(Event.end_date <= now)
     elif tab == 'cancelled':
         query = query.filter(Event.lifecycle_status == 'cancelled')
 
@@ -75,7 +80,12 @@ def workspace_activities():
     if category:
         query = query.filter(Event.category == category)
     total = query.count()
-    events = query.order_by(Event.date.desc(), Event.id.desc()).limit(250).all()
+    limit = 250
+    batch = request.args.get('batch', 1, type=int)
+    last_batch = max(1, (total + limit - 1) // limit)
+    batch = min(max(1, batch), last_batch)
+    offset = (batch - 1) * limit
+    events = query.order_by(Event.date.desc(), Event.id.desc()).offset(offset).limit(limit).all()
     selected = None
     if record:
         selected_query = Event.query.filter(Event.id == record, extract('year', Event.date) == year)
@@ -164,7 +174,9 @@ def workspace_activities():
         stage = {'draft': 'Preparation', 'cancelled': 'Cancelled'}.get(status, 'Scheduled')
         if status == 'approved' and ended:
             stage = 'Reporting Requirements' if requirements else 'Ready for Reporting'
-        elif attendance_active and selected.date <= now:
+        elif selected_readiness['schedule'] == 'unknown' and status == 'approved':
+            stage = 'Incomplete schedule'
+        elif selected_readiness['schedule'] == 'ongoing':
             stage = 'Delivery'
         workflow = dict(
             stage=stage, requirements=requirements,
@@ -485,7 +497,7 @@ def workspace_activities():
         present = registered_query.filter(Registration.attendance_record.has(
             Attendance.status == 'present')).count()
         uploaded = Milestone.query.filter_by(event_id=event.id).count()
-        state = readiness_for(event)
+        state = selected_readiness if event is selected else readiness_for(event)
         evidence_gaps = state['evidence_gaps']
         attendance_gaps = len(state['attendance_gaps'])
         ended = state['ended']
@@ -648,6 +660,9 @@ def workspace_activities():
                       for campus in Campus.query.order_by(Campus.name).all()]
                      if role in ('director', 'admin') else []),
         'items': rows, 'total': total, 'truncated': total > len(rows),
+        'batch': batch, 'offset': offset,
+        'categories': categories,
+        'schedule_transition_ms': int((boundary - now).total_seconds() * 1000) + 1 if boundary else None,
         'selected': ({'id': selected.id, 'title': selected.title,
                       'readiness': selected_readiness,
                       'date': selected.date.isoformat() if selected.date else None,
@@ -679,7 +694,7 @@ def activity_readiness(event, now):
     cancelled = event.lifecycle_status == 'cancelled'
     published = event.lifecycle_status == 'approved'
     valid_schedule = bool(event.end_date and event.end_date > event.date)
-    ended = valid_schedule and event.end_date <= now
+    ended = published and valid_schedule and event.end_date <= now
     window_open = attendance_open(event, now)
     transition_ms = None
     if published and event.end_date and event.end_date > event.date:
@@ -690,7 +705,12 @@ def activity_readiness(event, now):
     evidence = hub_reports.evidence_gaps(event.id, corrections_only=not ended)
     ready = published and ended and not attendance and not evidence
     pending = Registration.query.filter_by(event_id=event.id, status='pending').count()
-    schedule = 'upcoming' if event.date > now else 'past' if ended else 'ongoing' if event.end_date else 'unknown'
+    if cancelled:
+        schedule = 'cancelled'
+    elif not published or not valid_schedule:
+        schedule = 'unknown'
+    else:
+        schedule = 'upcoming' if event.date > now else 'past' if ended else 'ongoing'
     link = HubActivityLink.query.filter_by(event_id=event.id).first()
     if cancelled:
         action, section, blocker = 'View cancellation', 'summary', event.cancellation_reason or 'Activity cancelled'

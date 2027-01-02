@@ -16,6 +16,10 @@
 .ac-badge--ended-incomplete{background:#ffeee0;color:#2c1600}
 .ac-badge--cancelled{background:#ffdad5;color:#410002}
 .ac-filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.ac-filters label{min-width:0;max-width:100%}
+.ac-filters input[name=year]{width:100px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:400 14px/20px Inter,sans-serif}
+.ac-board:not(.ac-refined) .ac-filters select{min-width:min(190px,100%);max-width:min(260px,100%)}
+.ac-board:not(.ac-refined) .ac-filters .ac-hint{flex-basis:100%}
 .ac-filters label{display:grid;gap:4px;color:var(--muted);font:600 12px/16px Inter,sans-serif}
 .ac-filters select{min-height:44px;min-width:190px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:400 14px/20px Inter,sans-serif}
 .ac-button{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--blue);border-radius:8px;background:var(--blue);color:#fff;font:600 14px/20px Inter,sans-serif;cursor:pointer}
