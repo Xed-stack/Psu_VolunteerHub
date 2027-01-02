@@ -4,6 +4,88 @@
 
 ### Resume here
 
+Batch 88 shipped on `New-Flow` in `9b5d7d7d` and **`7bb1465d`**. Both
+`origin` and `thesis` were verified at `7bb1465d` before this handoff update.
+Railway deploys automatically from `thesis/New-Flow`. No migration was needed.
+Prioritize desktop web for both Director and Coordinator.
+
+When upcoming or ongoing activities are available, check their transition
+to Ended in production for both roles. The populated proposal and masterlist
+detail checks from Batch 87 also remain open. Keep production checks
+read-only and use local fixtures for posting, attendance and evidence changes.
+
+### Batch 88 fixes
+
+- **Schedule and completion.** The [Activities API](app/routes/api_v1_activities.py)
+  counts only approved activities with a valid start and end in Upcoming,
+  Ongoing and Ended. Cancelled records stay separate. Drafts and missing or
+  invalid end times no longer appear as completed. List and detail labels
+  distinguish incomplete schedules, missing requirements, readiness to draft
+  while attendance is open, and readiness to report.
+- **Automatic updates.** [Activities](ui/activities/main.tsx) refreshes at
+  start and end times, including when a record enters a filtered list.
+  Schedule updates use a separate timer deadline from attendance reminders.
+  Refresh waits for unsaved or submitting forms and skips the composer.
+- **Director filters.** Replaced the fixed Q4 heading with the annual cycle.
+  Added year and campus controls and kept category choices available when
+  narrowing results. The table shows workflow progress and links to evidence.
+- **Coordinator queues.** Counts reflect search and category filters.
+  Opening Cancelled clears conflicting schedule filters. The table footer
+  counts matching records, and incomplete schedules prompt a schedule check.
+- **Navigation and layout.** Both roles retain search, filters and page
+  position when reopening records or navigating history. Closing details
+  restores keyboard focus to the record link when visible. Invalid year,
+  queue and view values fall back to supported choices. The [filter controls](ui/activities/activities.css)
+  wrap on narrow screens. Older and Newer links reach records beyond the
+  first 250. Search and counts cover the loaded range.
+- **Recovery.** The initial deployment of `9b5d7d7d` redirected signed-out
+  API calls to HTML. Follow-up `7bb1465d` returns HTTP 401 with JSON, a
+  login URL and `Cache-Control: no-store`. The [sign-in link](templates/workspaces/react_activities.html)
+  opens the login page. Other failures offer retry and filter reset.
+
+### Batch 88 regression results
+
+**1,743 unique cases passed across runs.** The full grouped run passed
+1,722 cases with 16 opt-in skips. All 16 passed on disposable MariaDB.
+The 129 affected-workflow checks and 52 follow-up checks passed, including
+five new [API cases](tests/test_activity_schedule.py). The two role cases
+initially reproduced cancelled and missing-end records in Ended. TypeScript,
+the React production build and Git whitespace checks passed.
+
+All **nine additional Chromium checks** passed. Eight earlier walkthroughs
+covered workflows including proposal conversion, duplicate posting prevention,
+attendance, evidence and reporting. The [Batch 88 walkthrough](tests/qa_batch_88.py)
+checked both roles at 1366, 1440 and 1920px, then 390 and 320px. It covered
+filter persistence, Back and Forward, keyboard focus, year limits, automatic
+completion, retry after a simulated 503 and sign-in after session expiry.
+An initial focus assertion targeted the text inside the Coordinator link.
+It passed after the test checked the focusable link itself.
+
+### Railway verification for `7bb1465d` on 2 January 2027 (PHT)
+
+Railway reported **SUCCESS** for deployment
+`2d96ffef-b09c-4cb3-9ced-64b99203f572`. The running production container
+for `PSU-Volunteer-Hub-Demo` confirmed `New-Flow` and commit
+`7bb1465dcefe0f2b53c81fef13a315b696bef20a`.
+
+- The [public site](https://www.psuvolunteerhub.tech) and
+  [Railway domain](https://psu-volunteer-hub.up.railway.app) returned HTTP 200
+  for home and login. Anonymous Activities page requests redirected to login
+  (302). The API returned 401 JSON with the correct login URL and no-store
+  header. All eight Activities assets matched the tested build on each domain.
+- Read-only sessions inside the service checked Activities, Calendar and
+  Q4 2026 Analytics. All nine campus filters worked for the Director. The
+  Coordinator stayed scoped to their assigned campus for all nine values.
+  A separate Director reached the Terms gate, which was left intact.
+- In 2026 the Director saw 87 records, including 83 ended and four cancelled.
+  The Coordinator saw 11 ended records. Summary, attendance, documents and
+  results passed for one populated record per role. Neither role saw upcoming
+  or ongoing records, and both 2027 lists were empty.
+- Live browser password login and production writes were untested. Temporary
+  SSH keys were revoked and production records were unchanged.
+
+## Previous handoff, 2 January 2027 (PHT), Batch 87
+
 Railway verification passed for **`14cc705f`**, the documentation commit
 following Batch 87 (`b9281dec`). Both `origin` and `thesis` were verified at
 `14cc705f` on `New-Flow`. Railway deploys automatically from
