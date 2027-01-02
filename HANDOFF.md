@@ -4,9 +4,9 @@
 
 ### Resume here
 
-Batch 89 shipped as **`d74ae2f8`**. Railway verification passed for Director
-and Coordinator. Both `origin` and `thesis` were verified at `d74ae2f8` on
-`New-Flow` before this handoff update.
+Railway verification passed for **`21f0d23b`**, the handoff commit following
+Batch 89 (`d74ae2f8`). Both `origin` and `thesis` were verified at `21f0d23b`
+on `New-Flow` before this update.
 Railway deploys automatically from `thesis/New-Flow`. No migration was needed.
 Prioritize desktop web for both Director and Coordinator.
 
@@ -14,6 +14,30 @@ When upcoming or ongoing activities are available, check their transition
 to Ended in production for both roles. The populated proposal and masterlist
 detail checks from Batch 87 also remain open. Keep production checks
 read-only and use local fixtures for posting, attendance and evidence changes.
+
+### Railway verification for `21f0d23b` on 2 January 2027 (PHT)
+
+Railway reported `SUCCESS` for deployment `3e645e18-8873-4df2-af10-f109471edcf2`.
+The running production container for `PSU-Volunteer-Hub-Demo` confirmed
+branch `New-Flow` and commit `21f0d23bb155921b38356ebfeacd11f49cecfa84`.
+
+- The [public site](https://www.psuvolunteerhub.tech) and
+  [Railway domain](https://psu-volunteer-hub.up.railway.app) returned HTTP 200
+  for home and login. Signed-out attendance page requests redirected to
+  login (302). The API returned 401 JSON with the login URL and a no-store
+  header. All eight Activities assets matched the tested build on each domain.
+- Read-only sessions inside the service passed Activities, Calendar and
+  Q4 2026 Analytics page checks. The Director could select all nine campuses.
+  The Coordinator stayed within the assigned campus for all nine filter
+  values. The Director saw 87 activities in 2026 and the Coordinator saw 11.
+  Both 2027 lists were empty. Another Director reached the Terms gate.
+- For each role, the two sampled rosters had 15 of 25 and 0 of 24 participants
+  eligible for certificates. Attendance and eligibility totals matched saved
+  records. The Director received aggregate data only on Participants and
+  Attendance, with no submission URL. Named searches returned 403. Coordinator
+  row-level eligibility matched the totals.
+- Live browser password login and production writes were untested. Temporary
+  SSH access was revoked and production records were unchanged.
 
 ### Batch 89 changes (`d74ae2f8`)
 
