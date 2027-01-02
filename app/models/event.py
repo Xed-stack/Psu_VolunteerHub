@@ -234,17 +234,21 @@ class Registration(db.Model):
     def is_confirmed(self) -> bool:
         return self.status in ('confirmed', 'completed')
 
+    @staticmethod
+    def certificate_statuses(event, now):
+        """Registration states eligible with a saved present mark."""
+        if not event or event.lifecycle_status != 'approved':
+            return ()
+        if event.end_date is not None and event.end_date <= now:
+            return ('completed', 'confirmed')
+        return ('completed',)
+
     @property
     def certificate_eligible(self) -> bool:
         """Eligibility requires completed participation recorded by attendance."""
         attendance = self.attendance_record
-        return bool(
-            (self.status == 'completed' or (self.status == 'confirmed'
-             and self.event.end_date is not None and self.event.end_date <= local_now()))
-            and self.event.lifecycle_status == 'approved'
-            and attendance
-            and attendance.status == 'present'
-        )
+        return bool(attendance and attendance.status == 'present'
+                    and self.status in self.certificate_statuses(self.event, local_now()))
 
 
 class CancellationRequest(db.Model):

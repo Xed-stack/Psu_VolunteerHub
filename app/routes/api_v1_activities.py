@@ -250,24 +250,27 @@ def workspace_activities():
             from app.services.attendance_state import default_condition, roster_filter, state
             roster_query = Registration.query.filter_by(event_id=selected.id)
             noncancelled = roster_query.filter(Registration.status != 'cancelled')
+            aggregate = role != 'coordinator'
+            eligible = Registration.certificate_statuses(selected, now)
+            present = noncancelled.filter(Registration.attendance_record.has(Attendance.status == 'present'))
             summary = dict(registered=noncancelled.count(),
                 external=noncancelled.filter(Registration.external_participant_id.isnot(None)).count(),
-                present=noncancelled.filter(Registration.attendance_record.has(Attendance.status == 'present')).count())
+                present=present.count(),
+                certificate_eligible=present.filter(Registration.status.in_(eligible)).count())
             full_roster = (detail == 'attendance' and role == 'coordinator'
                        and request.args.get('roster_view') == 'interactive')
-            unified = role == 'coordinator' and request.args.get('roster') == 'all'
+            unified = aggregate or request.args.get('roster') == 'all'
             external_attendance = request.args.get('roster') == 'external'
             attendance_counts = None
             if detail == 'attendance':
                 roster_query = noncancelled if unified else noncancelled.filter(Registration.external_participant_id.isnot(None)
                     if external_attendance else Registration.user_id.isnot(None))
-                if role == 'coordinator':
-                    effective_status = case((default_condition(now), 'absent'), else_=Attendance.status)
-                    totals = (roster_query.join(Event, Event.id == Registration.event_id)
-                              .outerjoin(Attendance, Attendance.registration_id == Registration.id)
-                              .with_entities(effective_status, func.count(Registration.id))
-                              .group_by(effective_status).all())
-                    attendance_counts = {status or 'unmarked': count for status, count in totals}
+                effective_status = case((default_condition(now), 'absent'), else_=Attendance.status)
+                totals = (roster_query.join(Event, Event.id == Registration.event_id)
+                          .outerjoin(Attendance, Attendance.registration_id == Registration.id)
+                          .with_entities(effective_status, func.count(Registration.id))
+                          .group_by(effective_status).all())
+                attendance_counts = {status or 'unmarked': count for status, count in totals}
             roster_search = (request.args.get('roster_q') or request.args.get('volunteer_search') or '').strip()[:200]
             attendance_filter = request.args.get('attendance_status', '').strip()
             registration_filter = request.args.get('registration_status', '').strip()
@@ -290,20 +293,19 @@ def workspace_activities():
                         ExternalParticipant.email.icontains(roster_search, autoescape=True)))))
             if attendance_filter and not full_roster:
                 roster_query = roster_filter(roster_query, attendance_filter, selected, now)
-            total = roster_query.count()
-            page_size = max(1, total) if full_roster else 5
+            total = summary['registered'] if aggregate else roster_query.count()
+            page_size = max(1, total) if full_roster or aggregate else 5
             if full_roster:
                 roster_query = roster_query.options(selectinload(Registration.attendance_record),
                     selectinload(Registration.external_participant), selectinload(Registration.user))
             pages = max(1, (total + page_size - 1) // page_size)
             detail_page = min(detail_page, pages)
-            registrations = roster_query.order_by(Registration.id.desc()).offset(
+            registrations = [] if aggregate else roster_query.order_by(Registration.id.desc()).offset(
                 (detail_page - 1) * page_size).limit(page_size).all()
-            if role != 'coordinator':
-                registrations = []
             def registration_data(row):
                 mark = state(row, now)
                 return dict(id=row.id,
+                    certificate_eligible=row.status in eligible and mark['status'] == 'present',
                     student_id=row.user.id_number if full_roster and not external_attendance and row.user else None,
                     external_reference=(row.external_participant.id_number if full_roster and unified and row.external_participant else None),
                     name=(row.participant.name if row.participant and row.participant.name else
@@ -314,12 +316,12 @@ def workspace_activities():
                     registered_at=row.registered_at.isoformat() if row.registered_at else None,
                     attendance_status=mark['status'] or '', attendance_default=mark['basis'] == 'system_default')
             detail_data = dict(total=total, page=detail_page, pages=pages,
-                summary=summary, aggregate_only=role != 'coordinator',
+                summary=summary, aggregate_only=aggregate,
                 roster_q=roster_search, attendance_filter=attendance_filter, registration_filter=registration_filter,
                 attendance_open=attendance_active,
                 can_edit=(detail == 'attendance' and role == 'coordinator' and
                           attendance_active),
-                submit_url=(url_for('workspace.external', event_id=selected.id)
+                submit_url=None if aggregate else (url_for('workspace.external', event_id=selected.id)
                     if external_attendance else url_for('coordinator.attendance')),
                 attendance_counts=attendance_counts,
                 external_attendance=external_attendance,

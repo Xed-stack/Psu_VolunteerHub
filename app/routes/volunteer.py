@@ -208,18 +208,17 @@ def _render_profile(errors=None, selected_skills=None, selected_interests=None,
 
     verified_attendance = Attendance.query.filter_by(
         user_id=current_user.id, status='present').count()
-    completed_participation = Registration.query.join(
+    completed = Registration.query.join(
         Registration.attendance_record
     ).join(Event, Registration.event_id == Event.id).filter(Registration.user_id == current_user.id,
              ((Registration.status == 'completed') | ((Registration.status == 'confirmed') &
               Event.end_date.isnot(None) & (Event.end_date <= local_now()))), Attendance.status == 'present',
-             Event.lifecycle_status == 'approved').count()
+             Event.lifecycle_status == 'approved')
+    completed_participation = completed.count()
     level = _level_progress(completed_participation)
 
-    distinct_categories = db.session.query(Event.category).join(
-        Attendance, Attendance.event_id == Event.id
-    ).filter(Attendance.user_id == current_user.id, Attendance.status == 'present')\
-     .distinct().count()
+    distinct_categories = completed.with_entities(Event.category).filter(
+        Event.category.isnot(None), Event.category != '').distinct().count()
 
     badges = _compute_badges(completed_participation, distinct_categories)
     preferred_categories = _preferred_categories(current_user.id)

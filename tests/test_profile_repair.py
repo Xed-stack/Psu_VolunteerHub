@@ -160,6 +160,30 @@ def test_failed_commit_keeps_old_photo(app, client, profile_user, tmp_path, monk
     assert list((tmp_path / 'uploads' / 'profiles').iterdir()) == [tmp_path / original]
 
 
+def test_category_badge_counts_only_completed_participation(app, client, profile_user):
+    uid, _ = profile_user
+    with app.app_context():
+        for event_id, status in enumerate(('completed', 'completed', 'cancelled'), 1):
+            event = db.session.get(Event, event_id)
+            event.category = f'Category {event_id}'
+            event.lifecycle_status = 'approved'
+            row = Registration(event_id=event_id, user_id=uid, status=status)
+            db.session.add(row)
+            db.session.flush()
+            db.session.add(Attendance(registration_id=row.id, user_id=uid, event_id=event_id, status='present'))
+        db.session.commit()
+
+    def badge():
+        body = client.get('/profile?section=impact').get_data(as_text=True)
+        return body.split('Category Explorer</strong>')[1].split('</li>')[0]
+
+    assert '<span>Not Yet Earned</span>' in badge()
+    with app.app_context():
+        Registration.query.filter_by(user_id=uid, event_id=3).one().status = 'completed'
+        db.session.commit()
+    assert '<span>Earned</span>' in badge()
+
+
 @pytest.mark.parametrize('extra_attendance', ['excused', None], ids=['excused', 'missing-attendance'])
 def test_milestones_require_completed_present(app, client, profile_user, extra_attendance):
     uid, _ = profile_user
