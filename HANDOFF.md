@@ -1,6 +1,84 @@
 # PSU Volunteer Hub — Continuation Handoff
 
-## Current handoff, 1 January 2027
+## Current handoff, 2 January 2027 (PHT)
+
+### Resume here
+
+Batch 87 shipped as **`b9281dec`** on `New-Flow`. Both `origin` and `thesis`
+were verified at that commit before this documentation update. Railway
+automatically deploys from `thesis/New-Flow`. No migration was required.
+Keep desktop web first for both Director and Coordinator.
+
+The remaining production check is to open populated proposal and masterlist
+details for both roles when records are available. Keep that check read-only.
+Use local fixtures for returns, proof uploads, resubmissions and approvals.
+
+### Batch 87 fixes
+
+- **Director approvals.** [Bulk selection](ui/proposals/DirectorApproval.tsx)
+  now includes only visible, eligible revisions. Changing search or filters
+  clears selection so hidden IDs cannot receive proof. The native checkbox
+  shows partial selection, and the status and proof dialog reflect the
+  selected count. Checkbox targets are 44px.
+- **Director returns.** The [proposal API](app/routes/api_v1_proposals.py)
+  lists previous return decisions separately from active reviews and totals.
+  After a return, the Director can refresh or reopen the read-only receipt
+  with the original version and note. Campus, year and call scope apply.
+  The receipt exposes no private revision draft ID, contents or actions.
+- **Coordinator revisions.** [Masterlists](ui/proposals/CoordinatorMasterlists.tsx)
+  identify who requested changes and which version they reviewed. A single
+  link reflects the revision's current status and opens the matching filter.
+  Other campuses cannot access the decision.
+- **Proposal navigation.** [Cycle changes](ui/proposals/main.tsx) clear stale
+  call IDs. Reviewing remaining submissions clears the prior search, and
+  unknown filter values fall back to a valid view.
+- **Shared display.** Both roles use [Manila time](ui/proposals/masterlistTime.ts)
+  for masterlist timestamps. Adjusted desktop spacing, eliminated horizontal
+  overflow on the Calls view at 320px and enlarged the completed-reviews
+  link from 17px to a minimum height of 44px.
+
+### Local regression results for `b9281dec`
+
+All **1,738 unique cases passed across runs**. The initial grouped run had
+1,720 passes, two failures and 16 skips. All 16 opt-in cases passed on
+disposable MariaDB. The Partners query-count test returned HTTP 503 during
+a build, then passed alone and with all 23 module tests. The cause was
+unconfirmed. The proposal revision test mixed a 2026 deadline with a 2027
+call. Aligning the fixture dates fixed it without changing deadline rules.
+All 14 final focused cases passed, including both initial failures.
+TypeScript, the React production build and Git whitespace checks passed.
+
+All **eight additional Chromium checks passed** across Batches 80, 82 and
+87 after rerunning the two phone checks that found the undersized link.
+The [Batch 87 walkthrough](tests/qa_batch_87.py) checked 1366, 1440 and
+1920px first, then 390 and 320px. Populated local tests covered selection,
+keyboard and dialog focus, return and revision history, proof upload and
+reuse, approval gating, reload, Back and Forward, queue filters and the
+Manila year boundary. [API tests](tests/test_director_masterlist_review.py)
+covered receipt scope and draft privacy.
+
+### Railway verification for `b9281dec`
+
+Railway reported **SUCCESS** for deployment
+`2ba76731-03ff-4667-bfb3-5048620f4b5e` in `zonal-light`. The running
+`PSU-Volunteer-Hub-Demo` production container confirmed `New-Flow` and
+`b9281decdacddccae7fba08af86a6bfe72f14433`.
+
+- The [public site](https://www.psuvolunteerhub.tech) and
+  [Railway domain](https://psu-volunteer-hub.up.railway.app) returned 200
+  for home and sign-in, redirected anonymous masterlist requests to sign-in
+  and returned 401 for the protected API. All nine proposal assets matched
+  the local build byte for byte on both domains.
+- Read-only, in-process sessions passed Calls, Submissions and Masterlist
+  page and API checks for 2026 and 2027. The Director could filter by all
+  nine campuses. The Coordinator stayed scoped to their assigned campus
+  for all nine values. Only the Coordinator received the create-masterlist
+  action. Another Director reached the Terms gate, which was left intact.
+- Both years returned empty lists for the tested sessions. Live password
+  login, populated details and production writes were untested. Temporary
+  SSH keys were revoked and production records were unchanged.
+
+## Previous handoff, 1 January 2027
 
 ### Resume here
 
