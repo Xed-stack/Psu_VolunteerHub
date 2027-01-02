@@ -4,10 +4,9 @@
 
 ### Resume here
 
-Batch 89 covers attendance, participation and certificate eligibility.
-The most recent production verification recorded here is **`7d976405`**,
-the handoff commit before Batch 89. Both `origin` and `thesis` were verified
-at `7d976405` on `New-Flow` before this update.
+Batch 89 shipped as **`d74ae2f8`**. Railway verification passed for Director
+and Coordinator. Both `origin` and `thesis` were verified at `d74ae2f8` on
+`New-Flow` before this handoff update.
 Railway deploys automatically from `thesis/New-Flow`. No migration was needed.
 Prioritize desktop web for both Director and Coordinator.
 
@@ -16,7 +15,7 @@ to Ended in production for both roles. The populated proposal and masterlist
 detail checks from Batch 87 also remain open. Keep production checks
 read-only and use local fixtures for posting, attendance and evidence changes.
 
-### Batch 89 changes
+### Batch 89 changes (`d74ae2f8`)
 
 - The [Activities API](app/routes/api_v1_activities.py) now counts PSU
   volunteers and external participants together in Director attendance
@@ -28,13 +27,16 @@ read-only and use local fixtures for posting, attendance and evidence changes.
   eligibility on individual records. The API and volunteer profile use the
   same [registration rules](app/models/event.py). Eligibility requires an
   approved activity, a saved present mark and either completed registration
-  or confirmed registration after the scheduled end. No certificates are
+  or confirmed registration at or after the scheduled end. No certificates are
   issued by this change.
 - Coordinator attendance shows unsaved marks and warns when saving would
   include changes outside the visible rows. Saved eligibility stays separate
   from provisional counts. Attendance labels distinguish excused, absent,
-  unmarked and system-default outcomes. Roster filters clear when switching
-  activities or views. Both roles refresh at attendance boundaries.
+  unmarked and system-default outcomes. External references appear alongside
+  names. Roster filters clear when switching activities or views, and invalid
+  participant types fall back to all participants. Searching the Documents
+  attendance preview preserves the participant list and shows how many
+  records the search covers. Both roles refresh at attendance boundaries.
 - The [volunteer profile](app/routes/volunteer.py) now counts distinct
   categories for Category Explorer from the same completed participation
   records used for levels. A [regression test](tests/test_profile_repair.py)
@@ -47,7 +49,7 @@ read-only and use local fixtures for posting, attendance and evidence changes.
   changes, undo, external ID search, save and reload. The eligible count
   stayed at two before saving and increased to three after saving.
 
-### Batch 89 local regression results
+### Batch 89 local regression results (`d74ae2f8`)
 
 All **1,747 unique cases passed across runs**. The grouped run passed
 1,727 cases with 16 opt-in skips. All 16 passed separately on disposable
@@ -56,6 +58,34 @@ including the four new cases. Initial tests reproduced incorrect Director
 totals, missing eligibility fields and the incorrect category badge.
 All ten Chromium walkthroughs passed. TypeScript, the React production
 build and whitespace checks passed. No database migration was needed.
+
+### Railway verification for `d74ae2f8` on 2 January 2027 (PHT)
+
+Railway reported `SUCCESS` for deployment
+`cc9d3fe7-b0c8-400f-a91a-24ff1387f399`. The running production container
+for `PSU-Volunteer-Hub-Demo` confirmed branch `New-Flow` and commit
+`d74ae2f814ace8c9d847032adfa961557d2ee6d0`. A later status check showed
+the same deployment sleeping.
+
+- The [public site](https://www.psuvolunteerhub.tech) and
+  [Railway domain](https://psu-volunteer-hub.up.railway.app) returned HTTP 200
+  for home and login. Signed-out attendance page requests redirected to
+  login (302). The API returned 401 JSON with the login URL and a no-store
+  header. All eight Activities assets matched the tested build on each domain.
+- Read-only sessions inside the service checked Activities, Calendar and
+  Q4 2026 Analytics. The Director could select all nine campuses. The
+  Coordinator stayed scoped to the assigned campus for all nine values.
+  The Director saw 87 activities in 2026 and the Coordinator saw 11.
+  Both 2027 lists were empty. Another Director reached the Terms gate.
+- For each role, the two largest 2026 rosters had 25 registrations with
+  15 eligible for certificates and 24 registrations with none eligible.
+  Participants and Attendance totals matched the saved records. Attendance
+  counts summed to active registrations. Director responses contained no
+  individual rows or submission URL and rejected named searches (403).
+  Coordinator row-level eligibility matched the totals.
+- Save and reload were tested locally. Live browser password login,
+  production writes and certificate issuance were outside these checks.
+  Temporary SSH access was revoked and production records were unchanged.
 
 ### Railway verification and cold start for `7d976405` on 2 January 2027 (PHT)
 
