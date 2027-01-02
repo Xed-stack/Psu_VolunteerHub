@@ -358,6 +358,7 @@
 .dm-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .dm-detail .dm-document-footer a, .dm-detail td > a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 .director-masterlists th > a { display: inline-flex; align-items: center; min-height: 44px; }
+.director-masterlists section + section { margin-top: 24px; }
 .dm-detail :is(input, summary, button, a) { scroll-margin-block: 6rem; }
 .dm-document-select { display: grid; gap: .4rem; font-size: .8rem; margin-bottom: .75rem; }
 .dm-document-select select { width: 100%; min-height: 44px; padding: .5rem; background: #fff; color: var(--pr-ink); border: 1px solid var(--pr-line-strong); border-radius: var(--pr-radius); }
@@ -738,6 +739,7 @@
 .pc-calls-refined .pc-form-grid .pc-readonly-field { display: grid; gap: 4px; color: var(--pr-muted); font-size: 12px; font-weight: 600; }
 .pc-calls-refined .pc-saved-value { margin: 0; padding: 10px; background: var(--pr-soft); white-space: normal; overflow-wrap: anywhere; height: auto; font-weight: 400; }
 .pc-calls-refined .pc-call-explanation { grid-column: 1 / -1; }
+.pc-calls-refined .pc-field-label .pc-input { min-width: 0; width: 100%; box-sizing: border-box; }
 .pc-calls-refined .pc-input:disabled { background: var(--pr-soft); cursor: not-allowed; }
 .pc-calls-refined :is(a, button, input, select):focus-visible { outline: 3px solid var(--pr-blue); outline-offset: 3px; }
 

@@ -11,6 +11,7 @@ import { PdfPreview } from '../shared/PdfPreview';
 import { ApprovalEvidenceForm, GroupedApprovalEvidenceForm, sharedApprovalDetails, type ApprovalEvidenceItem } from './ApprovalEvidenceForm';
 import './proposals.css';
 import { DirectorApproval } from './DirectorApproval';
+import { masterlistDate } from './masterlistTime';
 
 function reviewLabel(status?: string | null) {
   if (status === 'Confirmed') return 'Approved by Director';
@@ -81,6 +82,7 @@ export type ProposalWorkspace = {
   call_id: number | null;
   record: number | null;
   rows: ProposalRow[];
+  returns?: Array<{ id: number; url: string; campus: string; reference: string; version: number }>;
   selected: null | { kind: string; id: number; reference: string; version: number; title?: string;
     campus?: string; department?: string; college?: string; status?: string; status_label?: string;
     submitted_at?: string; return_deadline?: string | null; requires_new_pdf?: boolean;
@@ -967,7 +969,9 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
     }
   }, [selectedId]);
   const params = new URLSearchParams(window.location.search);
-  const filter = params.get('filter') || 'all';
+  const requestedFilter = params.get('filter') || 'all';
+  const filter = ['pending', 'accepted', 'confirmed', 'endorsed', 'returned', 'rejected', 'draft'].includes(requestedFilter)
+    ? requestedFilter : 'all';
   const q = (params.get('q') || '').trim().toLowerCase();
   const rows = data.rows.filter(row => {
     const state = (row as any).review_state || row.status || '';
@@ -1006,6 +1010,9 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
     return next.toString();
   };
   const nextPending = rows.find(row => row.id !== selectedId && row.review_state === 'Pending Review');
+  const remaining = new URL(link('pending'));
+  remaining.searchParams.delete('q');
+  const [cycle, setCycle] = useState(data.year);
   const reviewTotal = counts.all - (counts.draft || 0);
   const showQueue = !!selectedId && data.rows.length > 1 && rows.length > 0;
   return <div className="proposals-coordinator-board pc-board pc-submissions-refined" onClickCapture={event => {
@@ -1019,10 +1026,11 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
       <div className="pc-controls">
         <form method="get" className="pc-cycle-filter">
           <input type="hidden" name="tab" value="submissions" />
-          {data.call_id && <input type="hidden" name="call_id" value={data.call_id} />}
+          {data.call_id && cycle === data.year && <input type="hidden" name="call_id" value={data.call_id} />}
           {params.get('filter') && <input type="hidden" name="filter" value={params.get('filter')!} />}
           {params.get('q') && <input type="hidden" name="q" value={params.get('q')!} />}
-          <label>Annual cycle<select name="year" className="pc-select" defaultValue={data.year}>
+          <label>Annual cycle<select name="year" className="pc-select" value={cycle}
+            onChange={event => setCycle(Number(event.target.value))}>
             {[...new Set([data.year, ...(data.cycle_years || [])])].sort((a, b) => b - a).map(year => <option key={year} value={year}>{year} annual cycle</option>)}
           </select></label><button className="pc-button pc-button--quiet" type="submit">Apply</button>
         </form>
@@ -1086,7 +1094,7 @@ function CoordinatorSubmissionsBoard({ data, tabUrl, csrf, reload, refreshing }:
       <div><strong>{saved.message}</strong><p>{saved.action === 'findings' ? 'Findings saved. Continue reviewing this proposal to record a decision.' : 'The queue and proposal status have been updated.'}</p></div>
       {saved.action === 'findings' ? <a className="pc-button pc-button--quiet" href="#cd-decision-title">Continue reviewing current</a>
         : nextPending ? <a className="pc-button" href={recordUrl(nextPending)}>Review next in this queue →</a>
-        : (counts.pending || 0) > 0 ? <a className="pc-button" href={tabUrl('submissions')}>Review remaining submissions</a>
+        : (counts.pending || 0) > 0 ? <a className="pc-button" href={remaining.href}>Review remaining submissions</a>
         : (counts.accepted || 0) > 0 ? <a className="pc-button" href={tabUrl('masterlist')}>Prepare masterlist</a>
         : <p>No other proposals need review in the current filter and search.</p>}
     </section>}
@@ -1289,6 +1297,20 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
     next.hash = 'director-masterlist-detail';
     return next.toString();
   };
+  if (selected?.status === 'Returned') return <div className="ml-review" id="director-masterlist-detail">
+    <nav aria-label="Masterlist navigation" className="line">
+      <a className="control" href={tabUrl('masterlist').split('#')[0]}>← Back to masterlists</a>
+    </nav>
+    <header className="panel">
+      <h1>Masterlist {selected.reference} · v{selected.version}</h1>
+      <p>{selected.campus} · Annual cycle {data.year} · Returned for correction</p>
+    </header>
+    <section className="notice bad" aria-labelledby="return-reason">
+      <h2 id="return-reason">Correction requested</h2>
+      <p className="return-note">{selected.return_note || 'No correction note recorded.'}</p>
+    </section>
+    <p>This decision is read-only. The Coordinator’s revisions remain private until resubmission.</p>
+  </div>;
   if (selected) return <DirectorApproval key={selected.id} record={selected} csrf={csrf} year={data.year}
     back={tabUrl('masterlist').split('#')[0]} next={nextReview && openUrl(nextReview.url)} director={data.role === 'director'} />;
   return <div className="proposals-call-board pc-board director-masterlists">
@@ -1319,7 +1341,7 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
             <td>{row.campus}</td>
             <td><span className={`pc-badge pc-badge--${row.status === 'Confirmed' ? 'success' : 'info'}`}>{reviewLabel(row.status)}</span></td>
             <td>{row.unit_coverage || 'Not recorded'}</td>
-            <td>{row.endorsed_by || 'Not recorded'}{row.endorsed_on && <div>{formatDate(row.endorsed_on)}</div>}</td>
+            <td>{row.endorsed_by || 'Not recorded'}{row.endorsed_on && <div>{masterlistDate(row.endorsed_on)}</div>}</td>
             <td><a className="pc-button pc-button--secondary" href={openUrl(row.url)}
               aria-label={`${row.status === 'Confirmed' ? 'View approval' : 'Review masterlist'} for ${row.campus}, ${row.reference} v${row.version}`}>
               {row.status === 'Confirmed' ? 'View approval' : 'Review masterlist'}</a></td>
@@ -1327,6 +1349,18 @@ function DirectorMasterlistsBoard({ data, csrf, tabUrl }: {
         </table>
       </div>
     </section>
+    {!!data.returns?.length && <section aria-labelledby="returned-masterlists">
+      <div className="pc-card-head"><h2 id="returned-masterlists">Returned for correction ({data.returns.length})</h2></div>
+      <div className="pc-table-wrap" role="region" tabIndex={0} aria-labelledby="returned-masterlists">
+        <table><thead><tr><th scope="col">Masterlist</th><th scope="col">Campus</th><th scope="col">Decision</th></tr></thead>
+          <tbody>{data.returns.map(row => <tr key={row.id}>
+            <th scope="row">{row.reference} v{row.version}</th><td>{row.campus}</td>
+            <td><a className="pc-button pc-button--secondary" href={openUrl(row.url)}
+              aria-label={`View correction for ${row.reference} v${row.version}`}>View correction</a></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>}
   </div>;
 }
 

@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ProposalWorkspace } from './main';
 import { ApprovalFields, sharedApprovalDetails } from './ApprovalEvidenceForm';
 import './director-approval.css';
+import { masterlistTime as stamp } from './masterlistTime';
 
 type Masterlist = NonNullable<ProposalWorkspace['selected']>;
 type Item = NonNullable<Masterlist['items']>[number];
 type Dialog = 'group_approval' | 'confirm' | 'return_masterlist' | 'shared_document';
-const stamp = (value?: string | null) => value && new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const revision = (row: Item) => row.reference + ' · v' + row.version;
 const badge = (row: Item) => <span className={row.covered ? 'pill good' : 'pill'}>{row.covered ? 'Proof complete' : 'Proof needed'}</span>;
 
@@ -18,9 +18,8 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
   const units = new Set(rows.map(row => row.department).filter(Boolean)).size;
   const done = rows.filter(row => row.covered).length;
   const percent = count ? Math.round(100 * done / count) : 0;
-  const [returned, setReturned] = useState('');
   const approved = record.status === 'Confirmed';
-  const actions = !returned && !approved ? record.masterlist_actions ?? {} : {};
+  const actions = record.status === 'Endorsed' ? record.masterlist_actions ?? {} : {};
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
   const [active, setActive] = useState(Number(new URLSearchParams(location.search).get('proposal')) || rows[0]?.proposal_id);
@@ -33,20 +32,20 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
   const [dirty, setDirty] = useState(false);
   const [reset, setReset] = useState(0);
   const [mobileList, setMobileList] = useState(false);
-  const eligible = rows.filter(row => !row.covered && !row.has_approval_record);
-  const group = eligible.filter(row => checked.includes(row.proposal_id));
   const visible = rows.filter(row => (filter === 'All' || (filter === 'Complete') === row.covered)
     && [row.title, row.department, revision(row)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const eligible = visible.filter(row => !row.covered && !row.has_approval_record);
+  const group = eligible.filter(row => checked.includes(row.proposal_id));
   const item = rows.find(row => row.proposal_id === active) ?? rows[0];
   const index = visible.indexOf(item);
   const fields = { documents: record.shared_documents, preview: actions.approval_suggestions, suggestions: sharedApprovalDetails(rows) };
   const duplicate = record.readiness?.checks.some(check => check.key === 'duplicate');
   const history = record.history ?? [];
-  const events = history.length + Number(!!returned);
+  const events = history.length;
   const titles = { group_approval: 'Apply shared approval proof', confirm: 'Confirm masterlist approval',
     return_masterlist: 'Return masterlist for correction', shared_document: 'Add shared approval document' };
   const blocked = dirty || busy || !actions.confirm;
-  const status = returned ? 'Returned for correction' : approved ? 'Approved' : 'Pending Director Approval';
+  const status = approved ? 'Approved' : 'Pending Director Approval';
   const commonRef = rows.every(row => row.approval_identifier === item?.approval_identifier) ? item?.approval_identifier : '';
   const pending = useRef(false);
   const leaving = useRef(false);
@@ -113,19 +112,13 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
         return;
       }
       setDirty(false);
-      if (modal === 'return_masterlist') {
-        setReturned(reason.trim());
-        setChecked([]);
-        setModal(undefined);
-        window.scrollTo(0, 0);
-      } else {
-        leaving.current = true;
-        const target = new URL(location.href);
-        target.searchParams.set('proposal', String(item.proposal_id));
-        target.hash = '';
-        window.history.replaceState(null, '', target);
-        location.reload();
-      }
+      leaving.current = true;
+      const target = new URL(location.href);
+      if (modal === 'return_masterlist') target.searchParams.delete('proposal');
+      else target.searchParams.set('proposal', String(item.proposal_id));
+      target.hash = '';
+      window.history.replaceState(null, '', target);
+      location.reload();
     } catch {
       setError('Could not confirm the save. Your entries are still here. Check the saved record before retrying.');
     } finally {
@@ -146,7 +139,7 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
     <header className="panel">
       <div className="spread summary">
         <div><div className="line"><h1>Masterlist {record.reference}</h1>
-          <span className={'pill ' + (approved ? 'good' : returned ? 'bad' : '')}>● {status}</span></div>
+          <span className={'pill ' + (approved ? 'good' : '')}>● {status}</span></div>
           <p>{record.campus} · Annual cycle {year} · Submitted by <b>{record.endorsed_by}</b>{record.endorsed_on && ' · ' + stamp(record.endorsed_on)}</p>
           <p>{count} {count === 1 ? 'proposal' : 'proposals'} · {units} implementing {units === 1 ? 'unit' : 'units'}</p>
         </div>
@@ -155,7 +148,6 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
             <button className="primary" disabled={blocked} onClick={() => open('confirm')}>Approve masterlist</button></div>
           <p className={blocked ? 'warn' : 'ready'}>{dirty ? 'Save or discard your changes before a decision.' : duplicate ? 'A revision is already on another active masterlist. Return for correction.' : actions.confirm ? '✓ Ready for Director approval' : 'Complete approval proof for the remaining ' + (count - done) + (count - done === 1 ? ' proposal.' : ' proposals.')}</p>
         </div> : <div>{approved && <><b>Finalized and read-only</b><p>{record.confirmed_by} · {stamp(record.confirmed_on)} · {record.confirmation_reference}</p></>}
-          {returned && <b>Returned and read-only</b>}
           {next && <a href={next}>Review next masterlist</a>}
           {approved && director && <a href={'/workspace/follow-up?review_tab=reviewed&period=all&year=' + year}>View completed reviews</a>}</div>}
       </div>
@@ -163,9 +155,8 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
         <progress className={done === count ? 'complete' : undefined} aria-label="Approval proof completion" max={count || 1} value={done} />{percent}% complete
         <span className="totals">{count} total · <span className="ready">{done} with complete proof</span> · {count - done} missing proof</span></div>
     </header>
-    {returned && <div role="status" className="notice bad"><b>Returned to the campus Coordinator</b><p>{returned}</p></div>}
     {record.previous_return_note && <div className="notice">Previous correction request — {record.previous_return_note}<p>Coordinator response — {record.correction_response || 'Not recorded'}</p></div>}
-    {!!group.length && actions.group_approval && <div className="notice spread"><span><b>{group.length} selected</b> · Apply one signed document to these revisions.</span>
+    {!!group.length && actions.group_approval && <div className="notice spread"><span><b role="status">{group.length} selected</b> · Changing the search or filter clears this selection.</span>
       <div className="line"><button disabled={busy} onClick={() => setChecked([])}>Clear selection</button>
         <button className="primary" disabled={busy || dirty} onClick={() => open('group_approval')}>Apply shared approval proof</button></div></div>}
     {!count && <p role="status" className="notice">This masterlist contains no proposal revisions.</p>}
@@ -173,10 +164,12 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
       {count > 1 && <aside className="panel">
         <div className="list-head">
           <div className="spread"><h2>Proposals in masterlist ({count})</h2>
-            {actions.group_approval && !!eligible.length && <label className="line"><input type="checkbox" disabled={busy} checked={group.length === eligible.length}
-              onChange={event => setChecked(event.target.checked ? eligible.map(row => row.proposal_id) : [])}/>Select eligible</label>}</div>
-          <input type="search" name="proposal_search" autoComplete="off" aria-label="Search proposals or implementing units" placeholder="Search proposals or units…" value={query} onChange={e => setQuery(e.target.value)}/>
-          <div className="line">{['All','Needs proof','Complete'].map((name,i) => <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name} ({[count,count-done,done][i]})</button>)}</div>
+            {actions.group_approval && <label className="line"><input type="checkbox" disabled={busy || !eligible.length}
+              ref={node => { if (node) node.indeterminate = group.length > 0 && group.length < eligible.length; }}
+              checked={eligible.length > 0 && group.length === eligible.length}
+              onChange={event => setChecked(event.target.checked ? eligible.map(row => row.proposal_id) : [])}/>Select all eligible matches ({eligible.length})</label>}</div>
+          <input type="search" name="proposal_search" autoComplete="off" aria-label="Search proposals or implementing units" placeholder="Search proposals or units…" value={query} onChange={e => { setChecked([]); setQuery(e.target.value); }}/>
+          <div className="line">{['All','Needs proof','Complete'].map((name,i) => <button key={name} aria-pressed={filter === name} onClick={() => { if (filter !== name) setChecked([]); setFilter(name); }}>{name} ({[count,count-done,done][i]})</button>)}</div>
         </div>
         {visible.map(row => <div className={'entry' + (item === row ? ' active' : '')} key={row.proposal_id}>
           {actions.group_approval && eligible.includes(row) && <label className="pick"><input type="checkbox" aria-label={'Select ' + revision(row)} disabled={busy} checked={checked.includes(row.proposal_id)}
@@ -186,7 +179,7 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
             <b>{row.department || row.title}</b><span>{row.approval_identifier ? 'Reference ' + row.approval_identifier : 'Awaiting approval document'}</span>
           </button>
         </div>)}
-        {!visible.length && <div className="list-head"><b>No matching proposals</b><button onClick={() => {setQuery('');setFilter('All');}}>Clear filters</button></div>}
+        {!visible.length && <div className="list-head"><b>No matching proposals</b><button onClick={() => {setChecked([]);setQuery('');setFilter('All');}}>Clear filters</button></div>}
       </aside>}
       {item && <section className="panel">
         <div className="spread">
@@ -224,9 +217,8 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
           <p>Approved by {item.approval_authority || '—'} · Reference {item.approval_identifier || '—'} · Approval date {item.decision_date || '—'}</p></div>}
       </section>}
     </div>
-    <details className="panel" open={approved || !!returned}>
+    <details className="panel" open={approved}>
       <summary>Masterlist approval history ({events} recorded {events === 1 ? 'event' : 'events'} · Read-only)</summary>
-      {returned && <p className="divider">Returned for correction · {returned}</p>}
       {!!history.length && <div className="events">
         <div><b>Date and time</b><b>Actor</b><b>Recorded action</b><b>Reference and revision</b><b>Remarks</b></div>
         {history.map((entry,i) => <div key={i}>
@@ -234,7 +226,7 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
           <code>{record.reference} · v{entry.version}</code><span>{entry.reason || '—'}</span>
         </div>)}
       </div>}
-      {!history.length && !returned && <p>No recorded events.</p>}
+      {!history.length && <p>No recorded events.</p>}
     </details>
     {modal && <dialog ref={dialog} aria-labelledby="approval-title" onCancel={e => {if (busy) e.preventDefault();}} onClose={() => {setInvalid({});setModal(undefined);setError('');}}>
       <form autoComplete="off" onInvalid={validate} onInput={validate} method="post" action={actions[modal] || undefined} onSubmit={submit}>
@@ -254,7 +246,7 @@ export function DirectorApproval({ record, csrf, year, back, next, director }: {
             <p>Select the saved document on each revision it covers.</p>
           </>}
           {(modal === 'confirm' || modal === 'return_masterlist') && <>
-            <div className="file"><b>{record.reference} · {record.campus} · {year}</b><p>{count} covered proposal revisions</p>
+            <div className="file"><b>{record.reference} · {record.campus} · {year}</b><p>{done} of {count} proposal revisions have complete proof</p>
               {rows.map(row => <p key={row.proposal_id}>{revision(row)} {row.approval_identifier && ' · Ref ' + row.approval_identifier}</p>)}</div>
             {modal === 'confirm' ? <><label>Confirmation reference<input required name="confirmation_reference" maxLength={120} defaultValue={commonRef || ''}/></label>
               <p>Approval records your final decision and notifies the campus Coordinator.</p></> :

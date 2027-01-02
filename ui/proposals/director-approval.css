@@ -10,6 +10,9 @@
   scroll-margin-top: 80px;
 }
 .ml-review * { box-sizing: border-box; min-width: 0 }
+.ml-review .return-note { white-space: pre-wrap }
+.ml-review label.pick, .ml-review .list-head label.line { min-height: 44px; min-width: 44px; cursor: pointer }
+.ml-review label.pick { place-content: center }
 .ml-review :is(h1,h2,h3,p) { margin: 0; color: inherit; line-height: 1.45; letter-spacing: normal }
 .ml-review h1 { font-size: 19px }
 .ml-review h2 { font-size: 16px }
@@ -28,6 +31,7 @@
 .ml-review :is(.line,.spread) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
 .ml-review .spread { justify-content: space-between }
 .ml-review .summary { display: grid; grid-template-columns: 1.3fr 1fr }
+.ml-review .summary a { display: inline-flex; align-items: center; min-height: 44px; }
 .ml-review .decision { text-align: right }
 .ml-review .decision .line, .ml-review dialog .divider { justify-content: flex-end }
 .ml-review .divider { margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--edge) }

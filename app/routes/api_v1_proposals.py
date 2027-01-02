@@ -131,6 +131,7 @@ def workspace_proposals():
     call_form = None
     filter_counts = {}
     masterlist_options = []
+    returns = []
     if tab == 'call':
         memos = CallMemorandum.query.filter(memo_year == year).order_by(
             CallMemorandum.id.desc()).all()
@@ -433,10 +434,22 @@ def workspace_proposals():
                 if tracking.newer_proposal_revision(row) is None]
         if campus_id:
             masterlists = masterlists.filter(ProposalMasterlist.campus_id == campus_id)
-        if current_user.role in ('director', 'admin'):
-            masterlists = masterlists.filter(ProposalMasterlist.status.in_(('endorsed', 'confirmed')))
         if call_id:
             masterlists = masterlists.filter(ProposalMasterlist.call_id == call_id)
+        if current_user.role == 'director':
+            # Keep decisions separate from active totals and private revision data.
+            decisions = masterlists.filter(ProposalMasterlist.status == 'returned').order_by(
+                ProposalMasterlist.id.desc())
+            for decision in decisions:
+                receipt = dict(id=decision.id, reference=decision.reference, version=decision.version,
+                    campus=campus_names.get(decision.campus_id, 'Unassigned'),
+                    url=_record_url('workspaces.annual', 'record', decision.id, tab, year, campus_id, call_id))
+                returns.append(receipt)
+                if record_id == decision.id:
+                    selected = dict(receipt, kind='masterlist', status='Returned',
+                                    return_note=decision.return_note)
+        if current_user.role in ('director', 'admin'):
+            masterlists = masterlists.filter(ProposalMasterlist.status.in_(('endorsed', 'confirmed')))
         masterlists = masterlists.order_by(ProposalMasterlist.id.desc()).all()
         rows = [dict(id=row.id, reference=row.reference, version=row.version,
             campus=campus_names.get(row.campus_id, 'Unassigned'),
@@ -451,7 +464,7 @@ def workspace_proposals():
         if (not record_id and current_user.role == 'coordinator' and
                 len(masterlists) == 1 and masterlists[0].status == 'draft'):
             record_id = masterlists[0].id
-        if record_id:
+        if record_id and selected is None:
             masterlist = next((row for row in masterlists if row.id == record_id), None)
             if masterlist is None:
                 return _error('Masterlist not found in this workspace.', 404)
@@ -638,7 +651,7 @@ def workspace_proposals():
         year=year, tab=tab, call_id=call_id, record=record_id,
         rows=rows, selected=selected, filter_counts=filter_counts,
         campuses=campuses, call_options=call_options,
-        masterlist_options=masterlist_options,
+        masterlist_options=masterlist_options, returns=returns,
         actions=dict(new_call=call_form,
             create_masterlist=url_for('hub.masterlists') if current_user.role == 'coordinator' else None,
             submissions=_scope_query('workspaces.annual', 'submissions', year, campus_id),
