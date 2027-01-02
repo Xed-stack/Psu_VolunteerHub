@@ -4,8 +4,8 @@
 
 ### Resume here
 
-Railway verification passed for **`21f0d23b`**, the handoff commit following
-Batch 89 (`d74ae2f8`). Both `origin` and `thesis` were verified at `21f0d23b`
+Railway verification passed for **`0d7bc7e7`**, which retains the Batch 89
+changes (`d74ae2f8`). Both `origin` and `thesis` were verified at `0d7bc7e7`
 on `New-Flow` before this update.
 Railway deploys automatically from `thesis/New-Flow`. No migration was needed.
 Prioritize desktop web for both Director and Coordinator.
@@ -14,6 +14,30 @@ When upcoming or ongoing activities are available, check their transition
 to Ended in production for both roles. The populated proposal and masterlist
 detail checks from Batch 87 also remain open. Keep production checks
 read-only and use local fixtures for posting, attendance and evidence changes.
+
+### Railway verification for `0d7bc7e7` on 2 January 2027 (PHT)
+
+Railway reported `SUCCESS` for deployment `30cb973c-30aa-4cc8-af01-ebe01531270e`.
+The running production container for `PSU-Volunteer-Hub-Demo` confirmed
+`New-Flow` and commit `0d7bc7e78796dc4bc327c763a0c8944803e48c89`.
+
+- The [public site](https://www.psuvolunteerhub.tech) and
+  [Railway domain](https://psu-volunteer-hub.up.railway.app) served home
+  and login (200). Signed-out attendance requests redirected to login (302).
+  The API returned 401 JSON with the login URL and a no-store header.
+  All eight Activities assets matched the tested build on both domains.
+- Read-only application sessions passed Activities, Calendar and Q4 2026
+  Analytics page checks. The Director could filter across all nine campuses
+  and saw 87 activities in 2026. The Coordinator stayed scoped to the
+  assigned campus for all nine filter values and saw 11 activities in 2026.
+  Both 2027 lists were empty. A separate Director reached the Terms gate.
+- Attendance and eligibility totals matched saved records for both roles.
+  The two sampled rosters had 15 of 25 and 0 of 24 participants eligible
+  for certificates. The Director received aggregate data only, no submission
+  URL and HTTP 403 for named searches. Coordinator row-level eligibility
+  matched the totals.
+- Live browser password login and production writes were untested. Temporary
+  SSH access was revoked and production records were unchanged.
 
 ### Railway verification for `21f0d23b` on 2 January 2027 (PHT)
 
